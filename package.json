@@ -7,6 +7,7 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "desktop:build": "tauri build --no-bundle",
+    "desktop:bundle": "tauri bundle --config src-tauri/installer.conf.json --no-binary-patching",
     "icons": "node scripts/icons.mjs",
     "test:desktop": "cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol && node tests/desktop.mjs",
     "start": "node server/index.mjs",

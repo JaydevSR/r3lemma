@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "notices/WebView2Loader-LICENSE.txt": "WebView2Loader-LICENSE.txt",
+      "notices/WebView2Loader-NOTICE.txt": "WebView2Loader-NOTICE.txt"
+    }
+  }
+}

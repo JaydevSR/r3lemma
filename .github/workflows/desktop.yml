@@ -1,0 +1,107 @@
+name: Build desktop installers
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: windows-x64, runner: windows-2025 }
+          - { platform: macos-arm64, runner: macos-15 }
+          - { platform: macos-x64, runner: macos-15-intel }
+          - { platform: linux-x64, runner: ubuntu-24.04 }
+          - { platform: linux-arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Install Linux build and test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm xvfb xauth
+      - name: Prepare the native toolchain
+        shell: bash
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            echo "MACOSX_DEPLOYMENT_TARGET=12.3" >> "$GITHUB_ENV"
+            echo "TMPDIR=$(cd "$RUNNER_TEMP" && pwd -P)" >> "$GITHUB_ENV"
+          fi
+          npm ci
+          mkdir artifacts
+      - name: Build from the lockfiles
+        shell: bash
+        run: npm run desktop:build -- -- --locked
+      - name: Build and verify macOS disk image
+        if: runner.os == 'macOS'
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+        run: |
+          npm run desktop:bundle -- --bundles dmg
+          bundle=src-tauri/target/release/bundle
+          codesign --verify --deep --strict --verbose=2 "$bundle/macos/r3lemma.app"
+          hdiutil verify "$bundle"/dmg/*.dmg
+          cp "$bundle"/dmg/*.dmg artifacts/
+      - name: Build Linux packages and launch the extracted app
+        if: runner.os == 'Linux'
+        run: |
+          npm run desktop:bundle -- --bundles deb,rpm
+          bundle=src-tauri/target/release/bundle
+          cp "$bundle"/deb/*.deb "$bundle"/rpm/*.rpm artifacts/
+          rpm -qip artifacts/*.rpm
+          dpkg-deb --info artifacts/*.deb
+          dpkg-deb --extract artifacts/*.deb "$RUNNER_TEMP/unpacked"
+          export R3LEMMA_DATA="$RUNNER_TEMP/test-registry"
+          xvfb-run -a bash -ec '
+            "$RUNNER_TEMP/unpacked/usr/bin/r3lemma" &
+            pid=$!
+            trap "kill $pid 2>/dev/null || true" EXIT
+            for i in {1..60}; do
+              kill -0 "$pid"
+              if test -s "$R3LEMMA_DATA/registry.sqlite3"; then exit 0; fi
+              sleep 1
+            done
+            exit 1
+          '
+      - name: Build and test the per-user Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          npm.cmd run desktop:bundle -- --bundles nsis --config src-tauri/installer.windows.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $installer = Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe
+          Copy-Item -LiteralPath $installer.FullName -Destination artifacts
+          $setup = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
+          if ($setup.ExitCode) { throw "Install failed with exit code $($setup.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA r3lemma
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'r3lemma.lnk'
+          if (!(Test-Path -LiteralPath $link)) { throw 'Missing Start menu shortcut' }
+          if (!(Test-Path -LiteralPath "$dir/RUST-NOTICES.txt")) { throw 'Missing notices' }
+          $env:R3LEMMA_EXE = Join-Path $dir r3lemma.exe
+          node tests/branding.mjs desktop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $uninstall = Start-Process -FilePath "$dir/uninstall.exe" -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
+          if ($uninstall.ExitCode) { throw 'Uninstall failed' }
+          if (Test-Path -LiteralPath $env:R3LEMMA_EXE) { throw 'Uninstall left the app behind' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: r3lemma-${{ matrix.platform }}
+          path: artifacts/*
+          if-no-files-found: error
+          compression-level: 0
+      - name: Test native logic
+        run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol

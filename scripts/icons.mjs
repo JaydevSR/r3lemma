@@ -1,5 +1,4 @@
-// Regenerates the Tauri icons from the approved square app icon.
-// `tauri icon` writes every platform's set; the Windows app only uses icon.ico and icon.png.
+// Keep the formats used by the desktop installers from Tauri's full icon set.
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdtempSync, rmSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -11,7 +10,9 @@ try {
     stdio: 'inherit',
     shell: true,
   })
-  for (const name of ['icon.ico', 'icon.png']) copyFileSync(path.join(out, name), path.join('src-tauri', 'icons', name))
+  for (const name of ['icon.ico', 'icon.icns', 'icon.png', '32x32.png', '128x128.png', '128x128@2x.png']) {
+    copyFileSync(path.join(out, name), path.join('src-tauri', 'icons', name))
+  }
   // Cargo does not rerun tauri-build for icon changes; touching build.rs re-embeds the executable's icon.
   const now = new Date()
   utimesSync(path.join('src-tauri', 'build.rs'), now, now)

@@ -1,0 +1,29 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "r3lemma",
+  "bundle": {
+    "active": true,
+    "publisher": "Jaydev Singh Rao",
+    "homepage": "https://github.com/JaydevSR/r3lemma",
+    "category": "Productivity",
+    "shortDescription": "Plan papers, trace evidence and review research tasks locally.",
+    "icon": [
+      "icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png",
+      "icons/icon.icns", "icons/icon.ico", "icons/icon.png"
+    ],
+    "resources": {
+      "../LICENSE": "LICENSE",
+      "../BRANDING.md": "BRANDING.md",
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "notices/RUST-NOTICES.txt": "RUST-NOTICES.txt"
+    },
+    "macOS": { "minimumSystemVersion": "12.3" },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico"
+      }
+    }
+  }
+}
