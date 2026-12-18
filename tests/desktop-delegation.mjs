@@ -231,7 +231,32 @@ export async function checkDelegationReopened(page, directory, bin) {
   const objection = saved.document.items.find((i) => i.origin)?.reviewLog[0]
   assert.equal(objection.citation.excerpt, review)
   assert.equal(objection.reason, 'Check the original assumption.')
-  assert.deepEqual(await calls(bin), expectedCalls)
   await click('Close node', inspector)
-  console.log('Verified both saved review links after restart without another provider launch.')
+  await checkReviewCopies(page, directory, saved.id, objection)
+  assert.deepEqual(await calls(bin), expectedCalls)
+  console.log('Verified linked reviews after restart and restore, and a readable objection without run history.')
+}
+
+async function checkReviewCopies(page, directory, id, objection) {
+  const invoke = (command, args) =>
+    page.evaluate(([cmd, data]) => window.__TAURI_INTERNALS__.invoke(cmd, data), [command, args])
+  const backup = path.join(directory, 'delegation-backup')
+  const restored = path.join(directory, 'delegation-restored')
+  const imported = path.join(directory, 'delegation-import')
+  const source = path.join(directory, 'delegation-copy.json')
+  for (const dir of [backup, restored, imported]) await mkdir(dir)
+
+  await invoke('backup_project', { id, folder: backup })
+  const copy = await invoke('restore_project', { source: backup, folder: restored })
+  const history = await invoke('run_history', { id: copy.id })
+  const { citation } = copy.document.items.find((i) => i.origin).reviewLog[0]
+  assert.deepEqual(citation, objection.citation)
+  assert.ok(history.some((run) => run.id === citation.run))
+  assert.ok(history.some((run) => run.id === citation.review && run.delegatedFrom.runId === citation.run))
+
+  await invoke('export_project', { id, destination: source })
+  const [preview] = await invoke('preview_import', { source })
+  const json = await invoke('import_project', { source, selection: preview.digest, folder: imported })
+  assert.deepEqual(await invoke('run_history', { id: json.id }), [])
+  assert.deepEqual(json.document.items.find((i) => i.origin).reviewLog[0], objection)
 }
