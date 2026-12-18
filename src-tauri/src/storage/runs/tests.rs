@@ -1,6 +1,14 @@
 use super::*;
 use tempfile::{tempdir, TempDir};
 
+fn automatic(scope: &WorkScope) -> Settings {
+    let mut settings = Settings::initial(scope);
+    if matches!(scope, WorkScope::Batch | WorkScope::Retry { .. }) {
+        settings.mode = AssignmentMode::Automatic;
+    }
+    settings
+}
+
 fn fixture() -> (TempDir, Storage, String) {
     let dir = tempdir().unwrap();
     let store = Storage::new(dir.path().join("registry"));
@@ -33,7 +41,7 @@ fn step(store: &Storage, run: &Run) -> Progress {
 }
 
 fn delegation_fixture(store: &Storage, id: &str) -> (Run, WorkScope) {
-    let mut settings = Settings::initial(&WorkScope::Batch);
+    let mut settings = automatic(&WorkScope::Batch);
     settings.instructions = "Private planning note".into();
     let preview = approve(store, id, WorkScope::Batch, settings);
     let mut batch = store
@@ -90,6 +98,7 @@ fn delegation_uses_only_the_approved_worker_exchange_and_stays_in_history() {
     ] {
         assert!(!request.text.contains(private));
     }
+    settings.inherit_model = false;
     settings.model = "Sim Analyst".into();
     let changed = store
         .work_preview(
@@ -125,7 +134,7 @@ fn delegation_uses_only_the_approved_worker_exchange_and_stays_in_history() {
         .start_simulation(id.clone(), scope, approved.digest)
         .is_err());
     assert!(store
-        .promote_result(id.clone(), run.id.clone(), "t".into())
+        .promote_result(id.clone(), run.id.clone(), "t".into(), None)
         .is_err());
     let recurse = WorkScope::Delegate {
         run_id: run.id,
@@ -148,23 +157,23 @@ fn delegation_rejects_unfinished_or_foreign_sources_and_invalid_settings() {
     for settings in [
         Settings {
             limit: 2,
-            ..Settings::initial(&scope)
+            ..automatic(&scope)
         },
         Settings {
             workers: vec!["Sim Analyst".into()],
-            ..Settings::initial(&scope)
+            ..automatic(&scope)
         },
         Settings {
             scenario: "failure".into(),
-            ..Settings::initial(&scope)
+            ..automatic(&scope)
         },
         Settings {
             preferences: "Private plan".into(),
-            ..Settings::initial(&scope)
+            ..automatic(&scope)
         },
         Settings {
             model: "Sim Editor".into(),
-            ..Settings::initial(&scope)
+            ..automatic(&scope)
         },
     ] {
         let preview = approve(&store, &id, scope.clone(), settings);
@@ -172,7 +181,7 @@ fn delegation_rejects_unfinished_or_foreign_sources_and_invalid_settings() {
             .start_simulation(id.clone(), scope.clone(), preview.digest)
             .is_err());
     }
-    let preview = approve(&store, &id, scope.clone(), Settings::initial(&scope));
+    let preview = approve(&store, &id, scope.clone(), automatic(&scope));
     let project = store.open(id.clone()).unwrap();
     let db = open_database(&project.location.folder, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
     let invalid = |run: &Run| {
@@ -213,7 +222,7 @@ fn delegation_stop_restart_and_restore_never_redeliver_or_retry_as_a_batch() {
         .save_document(id.clone(), project.revision, project.document)
         .unwrap();
     let launch = || {
-        let mut settings = Settings::initial(&scope);
+        let mut settings = automatic(&scope);
         settings.scenario = "delayed".into();
         let preview = approve(&store, &id, scope.clone(), settings);
         store
@@ -277,7 +286,7 @@ fn stop_is_scoped_and_confirmation_and_delivery_cannot_be_replayed() {
     let scope = WorkScope::Rework {
         item_id: "s".into(),
     };
-    let preview = approve(&store, &id, scope.clone(), Settings::initial(&scope));
+    let preview = approve(&store, &id, scope.clone(), automatic(&scope));
     let run = store
         .start_simulation(id.clone(), scope.clone(), preview.digest.clone())
         .unwrap();
@@ -291,7 +300,7 @@ fn stop_is_scoped_and_confirmation_and_delivery_cannot_be_replayed() {
     assert!(store
         .start_simulation(id.clone(), scope.clone(), preview.digest)
         .is_err());
-    let new = approve(&store, &id, scope.clone(), Settings::initial(&scope));
+    let new = approve(&store, &id, scope.clone(), automatic(&scope));
     let replacement = store
         .start_simulation(id.clone(), scope, new.digest)
         .unwrap();
@@ -305,7 +314,7 @@ fn stop_is_scoped_and_confirmation_and_delivery_cannot_be_replayed() {
 fn orphaned_worker_is_never_delivered_and_saved_work_can_be_promoted() {
     let (tmp, store, id) = fixture();
     let scope = WorkScope::Batch;
-    let preview = approve(&store, &id, scope.clone(), Settings::initial(&scope));
+    let preview = approve(&store, &id, scope.clone(), automatic(&scope));
     let run = store
         .start_simulation(id.clone(), scope, preview.digest)
         .unwrap();
@@ -327,7 +336,7 @@ fn orphaned_worker_is_never_delivered_and_saved_work_can_be_promoted() {
     }
     let store = Storage::new(tmp.path().join("registry"));
     let promoted = store
-        .promote_result(id.clone(), run.id.clone(), "t".into())
+        .promote_result(id.clone(), run.id.clone(), "t".into(), None)
         .unwrap();
     assert_eq!(promoted.run.state, "Interrupted");
     assert!(promoted.run.attempts[1].finding_id.is_some());
@@ -347,7 +356,7 @@ fn orphaned_worker_is_never_delivered_and_saved_work_can_be_promoted() {
             .is_err());
     }
     let scope = retry(&["t2"]);
-    let preview = approve(&store, &id, scope.clone(), Settings::initial(&scope));
+    let preview = approve(&store, &id, scope.clone(), automatic(&scope));
     assert_eq!(preview.messages.len(), 2);
     store
         .save(
@@ -363,7 +372,7 @@ fn orphaned_worker_is_never_delivered_and_saved_work_can_be_promoted() {
 fn invalid_schedules_never_dispatch_a_worker() {
     let (_tmp, store, id) = fixture();
     for mode in ["missing", "duplicate", "extra", "wrongDepth", "unapproved"] {
-        let mut settings = Settings::initial(&WorkScope::Batch);
+        let mut settings = automatic(&WorkScope::Batch);
         settings.scenario = mode.into();
         let preview = approve(&store, &id, WorkScope::Batch, settings);
         let run = store
@@ -378,7 +387,7 @@ fn invalid_schedules_never_dispatch_a_worker() {
         assert_eq!(failed.project.revision, 1);
     }
     for limit in [1, 2, 51] {
-        let mut settings = Settings::initial(&WorkScope::Batch);
+        let mut settings = automatic(&WorkScope::Batch);
         settings.limit = limit;
         let preview = approve(&store, &id, WorkScope::Batch, settings);
         assert!(store
@@ -391,7 +400,7 @@ fn invalid_schedules_never_dispatch_a_worker() {
 #[test]
 fn only_approved_inputs_run_sequentially_and_promotion_is_idempotent() {
     let (tmp, store, id) = fixture();
-    let mut config = Settings::initial(&WorkScope::Batch);
+    let mut config = automatic(&WorkScope::Batch);
     let initial = approve(&store, &id, WorkScope::Batch, config.clone());
     config.model = "Sim Coordinator".into();
     config.limit = 3;
@@ -435,7 +444,7 @@ fn only_approved_inputs_run_sequentially_and_promotion_is_idempotent() {
     }
     let promote = || {
         reopened
-            .promote_result(id.clone(), run.id.clone(), "t".into())
+            .promote_result(id.clone(), run.id.clone(), "t".into(), None)
             .unwrap()
     };
     let promoted = promote();
@@ -463,6 +472,216 @@ fn only_approved_inputs_run_sequentially_and_promotion_is_idempotent() {
     );
 }
 
+fn evidence_check(store: &Storage, batch: &Run, finding_id: Option<String>) -> EvidenceReview {
+    store
+        .compare_evidence(
+            batch.project_id.clone(),
+            batch.id.clone(),
+            "t".into(),
+            finding_id,
+        )
+        .unwrap()
+}
+
+#[test]
+fn promotion_requires_the_exact_comparison_and_preserves_earlier_evidence() {
+    let (tmp, store, id) = fixture();
+    let (batch, _) = delegation_fixture(&store, &id);
+    let worker = &batch.attempts[batch.completed_worker("t").unwrap()];
+    let promote = |digest| store.promote_result(id.clone(), batch.id.clone(), "t".into(), digest);
+    assert_eq!(worker.request.evidence_excerpts.len(), 2);
+    assert!(worker
+        .request
+        .text
+        .ends_with(&worker.request.evidence_excerpts.join("\n\n")));
+
+    // Both workers have written to the same section. Change more unrelated
+    // bookkeeping, including the next batch selection.
+    let mut p = store.open(id.clone()).unwrap();
+    p.document.items[1].tasks[0].done = true;
+    p.document.items[1].context_ids = None;
+    p.document.items[1].updated = uid();
+    p.document.items[3].summary = "Unrelated edit".into();
+    p.document.items[2].updated = uid();
+    let mut p = store
+        .save_document(id.clone(), p.revision, p.document)
+        .unwrap();
+    assert!(evidence_check(&store, &batch, None).digest.is_none());
+
+    p.document.items[2].summary = "First correction".into();
+    let mut p = store
+        .save_document(id.clone(), p.revision, p.document)
+        .unwrap();
+    let first = evidence_check(&store, &batch, None);
+    assert!(first.digest.is_some());
+    let changes = &json!(first)["changes"];
+    assert_eq!(changes.as_array().unwrap().len(), 1);
+    assert_eq!(changes[0]["name"], "Factorial designs");
+    assert_eq!(changes[0]["recorded"], worker.request.evidence_excerpts[0]);
+    assert!(changes[0]["current"]
+        .as_str()
+        .unwrap()
+        .contains("First correction"));
+    assert!(promote(None).is_err());
+    // An intervening edit with the same timestamp must also invalidate approval.
+    p.document.items[2].summary = "Second correction".into();
+    let mut p = store
+        .save_document(id.clone(), p.revision, p.document)
+        .unwrap();
+    assert!(promote(first.digest).is_err());
+    assert_eq!(json!(store.open(id.clone()).unwrap()), json!(p));
+    assert_eq!(
+        json!(store.run_history(id.clone()).unwrap()[0]),
+        json!(batch)
+    );
+
+    let reviewed = evidence_check(&store, &batch, None);
+    p.document.items[3].summary = "Another unrelated edit".into();
+    store
+        .save_document(id.clone(), p.revision, p.document)
+        .unwrap();
+    let promoted = promote(reviewed.digest).unwrap();
+    let finding_id = promoted.run.attempts[1].finding_id.clone().unwrap();
+    let item = find(&promoted.project.document, &finding_id).unwrap();
+    assert_eq!(item.status, "In review");
+    assert_eq!(item.summary, worker.response);
+    assert_eq!(
+        item.extra["origin"]["sources"],
+        json!(worker.request.sources)
+    );
+    assert!(!json!(item).to_string().contains("García"));
+    assert_eq!(
+        promote(None).unwrap().project.revision,
+        promoted.project.revision
+    );
+
+    let mut p = promoted.project;
+    p.document.links[0].locator = Some("Appendix 9".into());
+    store
+        .save_document(id.clone(), p.revision, p.document)
+        .unwrap();
+    let reopened = Storage::new(tmp.path().join("registry"));
+    let changes = &json!(evidence_check(&reopened, &batch, Some(finding_id)))["changes"];
+    assert_eq!(changes.as_array().unwrap().len(), 2);
+    assert!(changes[1]["recorded"]
+        .as_str()
+        .unwrap()
+        .contains("Appendix 7"));
+    assert!(changes[1]["current"]
+        .as_str()
+        .unwrap()
+        .contains("Appendix 9"));
+    assert_eq!(reopened.run_history(id).unwrap()[0].calls, batch.calls);
+}
+
+#[test]
+fn recorded_relationships_are_checked_even_after_the_selection_is_removed() {
+    let (_tmp, store, id) = fixture();
+    let (batch, _) = delegation_fixture(&store, &id);
+    let mut p = store.open(id.clone()).unwrap();
+    p.document.links[0].locator = Some("p. 10".into());
+    let mut p = store
+        .save_document(id.clone(), p.revision, p.document)
+        .unwrap();
+    let review = evidence_check(&store, &batch, None);
+    assert!(review.digest.is_some());
+    assert_eq!(json!(review)["changes"].as_array().unwrap().len(), 1);
+    p.document.links.clear();
+    store
+        .save_document(id.clone(), p.revision, p.document)
+        .unwrap();
+    let promote = |digest| store.promote_result(id.clone(), batch.id.clone(), "t".into(), digest);
+    assert!(promote(review.digest).is_err());
+    let removed = evidence_check(&store, &batch, None);
+    assert!(removed.digest.is_some());
+    assert!(json!(removed)["changes"][0]["current"].is_null());
+    let result = promote(removed.digest).unwrap();
+    assert!(result.project.document.links.iter().all(|l| l.id != "l"));
+}
+
+#[test]
+fn missing_task_or_evidence_cannot_be_acknowledged_away() {
+    for remove_task in [false, true] {
+        let (_tmp, store, id) = fixture();
+        let (batch, _) = delegation_fixture(&store, &id);
+        let mut p = store.open(id.clone()).unwrap();
+        if remove_task {
+            p.document.items[1].tasks.remove(0);
+        } else {
+            p.document.items[1].context_ids = None;
+            p.document.links.clear();
+            p.document.items.remove(2);
+        }
+        let p = store
+            .save_document(id.clone(), p.revision, p.document)
+            .unwrap();
+        let review = evidence_check(&store, &batch, None);
+        let message = store
+            .promote_result(id.clone(), batch.id.clone(), "t".into(), review.digest)
+            .unwrap_err();
+        assert_eq!(Some(message), review.blocked);
+        assert_eq!(json!(store.open(id.clone()).unwrap()), json!(p));
+        assert_eq!(json!(store.run_history(id).unwrap()[0]), json!(batch));
+    }
+}
+
+#[test]
+fn legacy_runs_compare_revisions_and_keep_the_original_request_as_fallback() {
+    let (_tmp, store, id) = fixture();
+    let (mut batch, _) = delegation_fixture(&store, &id);
+    let mut p = store.open(id.clone()).unwrap();
+    let db = open_database(&p.location.folder, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
+    batch.attempts[1].request.evidence_excerpts.clear();
+    save(&db, &batch, &Value::Null).unwrap();
+    assert!(evidence_check(&store, &batch, None).digest.is_none());
+    p.document.items[2].updated = uid();
+    p.document.items[2].summary = "New private context".into();
+    store.save_document(id, p.revision, p.document).unwrap();
+    let review = evidence_check(&store, &batch, None);
+    assert!(review.digest.is_some());
+    assert_eq!(
+        json!(review)["originalRequest"],
+        batch.attempts[1].request.text
+    );
+    assert!(json!(review)["changes"][0]["recorded"].is_null());
+}
+
+#[test]
+fn copied_finding_never_substitutes_live_text_for_missing_history() {
+    let (_tmp, store, id) = fixture();
+    let (batch, _) = delegation_fixture(&store, &id);
+    let promoted = store
+        .promote_result(id, batch.id.clone(), "t".into(), None)
+        .unwrap();
+    let mut copy = promoted.project.document;
+    let finding_id = promoted.run.attempts[1].finding_id.clone();
+    copy.id = uid();
+    copy.items[2].summary = "Current reference, absent from the request".into();
+    let dir = tempdir().unwrap();
+    let copy_id = store
+        .install(dir.path().to_str().unwrap().into(), copy)
+        .unwrap()
+        .document
+        .id;
+    let check = || {
+        store.compare_evidence(
+            copy_id.clone(),
+            batch.id.clone(),
+            "t".into(),
+            finding_id.clone(),
+        )
+    };
+    assert!(check().unwrap_err().contains("unavailable"));
+    // A JSON copy may now have a run table of its own.
+    let mut p = store.open(copy_id.clone()).unwrap();
+    p.document.items[1].tasks[0].selected = true;
+    store
+        .save_document(copy_id.clone(), p.revision, p.document)
+        .unwrap();
+    delegation_fixture(&store, &copy_id);
+    assert!(check().unwrap_err().contains("unavailable"));
+}
+
 #[test]
 fn target_and_evidence_edits_keep_delayed_results_separate() {
     for scope in [
@@ -472,7 +691,7 @@ fn target_and_evidence_edits_keep_delayed_results_separate() {
         WorkScope::Batch,
     ] {
         let (_tmp, store, id) = fixture();
-        let settings = Settings::initial(&scope);
+        let settings = automatic(&scope);
         let reviewed = approve(&store, &id, scope.clone(), settings.clone());
         let mut doc = store.open(id.clone()).unwrap().document;
         doc.items[2].summary = "Amended reference".into();
@@ -499,19 +718,17 @@ fn target_and_evidence_edits_keep_delayed_results_separate() {
         assert_eq!(reply.run.state, "Needs review");
         assert_eq!(reply.project.revision, 3);
         assert_eq!(json!(reply.project.document), expected);
-        assert!(!reply.run.attempts.last().unwrap().response.is_null());
+        assert!(!reply.run.attempts[run.calls - 1].response.is_null());
+        if matches!(scope, WorkScope::Batch) {
+            assert_eq!(reply.run.attempts.last().unwrap().state, "Not started");
+        }
     }
 }
 
 #[test]
 fn restored_history_keeps_promotions_and_never_resumes_work() {
     let (_tmp, store, id) = fixture();
-    let preview = approve(
-        &store,
-        &id,
-        WorkScope::Batch,
-        Settings::initial(&WorkScope::Batch),
-    );
+    let preview = approve(&store, &id, WorkScope::Batch, automatic(&WorkScope::Batch));
     let mut batch = store
         .start_simulation(id.clone(), WorkScope::Batch, preview.digest)
         .unwrap();
@@ -519,12 +736,12 @@ fn restored_history_keeps_promotions_and_never_resumes_work() {
         batch = step(&store, &batch).run;
     }
     let promoted = store
-        .promote_result(id.clone(), batch.id.clone(), "t".into())
+        .promote_result(id.clone(), batch.id.clone(), "t".into(), None)
         .unwrap();
     let scope = WorkScope::Rework {
         item_id: "s".into(),
     };
-    let reviewed = approve(&store, &id, scope.clone(), Settings::initial(&scope));
+    let reviewed = approve(&store, &id, scope.clone(), automatic(&scope));
     let active = store
         .start_simulation(id.clone(), scope, reviewed.digest)
         .unwrap();
@@ -548,7 +765,7 @@ fn restored_history_keeps_promotions_and_never_resumes_work() {
     );
     assert_eq!(
         store
-            .promote_result(copy_id, batch.id, "t".into())
+            .promote_result(copy_id, batch.id, "t".into(), None)
             .unwrap()
             .project
             .revision,
@@ -563,10 +780,140 @@ fn rework_replay_cannot_duplicate_history_or_apply_a_late_edit() {
     let scope = WorkScope::Rework {
         item_id: "s".into(),
     };
-    let preview = approve(&store, &id, scope.clone(), Settings::initial(&scope));
+    let preview = approve(&store, &id, scope.clone(), automatic(&scope));
     let run = store.start_simulation(id, scope, preview.digest).unwrap();
     let first = step(&store, &run);
     assert_eq!(first.run.state, "Completed");
     assert_eq!(first.project.document.items[1].history.len(), 2);
     assert_eq!(json!(first.project), json!(step(&store, &run).project));
+}
+
+#[test]
+fn role_ownership_across_reopened_projects() {
+    let (dir, store, id) = fixture();
+    let target = tempdir().unwrap();
+    let mut doc = super::super::record_tests::review_fixture();
+    doc.id = uid();
+    let other = store
+        .install(target.path().to_str().unwrap().into(), doc)
+        .unwrap()
+        .document
+        .id;
+    store
+        .set_role("".into(), "editing".into(), Some("local:8000:a".into()))
+        .unwrap();
+    store
+        .set_role(id.clone(), "default".into(), Some("local:8001:b".into()))
+        .unwrap();
+    let reopened = Storage::new(dir.path().join("registry"));
+    let scope = WorkScope::Rework {
+        item_id: "s".into(),
+    };
+    let model = |key: &str| {
+        reopened
+            .work_preview(key.into(), 1, scope.clone(), None, None)
+            .unwrap()
+            .settings
+            .model
+    };
+    assert_eq!(model(&id), "local:8001:b");
+    assert_eq!(model(&other), "local:8000:a");
+    let preview = approve(&reopened, &id, scope.clone(), automatic(&scope));
+    reopened
+        .set_role(id.clone(), "default".into(), None)
+        .unwrap();
+    assert_eq!(model(&id), preview.settings.model);
+    assert_eq!(
+        reopened.roles(&id).unwrap().pick("editing", "").0,
+        "local:8000:a"
+    );
+    assert!(reopened.run_history(id).unwrap().is_empty());
+    assert!(reopened.run_history(other).unwrap().is_empty());
+}
+
+#[test]
+fn supervised_pause_resume_and_stale_assignment() {
+    for stale in [false, true] {
+        let (dir, store, id) = fixture();
+        let mut s = Settings::initial(&WorkScope::Batch);
+        s.pins.insert("t".into(), "Sim Reviewer".into());
+        s.local_only.push("t".into());
+        let preview = approve(&store, &id, WorkScope::Batch, s);
+        let run = store
+            .start_simulation(id.clone(), WorkScope::Batch, preview.digest)
+            .unwrap();
+        let paused = step(&store, &run).run;
+        assert_eq!(paused.calls, 1);
+        assert_eq!(paused.state, "Awaiting approval");
+        drop(store);
+        let s = Storage::new(dir.path().join("registry"));
+        assert_eq!(s.run_history(id.clone()).unwrap()[0].state, paused.state);
+        let submit = |worker: &str| {
+            s.decide_plan(
+                id.clone(),
+                run.id.clone(),
+                Some(
+                    [
+                        ("t".into(), worker.into()),
+                        ("t2".into(), "Sim Reviewer".into()),
+                    ]
+                    .into(),
+                ),
+            )
+        };
+        assert!(submit("Sim Analyst").is_err());
+        if stale {
+            let mut doc = s.open(id.clone()).unwrap().document;
+            doc.items[2].summary = "Revised".into();
+            s.save_document(id.clone(), 1, doc).unwrap();
+            assert!(submit("Sim Reviewer").is_err());
+            assert_eq!(
+                s.decide_plan(id.clone(), run.id.clone(), None)
+                    .unwrap()
+                    .state,
+                "Rejected"
+            );
+        } else {
+            let working = submit("Sim Reviewer").unwrap();
+            assert_eq!(working.calls, 2);
+            assert!(submit("Sim Reviewer").is_err());
+            assert_eq!(step(&s, &step(&s, &working).run).run.state, "Completed");
+        }
+    }
+}
+
+#[test]
+fn manual_skips_planning_and_protects_local_tasks() {
+    let (_dir, store, id) = fixture();
+    let mut s = Settings::initial(&WorkScope::Batch);
+    s.mode = AssignmentMode::Manual;
+    s.limit = 2;
+    s.local_only.push("t".into());
+    let messages = context::messages(
+        &store.open(id.clone()).unwrap().document,
+        &WorkScope::Batch,
+        &s,
+    )
+    .unwrap();
+    assert!(check_providers(&WorkScope::Batch, &s, &messages).is_err());
+    s.pins = [
+        ("t".into(), "Sim Analyst".into()),
+        ("t2".into(), "Sim Reviewer".into()),
+    ]
+    .into();
+    let preview = approve(&store, &id, WorkScope::Batch, s.clone());
+    let run = store
+        .start_simulation(id, WorkScope::Batch, preview.digest)
+        .unwrap();
+    let done = step(&store, &step(&store, &run).run).run;
+    assert_eq!(done.calls, 2);
+    assert_eq!(done.completed_worker("t"), Some(0));
+    s.workers.push("codex:hosted".into());
+    s.pins.insert("t".into(), "codex:hosted".into());
+    assert!(!allowed(&s, "t", "codex:hosted"));
+    s.mode = AssignmentMode::Automatic;
+    s.model = "claude:hosted".into();
+    assert!(check_providers(&WorkScope::Batch, &s, &messages)
+        .unwrap_err()
+        .contains("local planner"));
 }

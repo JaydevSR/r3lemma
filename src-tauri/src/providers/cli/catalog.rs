@@ -37,7 +37,7 @@ pub(super) fn discover(
     if provider == "codex" {
         let bundle = bundled_codex(exe);
         let reported = if refresh {
-            codex_probe::probe(exe)
+            codex_probe::probe(exe, false)
         } else {
             None
         };
@@ -163,6 +163,15 @@ fn codex_models(raw: &str, reported: Option<&[Value]>) -> Vec<Model> {
                     "additional_speed_tiers",
                 )
             };
+            model.info.capacity = super::super::usage::tokens(
+                &entry[if live {
+                    "contextWindow"
+                } else {
+                    "context_window"
+                }],
+            )
+            .filter(|n| *n > 0);
+            model.info.observed = Some(time::OffsetDateTime::now_utc().unix_timestamp());
             model.info.name = label(&entry[name], id).into();
             if let Some(metadata) = rows(&MANIFEST["providers"]["codex"]["models"])
                 .iter()
@@ -407,6 +416,8 @@ fn merge_claude(
             known.insert(resolved_id);
         }
         let mut model = Model::plain(id, "reported");
+        model.info.capacity = super::super::usage::tokens(&row["contextWindow"]).filter(|n| *n > 0);
+        model.info.observed = Some(time::OffsetDateTime::now_utc().unix_timestamp());
         if !routed {
             model.info.name = label(&row["displayName"], id).into();
         }

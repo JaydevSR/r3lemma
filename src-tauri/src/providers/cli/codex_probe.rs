@@ -11,9 +11,9 @@ use std::time::{Duration, Instant, SystemTime};
 const CLIENT: &str = "r3lemma";
 const TIMEOUT: Duration = Duration::from_secs(8);
 
-// Initialization and model/list are the only requests this client can issue.
+// Quota and model discovery are separate, explicitly selected metadata operations.
 // No listener on a network port, conversation, project path or prompt.
-pub(super) fn probe(exe: &Path) -> Option<Vec<Value>> {
+pub(super) fn probe(exe: &Path, quota: bool) -> Option<Vec<Value>> {
     let dir = tempfile::tempdir().ok()?;
     let mut cmd = command(exe, dir.path());
     // Codex can start refreshing before it sees the initialize request.
@@ -39,7 +39,7 @@ pub(super) fn probe(exe: &Path) -> Option<Vec<Value>> {
         let (send, receive) = mpsc::channel();
         std::thread::Builder::new()
             .spawn(move || {
-                let _ = exchange(stdin, stdout, started, deadline, send);
+                let _ = exchange(stdin, stdout, started, deadline, send, quota);
             })
             .ok()?;
         // Keep the first complete result even if the second exchange hangs.
@@ -112,6 +112,7 @@ fn exchange(
     started: SystemTime,
     deadline: Instant,
     send: mpsc::Sender<Vec<Value>>,
+    quota: bool,
 ) -> Option<()> {
     let mut lines = BufReader::new(output.take(4 * 1024 * 1024)).lines();
     let mut response = |id: u32| -> Option<Value> {
@@ -134,6 +135,12 @@ fn exchange(
     input.flush().ok()?;
     let initialized = response(0)?;
     writeln!(input, "{}", json!({"method":"initialized"})).ok()?;
+    if quota {
+        let request = json!({"method":"account/rateLimits/read","id":1,"params":{}});
+        writeln!(input, "{request}").ok()?;
+        input.flush().ok()?;
+        return send.send(vec![response(1)?]).ok();
+    }
     let mut id = 0;
     send.send(request_models(&mut input, &mut response, &mut id)?)
         .ok()?;
@@ -185,8 +192,41 @@ mod tests {
     fn run(input: impl Write, output: &[u8]) -> Option<Vec<Value>> {
         let (send, receive) = mpsc::channel();
         let deadline = Instant::now() + TIMEOUT;
-        let _ = exchange(input, output, SystemTime::UNIX_EPOCH, deadline, send);
+        let _ = exchange(input, output, SystemTime::UNIX_EPOCH, deadline, send, false);
         latest(receive, deadline)
+    }
+
+    #[test]
+    fn explicit_limit_refresh_only_reads_metadata() {
+        let stream = concat!(
+            r#"{"id":0,"result":{}}"#,
+            "\n",
+            r#"{"id":1,"result":{"rateLimits":{"primary":{"usedPercent":17}}}}"#,
+            "\n"
+        );
+        let (send, receive) = mpsc::channel();
+        let mut sent = vec![];
+        let deadline = Instant::now() + TIMEOUT;
+        exchange(
+            &mut sent,
+            stream.as_bytes(),
+            SystemTime::UNIX_EPOCH,
+            deadline,
+            send,
+            true,
+        )
+        .unwrap();
+        let result = latest(receive, deadline).unwrap();
+        assert_eq!(result[0]["rateLimits"]["primary"]["usedPercent"], 17);
+        let methods: Vec<_> = String::from_utf8(sent)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap()["method"].clone())
+            .collect();
+        assert_eq!(
+            methods,
+            ["initialize", "initialized", "account/rateLimits/read"]
+        );
     }
 
     #[test]

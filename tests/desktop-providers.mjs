@@ -67,7 +67,12 @@ async function localServer(replies, received) {
       if (body.model === 'ui-local-worker') await delay(2200)
       const content = JSON.stringify(replies.get(body.model))
       res.writeHead(200, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content } }] }))
+      res.end(
+        JSON.stringify({
+          usage: { prompt_tokens: 137, completion_tokens: 41, account: 'DO_NOT_STORE' },
+          choices: [{ finish_reason: 'stop', message: { content } }],
+        }),
+      )
     } catch {
       res.writeHead(400).end()
     }
@@ -214,6 +219,7 @@ export async function testProviders(page, directory, bin) {
       assert.equal(received.length, local ? 1 : 0)
       if (local) await page.screenshot({ path: '.ui-test/desktop-providers.png' })
       await click('Start batch')
+      await click('Approve assignments')
       await check('Completed', 2)
       assert.equal(await text('Recorded request').inputValue(), plan)
       await entries.filter({ hasText: task }).click()
@@ -224,6 +230,15 @@ export async function testProviders(page, directory, bin) {
 
       const models = ['editor', 'planner', 'worker'].map(model)
       if (local) {
+        const saved = await page.evaluate(async () => {
+          const invoke = window.__TAURI_INTERNALS__.invoke
+          const projects = await invoke('list_projects')
+          return Promise.all(projects.map(({ id }) => invoke('run_history', { id })))
+        })
+        assert.ok(
+          saved.flat().some((r) => r.attempts.some((a) => a.usage?.input === 137 && a.usage.output === 41)),
+        )
+        assert.ok(!JSON.stringify(saved).includes('DO_NOT_STORE'))
         assert.deepEqual(
           received.map((r) => r.body.model),
           models,

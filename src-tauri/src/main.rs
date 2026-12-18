@@ -20,6 +20,10 @@ async fn run<T: Send + 'static>(
 }
 
 #[tauri::command]
+async fn codex_quota(app: AppHandle) -> Result<Vec<providers::Window>, String> {
+    run(app, |_| Ok(providers::quota())).await
+}
+#[tauri::command]
 async fn list_providers(app: AppHandle) -> Result<Vec<providers::Status>, String> {
     run(app, Storage::provider_list).await
 }
@@ -39,7 +43,28 @@ async fn provider_account(
     provider: String,
     action: String,
 ) -> Result<String, String> {
-    run(app, move |_| providers::account(&provider, &action)).await
+    run(app, move |store| {
+        if matches!(action.as_str(), "login" | "logout") {
+            store.change_session(&provider)?;
+        }
+        providers::account(&provider, &action)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn role_defaults(app: AppHandle, id: String) -> Result<storage::Defaults, String> {
+    run(app, move |store| store.roles(&id)).await
+}
+
+#[tauri::command]
+async fn set_role(
+    app: AppHandle,
+    id: String,
+    role: String,
+    choice: Option<String>,
+) -> Result<(), String> {
+    run(app, move |store| store.set_role(id, role, choice)).await
 }
 
 #[tauri::command]
@@ -189,6 +214,16 @@ async fn advance_simulation(
 }
 
 #[tauri::command]
+async fn decide_plan(
+    app: AppHandle,
+    id: String,
+    run_id: String,
+    assignments: Option<std::collections::BTreeMap<String, String>>,
+) -> Result<storage::Run, String> {
+    run(app, move |s| s.decide_plan(id, run_id, assignments)).await
+}
+
+#[tauri::command]
 async fn stop_run(app: AppHandle, id: String, run_id: String) -> Result<storage::Run, String> {
     run(app, move |store| store.stop_run(id, run_id)).await
 }
@@ -199,13 +234,36 @@ async fn run_history(app: AppHandle, id: String) -> Result<Vec<storage::Run>, St
 }
 
 #[tauri::command]
+async fn review_reminders(app: AppHandle, id: String) -> Result<Vec<serde_json::Value>, String> {
+    run(app, move |s| s.reminders(id)).await
+}
+
+#[tauri::command]
+async fn compare_evidence(
+    app: AppHandle,
+    id: String,
+    run_id: String,
+    task_id: String,
+    finding_id: Option<String>,
+) -> Result<storage::EvidenceReview, String> {
+    run(app, move |store| {
+        store.compare_evidence(id, run_id, task_id, finding_id)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn promote_result(
     app: AppHandle,
     id: String,
     run_id: String,
     task_id: String,
+    reviewed_changes: Option<String>,
 ) -> Result<storage::Progress, String> {
-    run(app, move |store| store.promote_result(id, run_id, task_id)).await
+    run(app, move |store| {
+        store.promote_result(id, run_id, task_id, reviewed_changes)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -233,6 +291,15 @@ async fn import_project(
     run(app, move |store| store.import(source, selection, folder)).await
 }
 
+#[tauri::command]
+async fn finding_handoff(
+    app: AppHandle,
+    record: storage::Handoff,
+    destination: Option<String>,
+    approved: Option<String>,
+) -> Result<String, String> {
+    run(app, move |s| s.handoff(record, destination, approved)).await
+}
 #[tauri::command]
 async fn export_project(app: AppHandle, id: String, destination: String) -> Result<(), String> {
     run(app, move |store| store.export(id, destination)).await
@@ -283,6 +350,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_projects,
+            role_defaults,
+            set_role,
+            codex_quota,
             list_providers,
             refresh_providers,
             provider_account,
@@ -300,13 +370,17 @@ fn main() {
             start_simulation,
             wait_for_reply,
             advance_simulation,
+            decide_plan,
             stop_run,
             run_history,
+            review_reminders,
+            compare_evidence,
             promote_result,
             search_project,
             rebuild_index,
             preview_import,
             import_project,
+            finding_handoff,
             export_project,
             backup_project,
             restore_project,

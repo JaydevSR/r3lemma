@@ -1,5 +1,6 @@
 //! Durable, single-flight work. Each transition checks its attempt
 //! number and writes its outcome and any document edits in a single transaction.
+use super::context::AssignmentMode;
 use super::context::{self, Message, Settings};
 use super::records::{now, Entry, Item, Link};
 use super::*;
@@ -7,6 +8,9 @@ use crate::providers;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+
+mod evidence;
+pub use evidence::EvidenceReview;
 
 #[cfg(test)]
 mod tests;
@@ -31,6 +35,8 @@ pub struct Run {
     attempts: Vec<Attempt>,
     // Project edits made by this run must not invalidate another task on
     // the same item. Only uninterrupted chains of our own writes qualify.
+    #[serde(default)]
+    session: String,
     writes: HashMap<String, (String, String)>,
 }
 
@@ -51,6 +57,8 @@ struct Attempt {
     state: String,
     response: Value,
     note: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    usage: Option<providers::Usage>,
     finding_id: Option<String>,
 }
 
@@ -109,7 +117,27 @@ pub(super) fn check_providers(
         WorkScope::Delegate { .. } => &["Sim Reviewer", "Sim Analyst"][..],
         _ => &["Sim Planner", "Sim Coordinator"][..],
     };
-    if !lead.contains(&settings.model.as_str()) {
+    let manual = settings.mode == AssignmentMode::Manual
+        && matches!(scope, WorkScope::Batch | WorkScope::Retry { .. });
+    if !settings.local_only.is_empty() && !manual && !local(&settings.model) {
+        return Err("Local-only tasks require a local planner or Manual assignment.".into());
+    }
+    for message in messages.iter().filter(|m| {
+        m.role == "worker" && matches!(scope, WorkScope::Batch | WorkScope::Retry { .. })
+    }) {
+        let id = message.task_id.as_deref().ok_or("Missing task.")?;
+        if !settings
+            .workers
+            .iter()
+            .any(|model| allowed(settings, id, model))
+        {
+            return Err(
+                "Choose an eligible worker for every task. Check pins and local-only restrictions."
+                    .into(),
+            );
+        }
+    }
+    if !manual && !lead.contains(&settings.model.as_str()) {
         providers::check(&settings.model)?;
         external = true;
     }
@@ -171,7 +199,12 @@ fn read(db: &Connection, id: &str) -> Result<(Run, Value), String> {
             [id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
-        .map_err(error)?;
+        .map_err(|err| match err {
+            rusqlite::Error::QueryReturnedNoRows => {
+                "The original run and its recorded request are unavailable in this project.".into()
+            }
+            other => error(other),
+        })?;
     serde_json::from_str(&record)
         .and_then(|run| serde_json::from_str(&pending).map(|p| (run, p)))
         .map_err(|e| format!("Invalid run record. {e}"))
@@ -194,6 +227,17 @@ pub(super) fn delegation_source(
         return Err(invalid.into());
     };
     Ok((attempt.request, answer))
+}
+
+pub(super) fn retry_restrictions(
+    db: &Connection,
+    id: &str,
+    settings: &mut Settings,
+) -> Result<(), String> {
+    let (parent, _) = read(db, id)?;
+    settings.pins = parent.settings.pins;
+    settings.local_only = parent.settings.local_only;
+    Ok(())
 }
 
 pub(super) fn check_retry(
@@ -247,6 +291,7 @@ fn validate_settings(scope: &WorkScope, settings: &Settings, count: usize) -> Re
             if count < 2 {
                 return Err("Mark at least one unfinished task.".into());
             }
+            let count = count - usize::from(settings.mode == AssignmentMode::Manual);
             if settings.limit > 50 || (settings.limit as usize) < count {
                 return Err(format!(
                     "Allow {count} calls including planning, with a maximum of 50."
@@ -275,6 +320,18 @@ fn validate_settings(scope: &WorkScope, settings: &Settings, count: usize) -> Re
     Ok(())
 }
 
+fn local(model: &str) -> bool {
+    simulated(model) || model.starts_with("local:")
+}
+fn allowed(settings: &Settings, id: &str, model: &str) -> bool {
+    settings.workers.iter().any(|m| m == model)
+        && settings
+            .pins
+            .get(id)
+            .map_or(settings.mode != AssignmentMode::Manual, |pin| pin == model)
+        && (!settings.local_only.iter().any(|task| task == id) || local(model))
+}
+
 fn task(attempt: &Attempt) -> &str {
     attempt.request.task_id.as_deref().unwrap_or_default()
 }
@@ -288,7 +345,15 @@ fn plan(tasks: &[Attempt], settings: &Settings) -> Value {
             task_id: task(a).into(),
             item_id: a.request.item_id.clone().unwrap(),
             depth: a.depth.clone().unwrap(),
-            worker: settings.workers[index % settings.workers.len()].clone(),
+            worker: settings
+                .workers
+                .iter()
+                .cycle()
+                .skip(index)
+                .take(settings.workers.len())
+                .find(|m| allowed(settings, task(a), m))
+                .cloned()
+                .unwrap_or_default(),
         })
         .collect();
     match settings.scenario.as_str() {
@@ -331,14 +396,16 @@ fn validate_plan(
         {
             return Err("The schedule changed an item or its approved depth.".into());
         }
-        if !settings.workers.contains(&a.worker) {
+        if !allowed(settings, &a.task_id, &a.worker) {
             return Err("The schedule assigned an unapproved worker.".into());
         }
     }
     if !remaining.is_empty() {
         return Err("The schedule omitted a marked task.".into());
     }
-    if schedule.len() + 1 > settings.limit as usize {
+    if schedule.len() + usize::from(settings.mode != AssignmentMode::Manual)
+        > settings.limit as usize
+    {
         return Err("The schedule exceeds the call limit.".into());
     }
     Ok(schedule)
@@ -364,10 +431,10 @@ fn find<'a>(doc: &'a Document, id: &str) -> Option<&'a Item> {
 impl Run {
     fn is_batch(&self) -> bool {
         self.delegated_from.is_none()
-            && self
-                .attempts
-                .first()
-                .is_some_and(|a| a.request.role == "orchestrator")
+            && self.attempts.first().is_some_and(|a| {
+                a.request.role == "orchestrator"
+                    || (self.settings.mode == AssignmentMode::Manual && a.request.role == "worker")
+            })
     }
 
     // History can also come from a backup. A task ID must identify exactly
@@ -380,7 +447,6 @@ impl Run {
             .attempts
             .iter()
             .enumerate()
-            .skip(1)
             .filter(|(_, a)| a.request.task_id.as_deref() == Some(task_id));
         let (index, attempt) = matches.next()?;
         (matches.next().is_none()
@@ -445,6 +511,7 @@ impl Run {
                 state: if first { "Working" } else { "Waiting" }.into(),
                 response: Value::Null,
                 note: String::new(),
+                usage: None,
                 finding_id: None,
             });
         }
@@ -472,7 +539,22 @@ impl Run {
                 }
             }
             WorkScope::Batch | WorkScope::Retry { .. } => {
-                if simulated(&settings.model) {
+                if settings.mode == AssignmentMode::Manual {
+                    attempts.remove(0);
+                    for a in &mut attempts {
+                        a.model = settings
+                            .pins
+                            .get(task(a))
+                            .ok_or("Assign every task.")?
+                            .clone();
+                    }
+                    attempts[0].state = "Working".into();
+                    if simulated(&attempts[0].model) {
+                        worker(&attempts[0])
+                    } else {
+                        Value::Null
+                    }
+                } else if simulated(&settings.model) {
                     plan(&attempts[1..], &settings)
                 } else {
                     Value::Null
@@ -492,6 +574,7 @@ impl Run {
                 settings,
                 calls: 1,
                 attempts,
+                session: String::new(),
                 writes: HashMap::new(),
             },
             pending,
@@ -668,6 +751,25 @@ impl Run {
         if self.attempts[index].state == "Working" {
             self.attempts[index].state = "Completed".into();
         }
+        if index == 0
+            && self.attempts[0].request.role == "orchestrator"
+            && self.settings.mode == AssignmentMode::Supervised
+        {
+            self.state = "Awaiting approval".into();
+            return (Value::Null, changed);
+        }
+        if self
+            .attempts
+            .get(self.calls)
+            .is_some_and(|a| !self.unchanged(doc, &a.request))
+        {
+            self.state = "Needs review".into();
+            for a in &mut self.attempts[self.calls..] {
+                a.state = "Not started".into();
+                a.note = "Inputs changed before dispatch. Review a new preview.".into();
+            }
+            return (Value::Null, changed);
+        }
         if let Some(next) = self.attempts.get_mut(self.calls) {
             next.state = "Working".into();
             self.calls += 1;
@@ -705,12 +807,20 @@ impl Storage {
             return Err("Another run is active.".into());
         }
         let (_, run) = self.transaction(id, |db, p| {
-            let preview = context::review(db, &p.document, &scope, None, None)?;
+            let preview = context::review(
+                &self.roles(&p.document.id)?,
+                db,
+                &p.document,
+                &scope,
+                None,
+                None,
+            )?;
             if !preview.current || preview.digest != digest {
                 return Err("The approved preview changed. Refresh it before starting.".into());
             }
             db.execute_batch(SCHEMA).map_err(error)?;
-            let (run, pending) = Run::new(&p.document, &scope, preview)?;
+            let (mut run, pending) = Run::new(&p.document, &scope, preview)?;
+            run.session = self.roles(&p.document.id)?.session(&run.settings);
             save(db, &run, &pending)?;
             // A confirmation is single-use, even when the first call fails
             // before a project edit. Retain the settings for the next review.
@@ -722,6 +832,76 @@ impl Storage {
             Ok((run, false))
         })?;
         *active = Some(Active::launch(&run));
+        Ok(run)
+    }
+
+    pub fn decide_plan(
+        &self,
+        id: String,
+        run_id: String,
+        assignments: Option<std::collections::BTreeMap<String, String>>,
+    ) -> Result<Run, String> {
+        let mut active = self
+            .active
+            .lock()
+            .map_err(|_| "Cannot check active work.")?;
+        if active.is_some() || self.generating()? {
+            return Err("Another run is active.".into());
+        }
+        let (_, run) = self.transaction(id, |db, project| {
+            let (mut run, _) = read(db, &run_id)?;
+            if run.id != run_id
+                || run.project_id != project.document.id
+                || run.state != "Awaiting approval"
+                || run.calls != 1
+                || !run.is_batch()
+                || run.settings.mode != AssignmentMode::Supervised
+                || run.attempts.len() < 2
+            {
+                return Err("This plan is no longer awaiting approval.".into());
+            }
+            let mut pending = Value::Null;
+            if let Some(choices) = assignments {
+                let settings = &run.settings;
+                let tasks = &run.attempts[1..];
+                validate_settings(&WorkScope::Batch, settings, run.attempts.len())?;
+                validate_plan(tasks, settings, &run.attempts[0].response)?;
+                let stale = tasks.iter().any(|a| {
+                    a.state != "Waiting" || !run.unchanged(&project.document, &a.request)
+                });
+                if choices.len() != tasks.len()
+                    || self.roles(&run.project_id)?.session(settings) != run.session
+                    || stale
+                {
+                    return Err("Inputs or account changed. Reject this plan and review the unfinished tasks again.".into());
+                }
+                for a in &mut run.attempts[1..] {
+                    let model = choices.get(task(a))
+                        .filter(|m| allowed(settings, task(a), m))
+                        .ok_or("Check the assigned workers, pins and restrictions.")?;
+                    if !simulated(model) {
+                        providers::check(model)?;
+                    }
+                    a.model = model.clone();
+                }
+                run.calls = 2;
+                run.state = "Working".into();
+                run.attempts[1].state = "Working".into();
+                if simulated(&run.attempts[1].model) {
+                    pending = worker(&run.attempts[1]);
+                }
+            } else {
+                run.state = "Rejected".into();
+                for a in &mut run.attempts[1..] {
+                    a.state = "Not started".into();
+                }
+            }
+            save(db, &run, &pending)?;
+            Ok((run, false))
+        })?;
+        if run.state == "Working" {
+            *active = Some(Active::launch(&run));
+        }
         Ok(run)
     }
 
@@ -806,6 +986,11 @@ impl Storage {
                 },
                 None => Ok(pending),
             };
+            run.attempts[attempt - 1].usage = live
+                .call
+                .as_ref()
+                .and_then(|call| call.usage.get())
+                .cloned();
             let (pending, changed) = match reply {
                 Ok(value) => run.finish(&mut p.document, value),
                 Err(reason) => {
@@ -845,6 +1030,7 @@ impl Storage {
         id: String,
         run_id: String,
         task_id: String,
+        reviewed_changes: Option<String>,
     ) -> Result<Progress, String> {
         let active = self
             .active
@@ -866,6 +1052,16 @@ impl Storage {
             if attempt.finding_id.is_some() {
                 return Ok((run, false));
             }
+            let review = attempt.compare_evidence(&p.document, &run_id)?;
+            if let Some(reason) = review.blocked {
+                return Err(reason);
+            }
+            if review.digest != reviewed_changes {
+                return Err(
+                    "The evidence changed. Compare the latest inputs before promoting this answer."
+                        .into(),
+                );
+            }
             attempt.promote(&mut p.document, &run_id, &task_id)?;
             save(db, &run, &Value::Null)?;
             Ok((run, true))
@@ -882,14 +1078,6 @@ impl Attempt {
             .as_ref()
             .ok_or("This result has no source.")?;
         let evidence = &self.request.evidence_ids;
-        if !find(doc, source).is_some_and(|i| i.tasks.iter().any(|t| t.id == task_id))
-            || evidence.iter().any(|id| find(doc, id).is_none())
-        {
-            return Err(
-                "The original task or selected evidence is missing. Review the saved result."
-                    .into(),
-            );
-        }
         let finding_id = uid();
         let stamp = now();
         let origin = json!({

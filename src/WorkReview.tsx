@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, ListChecks, LockKeyhole, Save, X } from 'lucide-react'
+import { Capacity } from './Usage'
+import { TaskPolicy } from './Assignments'
 import { Modal } from './Dialogs'
 import { depthExplanations } from './Inspector'
 import { depths, entry, type Depth, type Item, type Project, type Update } from './model'
@@ -11,6 +13,7 @@ import {
   type Simulation,
 } from './platform/desktop'
 import { Destinations, RunOptions, simulatedRun } from './Simulation'
+import { missingDefault } from './model-picker/choices'
 import { choiceError, useProviders } from './ProviderChoice'
 import { marked, related } from './workspace'
 import './work-review.css'
@@ -121,20 +124,23 @@ export function WorkReview({ project, revision, scope, pending, update, close, s
           : 'Linked context'
   const message = preview?.messages.find((m) => !batch || (m.taskId ?? undefined) === active?.task.id)
   const empty = batch && !queue.length
-  const options = settings ?? preview?.settings
+  const options = preview?.settings ?? settings
   const launchable = batch || delegate || scope.kind === 'rework'
   const providers = useProviders(launchable && !empty)
   const simulated = options && simulatedRun(options)
-  const choices = options && [options.model, ...options.workers]
+  const manual = batch && options?.mode === 'Manual'
+  const choices = options && (manual ? options.workers : [options.model, ...options.workers])
   const hosted = choices?.some((choice) => choice.startsWith('codex:') || choice.startsWith('claude:'))
   const blocked =
     launchable &&
-    (choices?.map((choice) => choiceError(choice, providers)).find(Boolean) ||
+    ((options?.inheritModel && !manual && missingDefault(options.model, providers)) ||
+      (options?.inheritWorkers && options.workers.map((w) => missingDefault(w, providers)).find(Boolean)) ||
+      choices?.map((choice) => choiceError(choice, providers)).find(Boolean) ||
       (options &&
         new Set(options.workers).size !== options.workers.length &&
         'Choose each worker model only once.') ||
       preview?.blocked)
-  const needed = batch ? queue.length + 1 : 1
+  const needed = batch ? queue.length + (manual ? 0 : 1) : 1
   const invalid =
     batch && options && (!options.workers.length || options.limit < needed || options.limit > 50)
   const hasInstructions = target?.comments.some((c) => c.kind === 'instruction' && !c.resolved)
@@ -239,6 +245,48 @@ export function WorkReview({ project, revision, scope, pending, update, close, s
           <>
             {launchable && options && (
               <fieldset disabled={saving}>
+                <div className="ws-row">
+                  <small>{preview?.origins.join(' · ') || 'Explicit selection'}</small>
+                  {(!options.inheritModel || (batch && !options.inheritWorkers)) && (
+                    <button
+                      className="ws-btn"
+                      onClick={() => {
+                        show(undefined)
+                        configure({
+                          ...options,
+                          inheritModel: true,
+                          inheritWorkers: true,
+                          scenario: 'normal',
+                        })
+                      }}
+                    >
+                      Use defaults
+                    </button>
+                  )}
+                </div>
+                {batch && (
+                  <div className="ws-row">
+                    <select
+                      aria-label="Assignment mode"
+                      value={options.mode}
+                      onChange={(e) => {
+                        show(undefined)
+                        configure({ ...options, mode: e.target.value as RunSettings['mode'] })
+                      }}
+                    >
+                      <option>Supervised</option>
+                      <option>Manual</option>
+                      <option>Automatic</option>
+                    </select>
+                    <small>
+                      {manual
+                        ? 'Assign each task directly. No planner call.'
+                        : options.mode === 'Supervised'
+                          ? 'Only the planner starts. Approve its assignments before workers run.'
+                          : 'Starting approves the planner and all eligible workers without another pause.'}
+                    </small>
+                  </div>
+                )}
                 <RunOptions
                   batch={batch}
                   delegate={delegate}
@@ -258,14 +306,15 @@ export function WorkReview({ project, revision, scope, pending, update, close, s
             {blocked && <p role="alert">{blocked}</p>}
             {invalid && (
               <p role="alert">
-                Select at least one worker and allow {needed} calls including planning, up to 50.
+                Select at least one worker and allow {needed} calls{manual ? '' : ' including planning'}, up
+                to 50.
               </p>
             )}
             <fieldset className={batch ? 'work-grid' : ''} disabled={saving}>
               {batch && (
                 <div className="work-queue">
                   <button className="work-brief" aria-pressed={!active} onClick={() => select(undefined)}>
-                    <ListChecks size={17} /> Orchestrator brief
+                    <ListChecks size={17} /> {manual ? 'Assignment summary' : 'Orchestrator brief'}
                   </button>
                   {queue.map(({ item, task }) => (
                     <div className="work-task" data-selected={task.id === active?.task.id} key={task.id}>
@@ -299,6 +348,17 @@ export function WorkReview({ project, revision, scope, pending, update, close, s
                           </button>
                         )}
                       </div>
+                      {options && (
+                        <TaskPolicy
+                          id={task.id}
+                          title={task.title}
+                          settings={options}
+                          change={(s) => {
+                            show(undefined)
+                            configure(s)
+                          }}
+                        />
+                      )}
                       {task.id === active?.task.id && <small>{depthExplanations[task.depth]}</small>}
                     </div>
                   ))}
@@ -313,6 +373,21 @@ export function WorkReview({ project, revision, scope, pending, update, close, s
                   <p>
                     Add an open instruction to request a revision. Information is already part of guidance.
                   </p>
+                )}
+                {message && options && launchable && (
+                  <Capacity
+                    text={message.text}
+                    providers={providers}
+                    models={
+                      batch && message.taskId
+                        ? options.pins[message.taskId]
+                          ? [options.pins[message.taskId]]
+                          : options.workers
+                        : manual
+                          ? []
+                          : [options.model]
+                    }
+                  />
                 )}
                 {pending || (!preview && !error) ? (
                   <p role="status" className="work-pending">

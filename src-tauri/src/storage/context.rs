@@ -41,6 +41,7 @@ pub struct WorkPreview {
     pub(super) digest: String,
     pub(super) saved_at: Option<String>,
     pub(super) current: bool,
+    pub(super) origins: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -52,6 +53,24 @@ pub struct Settings {
     pub(super) preferences: String,
     pub(super) instructions: String,
     pub(super) scenario: String,
+    #[serde(default)]
+    pub(super) inherit_model: bool,
+    #[serde(default)]
+    pub(super) inherit_workers: bool,
+    #[serde(default)]
+    pub(super) mode: AssignmentMode,
+    #[serde(default)]
+    pub(super) pins: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub(super) local_only: Vec<String>,
+}
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub(super) enum AssignmentMode {
+    #[default]
+    Supervised,
+    Manual,
+    Automatic,
 }
 
 impl Settings {
@@ -73,6 +92,11 @@ impl Settings {
             preferences: String::new(),
             instructions: String::new(),
             scenario: "normal".into(),
+            inherit_model: false,
+            inherit_workers: false,
+            mode: AssignmentMode::Supervised,
+            pins: Default::default(),
+            local_only: vec![],
         }
     }
 }
@@ -86,6 +110,10 @@ pub(super) struct Message {
     pub text: String,
     pub sources: Vec<Source>,
     pub evidence_ids: Vec<String>,
+    // In request order, selected items then their links. Keep excerpts out
+    // of Source, since the finding exports source revisions without run text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence_excerpts: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -126,6 +154,24 @@ fn describe_task(lines: &mut Vec<String>, task: &Task) {
     lines.push(format!("Task — {}", task.title));
     field(lines, "Details", &task.details);
     field(lines, "Depth", &task.depth);
+}
+
+pub(super) fn item_text(item: &Item) -> String {
+    let mut lines = vec![];
+    describe(&mut lines, item);
+    lines.join("\n")
+}
+
+pub(super) fn link_text(link: &records::Link, from: &Item, to: &Item) -> String {
+    let mut lines = vec![format!("{} · {} · {}", from.title, link.label, to.title)];
+    if let Some(locator) = &link.locator {
+        field(&mut lines, "Location", locator);
+    }
+    lines.join("\n")
+}
+
+pub(super) fn link_revision(link: &records::Link) -> String {
+    backup::checksum(&serde_json::to_vec(link).unwrap())
 }
 
 impl<'a> Builder<'a> {
@@ -181,6 +227,7 @@ impl<'a> Builder<'a> {
                             text: brief.join("\n"),
                             sources: vec![],
                             evidence_ids: vec![],
+                            evidence_excerpts: vec![],
                         },
                     );
                 }
@@ -291,13 +338,13 @@ impl<'a> Builder<'a> {
         }
         let mut included = HashSet::from([&item.id]);
         let mut evidence_ids = vec![];
+        let mut evidence_excerpts = vec![];
         for id in item.context_ids.iter().flatten() {
             let other = self.items[id.as_str()];
             if (eligible.contains(id) || other.parent_id.as_ref() == Some(&item.id))
                 && included.insert(id)
             {
-                lines.push(String::new());
-                describe(&mut lines, other);
+                evidence_excerpts.push(item_text(other));
                 evidence_ids.push(id.clone());
                 sources.push(Source {
                     id: id.clone(),
@@ -307,27 +354,29 @@ impl<'a> Builder<'a> {
         }
         for link in &self.doc.links {
             if included.contains(&link.from) && included.contains(&link.to) {
-                lines.push(format!(
-                    "\n{} · {} · {}",
-                    self.items[link.from.as_str()].title,
-                    link.label,
-                    self.items[link.to.as_str()].title
+                evidence_excerpts.push(link_text(
+                    link,
+                    self.items[link.from.as_str()],
+                    self.items[link.to.as_str()],
                 ));
-                if let Some(locator) = &link.locator {
-                    field(&mut lines, "Location", locator);
-                }
                 sources.push(Source {
                     id: link.id.clone(),
-                    revision: backup::checksum(&serde_json::to_vec(link).unwrap()),
+                    revision: link_revision(link),
                 });
             }
+        }
+        let mut text = lines.join("\n");
+        for excerpt in &evidence_excerpts {
+            text.push_str("\n\n");
+            text.push_str(excerpt);
         }
         Message {
             role: role.into(),
             evidence_ids,
+            evidence_excerpts,
             item_id: Some(item.id.clone()),
             task_id: task.map(|t| t.id.clone()),
-            text: lines.join("\n"),
+            text,
             sources,
         }
     }
@@ -365,7 +414,14 @@ impl Storage {
         if project.revision != revision {
             return Err("The project changed. Reopen it before reviewing this work.".into());
         }
-        let preview = review(&tx, &project.document, &scope, settings, save_digest)?;
+        let preview = review(
+            &self.roles(&id)?,
+            &tx,
+            &project.document,
+            &scope,
+            settings,
+            save_digest,
+        )?;
         tx.commit().map_err(preview_error)?;
         Ok(preview)
     }
@@ -386,6 +442,12 @@ pub(super) fn messages(
             "Additional instructions",
             &settings.instructions,
         );
+        for (task, model) in &settings.pins {
+            lines.push(format!("Required worker for {task} — {model}"));
+        }
+        for task in &settings.local_only {
+            lines.push(format!("Local workers only for {task}"));
+        }
         brief.text = lines.join("\n");
     }
     for msg in &mut messages {
@@ -399,6 +461,7 @@ pub(super) const SKILL: &str = "supervised-text-v2";
 // Reload saved settings when opening a review. Launch repeats this comparison
 // inside the same transaction that records the first, explicit call.
 pub(super) fn review(
+    defaults: &Defaults,
     db: &Connection,
     doc: &Document,
     scope: &WorkScope,
@@ -424,7 +487,8 @@ pub(super) fn review(
     struct SavedOptions {
         settings: Settings,
     }
-    let settings = requested
+    let fresh = requested.is_none() && stored.is_none();
+    let mut settings = requested
         .or_else(|| {
             stored.as_ref().and_then(|(_, data)| {
                 serde_json::from_str::<SavedOptions>(data)
@@ -432,7 +496,51 @@ pub(super) fn review(
                     .map(|s| s.settings)
             })
         })
-        .unwrap_or_else(|| Settings::initial(scope));
+        .unwrap_or_else(|| Settings {
+            inherit_model: true,
+            inherit_workers: true,
+            ..Settings::initial(scope)
+        });
+    if let WorkScope::Retry { run_id, .. } = scope {
+        if fresh {
+            runs::retry_restrictions(db, run_id, &mut settings)?;
+        }
+    }
+    let mut origins = vec![];
+    if settings.inherit_model {
+        let role = match scope {
+            WorkScope::Batch | WorkScope::Retry { .. } => "orchestration",
+            WorkScope::Delegate { .. } => "review",
+            _ => "editing",
+        };
+        let (choice, origin) = defaults.pick(role, &Settings::initial(scope).model);
+        settings.model = choice;
+        origins.push(format!("Model · {origin}"));
+    }
+    if settings.inherit_workers && matches!(scope, WorkScope::Batch | WorkScope::Retry { .. }) {
+        settings.workers.clear();
+        for (role, sim) in [
+            ("investigation", "Sim Analyst"),
+            ("literature", "Sim Reviewer"),
+        ] {
+            let (choice, origin) = defaults.pick(role, sim);
+            if !settings.workers.contains(&choice) {
+                settings.workers.push(choice);
+            }
+            origins.push(format!("{role} · {origin}"));
+        }
+    }
+    if matches!(scope, WorkScope::Batch | WorkScope::Retry { .. }) {
+        let marked =
+            |id: &str| {
+                doc.items.iter().flat_map(|i| &i.tasks).any(|t|{
+                t.selected && !t.done && t.id == id &&
+                !matches!(scope,WorkScope::Retry{task_ids,..} if !task_ids.contains(&t.id))
+            })
+            };
+        settings.pins.retain(|id, _| marked(id));
+        settings.local_only.retain(|id| marked(id));
+    }
     let messages = if let WorkScope::Delegate { run_id, task_id } = scope {
         // A review is bound to the exact material in history. The current task
         // may have been changed or removed since the original approval.
@@ -458,7 +566,7 @@ pub(super) fn review(
     if let WorkScope::Retry { run_id, .. } = scope {
         runs::check_retry(db, &doc.id, run_id, &messages[1..])?;
     }
-    let snapshot = serde_json::json!({"project":doc.id,"scope":scope,"settings":settings,"messages":messages,"skill":SKILL}).to_string();
+    let snapshot = serde_json::json!({"session":defaults.session(&settings),"project":doc.id,"scope":scope,"settings":settings,"messages":messages,"skill":SKILL}).to_string();
     let digest = backup::checksum(snapshot.as_bytes());
     let (saved_at, current) = if let Some(expected) = save {
         if messages.is_empty() || expected != digest {
@@ -485,6 +593,7 @@ pub(super) fn review(
             .unwrap_or((None, false))
     };
     Ok(WorkPreview {
+        origins,
         blocked,
         messages,
         settings,

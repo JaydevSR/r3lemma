@@ -41,6 +41,7 @@ type Props = {
   onRework?: () => void
   onContext?: (taskId?: string) => void
   onRuns?: (runId?: string, taskId?: string) => void
+  sourceEvidence?: (open: Props['onOpen']) => ReactNode
   runStatus?: string
   requireRootQuestion?: boolean
   onLink: () => void
@@ -217,6 +218,7 @@ export function Inspector({
   onRework,
   onContext,
   onRuns,
+  sourceEvidence,
   runStatus,
   requireRootQuestion = false,
   onLink,
@@ -332,6 +334,10 @@ export function Inspector({
 
   function close() {
     if (allowChange()) onClose()
+  }
+
+  function follow(id: string) {
+    if (allowChange()) onOpen(id)
   }
 
   function edit(fn: (node: Item, project: Project) => void, description?: string) {
@@ -683,6 +689,7 @@ export function Inspector({
           item.kind === 'Section' ? 'Explain why this section matters.' : undefined,
         )}
         {block('summary', 'Current understanding', 'No findings recorded yet.')}
+        {sourceEvidence?.(follow)}
         {InputVersions && ['Data', 'Code', 'Result'].includes(item.kind) && (
           <Suspense fallback={null}>
             <InputVersions project={project} item={item} edit={edit} />
@@ -742,9 +749,6 @@ export function Inspector({
   }
 
   function connectionsView() {
-    const follow = (id: string) => {
-      if (allowChange()) onOpen(id)
-    }
     return (
       <>
         <div className="ins-between">

@@ -1,0 +1,202 @@
+//! Compare the evidence in a completed worker's request, independently of
+//! what is marked or selected for a future batch.
+use super::*;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvidenceReview {
+    pub(super) blocked: Option<String>,
+    pub(super) digest: Option<String>,
+    changes: Vec<Change>,
+    // Runs saved before excerpts were recorded can only show the whole request.
+    original_request: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Change {
+    name: String,
+    item_id: Option<String>,
+    recorded: Option<String>,
+    current: Option<String>,
+    current_revision: Option<String>,
+}
+
+impl Attempt {
+    pub(super) fn compare_evidence(
+        &self,
+        doc: &Document,
+        run_id: &str,
+    ) -> Result<EvidenceReview, String> {
+        let request = &self.request;
+        let unavailable =
+            "The original evidence record is incomplete. Inspect the saved request in Runs.";
+        let target = request.item_id.as_deref().ok_or(unavailable)?;
+        let task = request.task_id.as_deref().ok_or(unavailable)?;
+        // Sources are ordered as ancestors, task owner, selected items, links.
+        // Old messages have the same ordering but no per-source text.
+        let owner = request
+            .sources
+            .iter()
+            .position(|s| s.id == target)
+            .ok_or(unavailable)?;
+        let inputs = &request.sources[owner + 1..];
+        let legacy = request.evidence_excerpts.is_empty();
+        if inputs.len() < request.evidence_ids.len()
+            || (!legacy && request.evidence_excerpts.len() != inputs.len())
+        {
+            return Err(unavailable.into());
+        }
+
+        let items: HashMap<_, _> = doc.items.iter().map(|i| (i.id.as_str(), i)).collect();
+        let links: HashMap<_, _> = doc.links.iter().map(|l| (l.id.as_str(), l)).collect();
+        let mut blocked = None;
+        if !items
+            .get(target)
+            .is_some_and(|item| item.tasks.iter().any(|t| t.id == task))
+        {
+            blocked = Some("The original task is missing. The answer remains in Runs.".into());
+        }
+        let mut changes = vec![];
+        for (index, source) in inputs.iter().enumerate() {
+            let recorded = request.evidence_excerpts.get(index);
+            let id = source.id.as_str();
+            let change = if let Some(expected) = request.evidence_ids.get(index) {
+                if expected != id {
+                    return Err(unavailable.into());
+                }
+                let item = items.get(id);
+                let current = item.map(|i| context::item_text(i));
+                // A timestamp also changes for comments, task status and run
+                // bookkeeping. Prefer the actual text that reached the worker.
+                if let Some(item) = item {
+                    if recorded.map_or(item.updated == source.revision, |old| {
+                        Some(old) == current.as_ref()
+                    }) {
+                        continue;
+                    }
+                } else {
+                    blocked = Some(
+                        "A selected evidence item is missing. The answer remains in Runs.".into(),
+                    );
+                }
+                Change {
+                    name: item
+                        .map(|i| i.title.clone())
+                        .or_else(|| recorded.and_then(|t| t.lines().next()).map(String::from))
+                        .unwrap_or_else(|| format!("Missing item · {id}")),
+                    item_id: item.map(|i| i.id.clone()),
+                    recorded: recorded.cloned(),
+                    current,
+                    current_revision: item.map(|i| i.updated.clone()),
+                }
+            } else {
+                let link = links.get(id);
+                let revision = link.map(|l| context::link_revision(l));
+                if revision.as_ref() == Some(&source.revision) {
+                    continue;
+                }
+                let current = link
+                    .map(|l| context::link_text(l, items[l.from.as_str()], items[l.to.as_str()]));
+                let name = current
+                    .as_ref()
+                    .or(recorded)
+                    .and_then(|t| t.lines().next())
+                    .unwrap_or("Removed relationship");
+                Change {
+                    name: name.into(),
+                    item_id: None,
+                    recorded: recorded.cloned(),
+                    current,
+                    current_revision: revision,
+                }
+            };
+            changes.push(change);
+        }
+        // Confirm only this worker's comparison. An unrelated project edit
+        // does not invalidate it. Recompute under the promotion write lock.
+        let digest = (!changes.is_empty()).then(|| {
+            backup::checksum(
+                &serde_json::to_vec(&(&doc.id, run_id, request, &self.response, &changes)).unwrap(),
+            )
+        });
+        Ok(EvidenceReview {
+            blocked,
+            digest,
+            original_request: (legacy && !changes.is_empty()).then(|| request.text.clone()),
+            changes,
+        })
+    }
+}
+
+impl Storage {
+    pub fn compare_evidence(
+        &self,
+        id: String,
+        run_id: String,
+        task_id: String,
+        finding_id: Option<String>,
+    ) -> Result<EvidenceReview, String> {
+        let location = lookup(&self.registry()?, &id)?;
+        let mut db = open_database(&location.folder, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let tx = db.transaction().map_err(error)?;
+        let project = read_project(&tx, location)?;
+        let missing = "The original worker request is unavailable in this project. JSON exports omit run history.";
+        if !tx.table_exists(None, "work_runs").map_err(error)? {
+            return Err(missing.into());
+        }
+        let (run, _) = read(&tx, &run_id)?;
+        if run.project_id != id || run.id != run_id {
+            return Err(missing.into());
+        }
+        let attempt = &run.attempts[run.completed_worker(&task_id).ok_or(missing)?];
+        if finding_id.is_some() && finding_id != attempt.finding_id {
+            return Err(missing.into());
+        }
+        attempt.compare_evidence(&project.document, &run_id)
+    }
+}
+
+impl Storage {
+    // One consistent read for the inbox, without serializing full worker
+    // requests or the contents of the changed sources a second time.
+    pub fn reminders(&self, id: String) -> Result<Vec<Value>, String> {
+        let location = lookup(&self.registry()?, &id)?;
+        let mut db = open_database(&location.folder, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let tx = db.transaction().map_err(error)?;
+        let p = read_project(&tx, location)?;
+        let mut entries = vec![];
+        for run in read_history(&tx, &id, None)? {
+            if !run.is_batch() {
+                continue;
+            }
+            for a in &run.attempts {
+                let Some(task) = a.request.task_id.as_deref() else {
+                    continue;
+                };
+                if run.completed_worker(task).is_none() {
+                    continue;
+                }
+                let Ok(review) = a.compare_evidence(&p.document, &run.id) else {
+                    continue;
+                };
+                if review.changes.is_empty() && review.blocked.is_none() {
+                    continue;
+                }
+                let digest = backup::checksum(
+                    serde_json::to_string(&(&run.id, task, &review.changes, &review.blocked))
+                        .unwrap()
+                        .as_bytes(),
+                );
+                let changes: Vec<String> = review
+                    .changes
+                    .into_iter()
+                    .map(|c| c.name)
+                    .chain(review.blocked)
+                    .collect();
+                entries.push(json!({"run":run.id,"task":task,"finding":a.finding_id,"title":a.title,"changes":changes,"digest":digest}));
+            }
+        }
+        Ok(entries)
+    }
+}

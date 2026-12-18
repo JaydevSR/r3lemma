@@ -159,7 +159,14 @@ export function InputVersions({ project, item, edit }: { project: Project; item:
   }
 
   const refresh = (
-    <button type="button" className="ins-text" onClick={() => requestCheck((n) => n + 1)}>
+    <button
+      type="button"
+      className="ins-text"
+      onClick={() => {
+        requestCheck((n) => n + 1)
+        window.dispatchEvent(new Event('check-inputs'))
+      }}
+    >
       <RefreshCw size={14} /> Check files
     </button>
   )

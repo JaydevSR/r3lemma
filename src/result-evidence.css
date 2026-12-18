@@ -1,0 +1,53 @@
+.result-evidence {
+  flex: 1 0 100%;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--amber) 38%, var(--border));
+  background: color-mix(in srgb, var(--amber) 6%, transparent);
+  border-radius: 9px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.result-evidence > strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--amber);
+}
+.result-evidence ul {
+  margin: 4px 0 8px;
+  padding-left: 21px;
+}
+.result-evidence summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.evidence-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 208px), 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.evidence-text {
+  white-space: pre-wrap;
+  max-height: 23vh;
+  overflow: auto;
+  padding: 8px;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--bg);
+  border-radius: 6px;
+}
+.result-evidence .evidence-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 0;
+  color: var(--accent);
+  font-size: 12px;
+}
+.sim-output .result-evidence p {
+  margin: 10px 0;
+}

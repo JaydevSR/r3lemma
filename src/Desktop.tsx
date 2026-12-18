@@ -410,7 +410,11 @@ export function Desktop() {
         )}
       </main>
       {providersOpen && (
-        <ProviderSettings running={latest?.state === 'Working'} close={() => setProvidersOpen(false)} />
+        <ProviderSettings
+          project={active}
+          running={latest?.state === 'Working'}
+          close={() => setProvidersOpen(false)}
+        />
       )}
       {files && (
         <ProjectFiles mode={files} active={active} opened={showTree} close={() => setFiles(undefined)} />

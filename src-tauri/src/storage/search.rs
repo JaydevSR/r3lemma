@@ -34,6 +34,21 @@ pub(super) fn index(db: &Connection, doc: &Document) -> rusqlite::Result<()> {
                 fields.push(value);
             }
         }
+        if let Some(a) = item.extra.get("assessment") {
+            for name in ["claim", "assumptions", "limits"] {
+                fields.extend(a[name].as_str());
+            }
+        }
+        if let Some(log) = item.extra.get("reviewLog").and_then(|v| v.as_array()) {
+            for r in log {
+                for name in ["reason", "correction"] {
+                    fields.extend(r[name].as_str());
+                }
+                if r["action"] == "Objection" {
+                    fields.extend(r["evidence"].as_str());
+                }
+            }
+        }
         for task in &item.tasks {
             fields.extend([task.title.as_str(), task.details.as_str()]);
             if let Some(result) = &task.result {

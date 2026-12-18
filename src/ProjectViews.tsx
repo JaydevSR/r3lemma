@@ -7,8 +7,16 @@ import { Add, Links, Modal } from './Dialogs'
 import { ProjectSearch } from './ProjectSearch'
 import { WorkReview } from './WorkReview'
 import { HistoryButton, RunHistory, type Activity } from './Simulation'
+import { Objection } from './DecisionPanel'
+import { ReviewInbox, type Reminder } from './ReviewInbox'
+import { progress } from './decisions'
+import { Impact, useImpact } from './ImpactPanel'
+import { AssessmentEditor } from './Assessment'
+import { ResultEvidence } from './ResultEvidence'
 import { marked, root } from './workspace'
-import type { WorkScope } from './platform/desktop'
+import { HandoffPanel } from './HandoffPanel'
+import { SecondOpinion } from './SecondOpinion'
+import { desktop, type Simulation, type WorkScope } from './platform/desktop'
 import type { Project, Update } from './model'
 
 const views = ['Project tree', 'Knowledge graph', 'References']
@@ -46,6 +54,7 @@ export function ProjectViews({
   menu,
   status,
 }: Props) {
+  const impact = useImpact(project)
   const top = root(project)
   const count = marked(project).length
   const latest = activity.latest?.projectId === project.id ? activity.latest : undefined
@@ -56,6 +65,46 @@ export function ProjectViews({
       : ['Failed', 'Needs review'].includes(latest.state)
         ? latest.state
         : undefined)
+  const [inbox, showInbox] = useState(false)
+  const [focus, remember] = useState('')
+  const [reports, report] = useState<Reminder[]>([])
+  const [problem, warn] = useState('')
+  const reminders = reports.filter((r) => !top.dismissedAnswers?.includes(r.digest))
+  const outstanding = impact.list.filter((c) => !progress(project, c).resolved).length + reminders.length
+  useEffect(() => {
+    let active = true
+    if (!pending)
+      desktop.reminders(project.id).then(
+        (result) => {
+          if (active) {
+            report(result)
+            warn('')
+          }
+        },
+        (e) => {
+          if (active) warn(String(e))
+        },
+      )
+    return () => {
+      active = false
+    }
+  }, [project.id, revision, latest, pending])
+  const [history, loadHistory] = useState<Simulation[]>([])
+  useEffect(() => {
+    let live = true
+    if (latest?.state === 'Working') return
+    desktop.history(project.id).then(
+      (result) => {
+        if (live) loadHistory(result)
+      },
+      () => {
+        if (live) loadHistory([])
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [project.id, latest, revision])
   const [tab, view] = useState(0)
   const [section, selectSection] = useState(top.id)
   const [graph, selectGraph] = useState('')
@@ -97,14 +146,14 @@ export function ProjectViews({
     setDialog({ mode: 'section', id })
   }
   useEffect(() => {
-    if (item || dialog || blocked) return
+    if (item || dialog || blocked || inbox) return
     const frame = requestAnimationFrame(() =>
       document.querySelector<HTMLElement>('.tree-map, .kg-viewport')?.focus({ preventScroll: true }),
     )
     return () => cancelAnimationFrame(frame)
-  }, [tab, !!item, !!dialog, blocked])
+  }, [tab, !!item, !!dialog, blocked, inbox])
   useEffect(() => {
-    if (blocked || item || dialog) return
+    if (blocked || item || dialog || inbox) return
     function keys(e: KeyboardEvent) {
       if (e.ctrlKey || e.metaKey) {
         if (e.key.toLowerCase() === 'k') {
@@ -164,6 +213,14 @@ export function ProjectViews({
           <Search />
         </button>
         {status}
+        <button
+          className="ws-btn"
+          title={problem || 'Review inbox'}
+          aria-label="Review inbox"
+          onClick={() => showInbox(true)}
+        >
+          Review · {problem ? '?' : outstanding}
+        </button>
         <HistoryButton latest={latest} alert={alert} open={() => runs()} />
         <button
           className="ws-btn batch"
@@ -207,6 +264,25 @@ export function ProjectViews({
           <References {...common} />
         )}
       </div>
+      {inbox && !dialog && !item && (
+        <ReviewInbox
+          project={project}
+          open={openMatch}
+          close={() => {
+            showInbox(false)
+            remember('')
+          }}
+          runs={runs}
+          refresh={impact.refresh}
+          pending={pending}
+          update={update}
+          list={impact.list}
+          reminders={reminders}
+          focus={focus}
+          remember={remember}
+          problem={problem}
+        />
+      )}
       {item && (
         <Inspector
           key={item.id}
@@ -215,6 +291,58 @@ export function ProjectViews({
           update={update}
           requireRootQuestion
           onRuns={runs}
+          sourceEvidence={(follow) => (
+            <>
+              <Impact
+                project={project}
+                item={item}
+                list={impact.list}
+                update={update}
+                pending={pending}
+                open={follow}
+              />
+              {['Result', 'Section'].includes(item.kind) && (
+                <AssessmentEditor
+                  item={item}
+                  project={project}
+                  update={update}
+                  pending={pending}
+                  open={follow}
+                />
+              )}
+              {item.kind === 'Result' && <Objection item={item} update={update} pending={pending} />}
+              {item.kind === 'Result' && (
+                <HandoffPanel
+                  key={revision}
+                  item={item}
+                  project={project}
+                  list={impact.list}
+                  revision={revision}
+                  pending={pending}
+                />
+              )}
+              {item.kind === 'Result' && (
+                <SecondOpinion
+                  history={history}
+                  item={item}
+                  pending={pending}
+                  update={update}
+                  runs={runs}
+                  review={review}
+                />
+              )}
+              {item.kind === 'Result' && item.origin && (
+                <ResultEvidence
+                  key={revision}
+                  projectId={project.id}
+                  runId={item.origin.runId}
+                  taskId={item.origin.taskId}
+                  findingId={item.id}
+                  open={follow}
+                />
+              )}
+            </>
+          )}
           runStatus={alert || (latest?.state === 'Working' ? 'Running…' : undefined)}
           onContext={(taskId) => review({ kind: 'context', itemId: item.id, taskId })}
           onRework={() => review({ kind: 'rework', itemId: item.id })}

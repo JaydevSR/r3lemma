@@ -21,6 +21,7 @@ const progress: Record<Action, string> = {
   cancel: 'Canceling sign-in…',
 }
 
+import { Limits } from './Usage'
 export function ProviderAccount({
   provider,
   status,
@@ -93,6 +94,11 @@ export function ProviderAccount({
 
   return (
     <section className="catalog-account">
+      {provider === 'codex' ? (
+        <Limits key={String(status) + String(!!pending)} signedIn={signedIn && !pending} />
+      ) : (
+        <small>Account limits unavailable through this CLI.</small>
+      )}
       <div className="catalog-toolbar">
         <h3>Account</h3>
         <span role="status" data-signed-in={signedIn && !pending}>

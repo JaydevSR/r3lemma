@@ -9,17 +9,22 @@ mod outline;
 pub use drafts::{Brief, DraftPreview};
 pub use outline::Outline;
 mod exchange;
+mod handoff;
 #[cfg(test)]
 #[path = "storage/tests.rs"]
 mod record_tests;
+pub use handoff::Handoff;
+mod review;
 mod rework;
+mod roles;
+pub use roles::Defaults;
 mod runs;
 mod search;
 pub use context::{Settings, WorkPreview, WorkScope};
 pub use exchange::Preview;
 pub use records::Document;
 use records::{read_snapshot, replace_records, write_snapshot};
-pub use runs::{Progress, Run};
+pub use runs::{EvidenceReview, Progress, Run};
 pub use search::Hit;
 mod versions;
 pub use versions::{FileState, FileVersion};
@@ -261,6 +266,7 @@ impl Storage {
             if document.id != previous.id || document.root().id != previous.root().id {
                 return Err("Cannot replace another project or move the root.".into());
             }
+            review::changes(previous, &document)?;
             *previous = document;
             Ok(())
         })

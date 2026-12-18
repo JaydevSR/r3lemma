@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
-import { testProject, checkProjectReopened } from './desktop-project.mjs'
+import { testInbox, checkInbox } from './desktop-inbox.mjs'
+import { pilot, testProject, checkProjectReopened } from './desktop-project.mjs'
 import { testRecovery, checkRecoveryReopened } from './desktop-recovery.mjs'
 import { testProviders, checkProvidersReopened } from './desktop-providers.mjs'
 import { testDraft, checkDraftReopened } from './desktop-draft.mjs'
@@ -232,8 +233,17 @@ try {
   const draftOnly = process.argv.includes('--draft-only')
   const catalogOnly = process.argv.includes('--catalog-only')
   const delegationOnly = process.argv.includes('--delegation-only')
-  const full = !providersOnly && !draftOnly && !catalogOnly && !delegationOnly
+  const inboxOnly = process.argv.includes('--inbox-only')
+  const full = !inboxOnly && !providersOnly && !draftOnly && !catalogOnly && !delegationOnly
   if (full) await workspace()
+  if (full || inboxOnly) {
+    await launch()
+    await testInbox(page, directory, await pilot())
+    await quit()
+    await launch()
+    await checkInbox(page, directory)
+    await quit()
+  }
   if (full || providersOnly || draftOnly) {
     await launch()
     if (!draftOnly) await testProviders(page, directory, bin)

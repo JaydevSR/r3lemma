@@ -24,7 +24,9 @@ export type WorkScope =
   | { kind: 'delegate'; runId: string; taskId: string }
   | { kind: 'context'; itemId: string; taskId?: string }
   | { kind: 'rework'; itemId: string }
+export type Defaults = { personal: Record<string, string>; project: Record<string, string> }
 export type WorkPreview = {
+  origins: string[]
   blocked: string | null
   settings: RunSettings
   digest: string
@@ -39,7 +41,10 @@ export type WorkPreview = {
     sources: { id: string; revision: string }[]
   }[]
 }
+export type WindowUsage = { used: number; minutes: number | null; reset: number | null }
 export type ModelInfo = {
+  capacity?: number
+  observed?: number
   id: string
   name: string
   efforts: string[]
@@ -85,6 +90,11 @@ export type Brief = {
 }
 export type DraftPreview = { id: string; text: string; model: string }
 export type RunSettings = {
+  mode: 'Supervised' | 'Automatic' | 'Manual'
+  localOnly: string[]
+  pins: Record<string, string>
+  inheritModel: boolean
+  inheritWorkers: boolean
   model: string
   workers: string[]
   limit: number
@@ -110,10 +120,28 @@ export type Simulation = {
     state: string
     response: unknown
     note: string
+    usage?: {
+      input: number | null
+      output: number | null
+      cache_read: number | null
+      cache_write: number | null
+      at: number
+    }
     findingId: string | null
   }[]
 }
 export type Progress = { run: Simulation; project: Project }
+export type EvidenceReview = {
+  blocked: string | null
+  digest: string | null
+  originalRequest: string | null
+  changes: {
+    name: string
+    itemId: string | null
+    recorded: string | null
+    current: string | null
+  }[]
+}
 const filters = [{ name: 'JSON project or workspace', extensions: ['json'] }]
 
 async function command<T>(name: string, args?: Record<string, unknown>): Promise<T> {
@@ -125,6 +153,10 @@ async function command<T>(name: string, args?: Record<string, unknown>): Promise
 }
 
 export const desktop = {
+  quota: () => command<WindowUsage[]>('codex_quota'),
+  defaults: (id = '') => command<Defaults>('role_defaults', { id }),
+  setRole: (id: string, role: string, choice: string | null) =>
+    command<void>('set_role', { id, role, choice }),
   previewDraft: (brief: Brief, model: string, scenario: string) =>
     command<DraftPreview>('preview_draft', { brief, model, scenario }),
   generateDraft: (id: string) => command<Outline>('generate_draft', { id }),
@@ -161,10 +193,15 @@ export const desktop = {
     command<void>('wait_for_reply', { id, runId, attempt }),
   advance: (id: string, runId: string, attempt: number) =>
     command<Progress | null>('advance_simulation', { id, runId, attempt }),
+  decidePlan: (id: string, runId: string, assignments: Record<string, string> | null) =>
+    command<Simulation>('decide_plan', { id, runId, assignments }),
   stop: (id: string, runId: string) => command<Simulation>('stop_run', { id, runId }),
   history: (id: string) => command<Simulation[]>('run_history', { id }),
-  promote: (id: string, runId: string, taskId: string) =>
-    command<Progress>('promote_result', { id, runId, taskId }),
+  reminders: (id: string) => command<import('../ReviewInbox').Reminder[]>('review_reminders', { id }),
+  compareEvidence: (id: string, runId: string, taskId: string, findingId?: string) =>
+    command<EvidenceReview>('compare_evidence', { id, runId, taskId, findingId }),
+  promote: (id: string, runId: string, taskId: string, reviewedChanges: string | null) =>
+    command<Progress>('promote_result', { id, runId, taskId, reviewedChanges }),
   rebuild: (id: string) => command<void>('rebuild_index', { id }),
   preview: (source: string) => command<Preview[]>('preview_import', { source }),
   import: (source: string, selection: string, folder: string) =>
@@ -173,6 +210,14 @@ export const desktop = {
   backup: (id: string, folder: string) => command<BackupReport>('backup_project', { id, folder }),
   restore: (source: string, folder: string) => command<Project>('restore_project', { source, folder }),
   chooseSource: () => open({ filters, title: 'Choose a JSON project or workspace' }),
+  chooseHandoff: () =>
+    save({
+      filters: [{ name: 'Offline finding review', extensions: ['html'] }],
+      title: 'Save finding review',
+      defaultPath: 'finding.html',
+    }),
+  handoff: (record: import('../handoff').Handoff, destination?: string, approved?: string) =>
+    command<string>('finding_handoff', { record, destination, approved }),
   chooseExport: () => save({ filters, title: 'Export project', defaultPath: 'project.json' }),
   chooseFolder: () => open({ directory: true, title: 'Choose a project folder' }),
   recordInput: (id: string, path: string) => command<Omit<FileVersion, 'id'>>('record_input', { id, path }),

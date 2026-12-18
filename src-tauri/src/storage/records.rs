@@ -185,6 +185,7 @@ impl Document {
                 }
             }
             super::versions::validate(item)?;
+            super::review::validate(item)?;
             for task in &item.tasks {
                 unique(&mut tasks, &task.id, "task")?;
                 if !matches!(

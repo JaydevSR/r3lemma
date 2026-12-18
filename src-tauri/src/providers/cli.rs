@@ -168,6 +168,13 @@ fn check(exe: &Path, provider: &str) -> Result<String, String> {
     Ok(help)
 }
 
+pub fn quota() -> Vec<super::Window> {
+    locate("codex")
+        .and_then(|exe| codex_probe::probe(&exe, true))
+        .and_then(|mut data| data.pop())
+        .map(|r| super::usage::windows(&r))
+        .unwrap_or_default()
+}
 pub(super) fn request(
     provider: &str,
     model: &str,
@@ -176,7 +183,7 @@ pub(super) fn request(
     prompt: &str,
     schema: &Value,
     cancel: &AtomicBool,
-) -> Result<Value, String> {
+) -> Result<super::Report, String> {
     let exe = locate(provider).ok_or(UNAVAILABLE)?;
     send(
         &exe,
@@ -218,7 +225,7 @@ fn send(
     prompt: &str,
     schema: &Value,
     cancel: &AtomicBool,
-) -> Result<Value, String> {
+) -> Result<super::Report, String> {
     // The caller already checked these choices against the selected model.
     // Keep even internal callers from inserting arbitrary config or flags.
     if options.priority && provider != "codex"
@@ -267,6 +274,11 @@ fn send(
     }
     let bytes = execute(cmd, prompt, cancel, TIMEOUT, MAX_OUTPUT)?;
     let mut reply: Value = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
+    let usage = if provider == "claude" {
+        super::Usage::parse(&reply["usage"], false)
+    } else {
+        None
+    };
     if provider == "claude" {
         match reply.get("is_error").and_then(Value::as_bool) {
             Some(false) => reply = reply.get_mut("structured_output").ok_or(INVALID)?.take(),
@@ -277,7 +289,7 @@ fn send(
     if !reply.is_object() {
         return Err(INVALID.into());
     }
-    Ok(reply)
+    Ok((reply, usage))
 }
 
 fn command(exe: &Path, dir: &Path) -> Command {

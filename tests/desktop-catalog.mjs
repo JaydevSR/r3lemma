@@ -411,6 +411,7 @@ export async function testCatalog(page, directory, bin) {
   const context = await text('Worker context').inputValue()
   assert.deepEqual(await calls(bin), expectedCalls)
   await click('Start batch')
+  await click('Approve assignments')
   expectedCalls.push(planner, worker)
   await checkHistory(page, bin)
   await capture(bin, planner, plan, 'low')

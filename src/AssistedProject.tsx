@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, FolderOpen, LoaderCircle, Plus, X } from 'lucide-react'
+import { Capacity } from './Usage'
 import { Modal } from './Dialogs'
 import { DraftEditor } from './DraftEditor'
+import { missingDefault } from './model-picker/choices'
 import { ProviderChoice, choiceError, destination, isSimulated, useProviders } from './ProviderChoice'
 import { desktop, type DraftPreview, type Excerpt, type Outline, type Project } from './platform/desktop'
 import './assisted-project.css'
@@ -25,7 +27,15 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
   const [contribution, setContribution] = useState('')
   const [constraints, setConstraints] = useState('')
   const [excerpts, setExcerpts] = useState<ExcerptInput[]>([])
-  const [model, setModel] = useState(simulator)
+  const [chosen, setModel] = useState<string>()
+  const [inherited, inherit] = useState<string>()
+  useEffect(() => {
+    desktop.defaults().then(
+      ({ personal }) => inherit(personal.initialization || personal.default || 'Simulation'),
+      (e) => fail(String(e)),
+    )
+  }, [])
+  const model = chosen || (inherited === 'Simulation' ? simulator : inherited) || simulator
   const [scenario, setScenario] = useState('normal')
   const [preview, setPreview] = useState<DraftPreview>()
   const [versions, setVersions] = useState<Version[]>([])
@@ -41,7 +51,10 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
   const tokens = useRef(new Set<string>())
   const saving = useRef(false)
   const current = versions[index]
-  const blocked = choiceError(model, installed)
+  const blocked =
+    !chosen && !inherited
+      ? 'Loading defaults…'
+      : (!chosen && missingDefault(model, installed)) || choiceError(model, installed)
   const dirty = Boolean(
     title || question || folder || contribution || constraints || excerpts.length || versions.length,
   )
@@ -321,7 +334,19 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
                   )
                 })}
                 <div className="sim-editor">
-                  <span>Draft model</span>
+                  <span>Draft model · {chosen ? 'Selected' : 'Personal default'}</span>
+                  {chosen && (
+                    <button
+                      type="button"
+                      className="ws-btn"
+                      onClick={() => {
+                        setModel(undefined)
+                        setScenario('normal')
+                      }}
+                    >
+                      Use default
+                    </button>
+                  )}
                   <ProviderChoice
                     label="Draft"
                     value={model}
@@ -351,6 +376,7 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
             )}
             {view === 'preview' && preview && (
               <>
+                <Capacity text={preview.text} models={[preview.model]} providers={installed} />
                 <strong>{destination(preview.model)} · One launch</strong>
                 <p>
                   {isSimulated(preview.model)

@@ -145,7 +145,9 @@ fn options_go_to_the_selected_cli_without_changing_the_prompt() {
         fs::write(bin.join(format!("{model}.json")), reply.to_string()).unwrap();
         let options = Options { effort, priority };
         assert_eq!(
-            send(exe, provider, model, options, prompt, &schema, &active).unwrap(),
+            send(exe, provider, model, options, prompt, &schema, &active)
+                .unwrap()
+                .0,
             reply
         );
         assert_eq!(
@@ -206,7 +208,7 @@ fn cli_doubles_check_capabilities_scope_failures_and_cancellation() {
         check(exe, provider).unwrap();
         let model = format!("ui-{provider}");
         fs::write(bin.join(format!("{model}.json")), reply.to_string()).unwrap();
-        assert_eq!(call(exe, provider, &model, &active).unwrap(), reply);
+        assert_eq!(call(exe, provider, &model, &active).unwrap().0, reply);
         assert_eq!(
             fs::read_to_string(bin.join(format!("{model}.txt"))).unwrap(),
             prompt

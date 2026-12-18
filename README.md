@@ -7,7 +7,7 @@
 
 Plan a paper in a project tree, follow a claim back to the data and code behind it, and see every passage that cites a source. The tree, knowledge graph and reference library share one project, so you can reorganize the paper without losing the evidence behind it.
 
-[Install r3lemma](#install-r3lemma) · [Release notes](https://github.com/JaydevSR/r3lemma/releases/tag/v0.1.0) · [User guide](docs/guide.md) · [Architecture](docs/architecture.md)
+[Install r3lemma](#install-r3lemma) · [Release notes](https://github.com/JaydevSR/r3lemma/releases/tag/v0.2.0) · [User guide](docs/guide.md) · [Architecture](docs/architecture.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/project-tree-dark.png">
@@ -16,18 +16,18 @@ Plan a paper in a project tree, follow a claim back to the data and code behind 
 
 ## Install r3lemma
 
-Choose a v0.1.0 download for your computer. The desktop app runs without a Node server or an AI account.
+Choose a v0.2.0 download for your computer. The desktop app runs without a Node server or an AI account.
 
 | System | Download | Install |
 | --- | --- | --- |
-| Windows x64 | [Setup.exe](https://github.com/JaydevSR/r3lemma/releases/download/v0.1.0/r3lemma-v0.1.0-windows-x64-setup.exe) | Run Setup, then open **r3lemma** from the Start menu. |
-| macOS | [Apple silicon](https://github.com/JaydevSR/r3lemma/releases/download/v0.1.0/r3lemma-v0.1.0-macos-arm64.dmg) · [Intel](https://github.com/JaydevSR/r3lemma/releases/download/v0.1.0/r3lemma-v0.1.0-macos-x64.dmg) | Open the DMG and drag **r3lemma** into Applications. |
-| Ubuntu and Debian | [x64 DEB](https://github.com/JaydevSR/r3lemma/releases/download/v0.1.0/r3lemma-v0.1.0-linux-x64.deb) · [ARM64 DEB](https://github.com/JaydevSR/r3lemma/releases/download/v0.1.0/r3lemma-v0.1.0-linux-arm64.deb) | Open the DEB in your software installer. |
-| Fedora and compatible distributions | [x64 RPM](https://github.com/JaydevSR/r3lemma/releases/download/v0.1.0/r3lemma-v0.1.0-linux-x64.rpm) · [ARM64 RPM](https://github.com/JaydevSR/r3lemma/releases/download/v0.1.0/r3lemma-v0.1.0-linux-arm64.rpm) | Open the RPM in your software installer. |
+| Windows x64 | [Setup.exe](https://github.com/JaydevSR/r3lemma/releases/download/v0.2.0/r3lemma-v0.2.0-windows-x64-setup.exe) | Run Setup, then open **r3lemma** from the Start menu. |
+| macOS | [Apple silicon](https://github.com/JaydevSR/r3lemma/releases/download/v0.2.0/r3lemma-v0.2.0-macos-arm64.dmg) · [Intel](https://github.com/JaydevSR/r3lemma/releases/download/v0.2.0/r3lemma-v0.2.0-macos-x64.dmg) | Open the DMG and drag **r3lemma** into Applications. |
+| Ubuntu and Debian | [x64 DEB](https://github.com/JaydevSR/r3lemma/releases/download/v0.2.0/r3lemma-v0.2.0-linux-x64.deb) · [ARM64 DEB](https://github.com/JaydevSR/r3lemma/releases/download/v0.2.0/r3lemma-v0.2.0-linux-arm64.deb) | Open the DEB in your software installer. |
+| Fedora and compatible distributions | [x64 RPM](https://github.com/JaydevSR/r3lemma/releases/download/v0.2.0/r3lemma-v0.2.0-linux-x64.rpm) · [ARM64 RPM](https://github.com/JaydevSR/r3lemma/releases/download/v0.2.0/r3lemma-v0.2.0-linux-arm64.rpm) | Open the RPM in your software installer. |
 
-Windows and Linux packages are unsigned. The Mac app has an ad hoc signature and has not been notarized by Apple. Your system may warn or block installation. See [Apple’s guidance](https://support.apple.com/en-us/102445) and [verify your download](https://github.com/JaydevSR/r3lemma/releases/download/v0.1.0/SHA256SUMS.txt) before opening it.
+Windows and Linux packages are unsigned. The Mac app has an ad hoc signature and has not been notarized by Apple. Your system may warn or block installation. See [Apple’s guidance](https://support.apple.com/en-us/102445) and [verify your download](https://github.com/JaydevSR/r3lemma/releases/download/v0.2.0/SHA256SUMS.txt) before opening it.
 
-Windows Setup installs for your account and downloads [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) if needed. The [portable Windows ZIP](https://github.com/JaydevSR/r3lemma/releases/download/v0.1.0/r3lemma-v0.1.0-windows-x64.zip) requires WebView2 and needs to be fully extracted. Keep `WebView2Loader.dll` beside `r3lemma.exe`. Linux packages are built on Ubuntu 24.04 and require WebKitGTK 4.1.
+Windows Setup installs for your account and downloads [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) if needed. The [portable Windows ZIP](https://github.com/JaydevSR/r3lemma/releases/download/v0.2.0/r3lemma-v0.2.0-windows-x64.zip) requires WebView2 and needs to be fully extracted. Keep `WebView2Loader.dll` beside `r3lemma.exe`. Linux packages are built on Ubuntu 24.04 and require WebKitGTK 4.1.
 
 ## Start a project
 

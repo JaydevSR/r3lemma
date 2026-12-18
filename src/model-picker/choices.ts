@@ -98,6 +98,8 @@ export function modelForId(status: ProviderStatus | undefined, id: string): Mode
     return {
       id,
       name: id + ' (alias)',
+      capacity: match.capacity,
+      observed: match.observed,
       efforts: match.efforts,
       priority: match.priority,
       source: 'alias',
@@ -122,4 +124,14 @@ export function choiceError(value: string, statuses: ProviderStatus[] | undefine
   const info = modelForId(status, model)
   if (unsupported(value, info))
     return 'The saved model options are unavailable. Reset the options or choose a different model.'
+}
+
+// An inherited default must still be in the local catalog. Explicit
+// choices retain the existing manual-ID path and provider checks.
+export function missingDefault(value: string, statuses?: ProviderStatus[]) {
+  const { provider, port, model } = parse(value)
+  if (provider === 'sim' || !statuses) return
+  const status = statuses.find((s) => s.provider === provider)
+  if (!modelForId(status, model) || (provider === 'local' && String(status?.port) !== port))
+    return 'Saved default unavailable · ' + destination(value) + '. Select a model or reset this default.'
 }

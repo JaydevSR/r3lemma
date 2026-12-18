@@ -6,6 +6,7 @@ import { Modal } from './Dialogs'
 import { names, useProviders, publishProviders } from './model-picker/choices'
 import { ProviderIcon } from './ProviderIcon'
 import { ProviderAccount, type AccountProvider, type AccountState } from './ProviderAccount'
+import { RoleDefaults } from './RoleDefaults'
 import { desktop, type ProviderEdit, type ProviderStatus } from './platform/desktop'
 import './provider-settings.css'
 import notices from '../THIRD_PARTY_NOTICES.md?raw'
@@ -276,7 +277,15 @@ function ProviderModelsSection({
   )
 }
 
-export function ProviderSettings({ close, running = false }: { close: () => void; running?: boolean }) {
+export function ProviderSettings({
+  project,
+  close,
+  running = false,
+}: {
+  project?: { id: string; title: string }
+  close: () => void
+  running?: boolean
+}) {
   const statuses = useProviders()
   const [selected, select] = useState<Provider>('codex')
   const [draftPort, setDraftPort] = useState<string>()
@@ -375,6 +384,7 @@ export function ProviderSettings({ close, running = false }: { close: () => void
             </p>
           ) : (
             <>
+              <RoleDefaults project={project} providers={statuses} />
               {selected === 'local' ? (
                 <LocalServer
                   port={current.port}

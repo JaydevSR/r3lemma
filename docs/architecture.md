@@ -34,9 +34,29 @@ An independent review is a one-call [run](../src-tauri/src/storage/runs.rs) link
 
 The approved worker identifier includes explicit options in a fixed order, for example `codex:example?effort=high&tier=priority`. A choice with default options retains the existing plain identifier. The scope digest, assignment allowlist and attempt history use this complete identifier. Rust checks the options against the CLI catalog at review and dispatch. Only the bare model ID reaches the model argument. The adapter passes the requested settings as separate validated CLI options. Favorites and custom IDs cannot grant new capabilities.
 
-SQLite stores approved messages, assignments, attempts and replies in `work_runs`. Each result commits with its document edits. Changed inputs keep the response separate for review. [Rework](../src-tauri/src/storage/rework.rs) validates the entire reply before editing wording or resolving instructions. Promotion links the task and selected evidence to a new finding and records its ID with the result in one transaction. Reading history starts no work. Backup and restore copy the recorded history, mark unfinished work interrupted and omit pending replies. JSON exports omit the run log.
+SQLite stores approved messages, assignments, attempts and replies in `work_runs`. Each result commits with its document edits. Changed inputs keep the response separate for review. [Rework](../src-tauri/src/storage/rework.rs) validates the entire reply before editing wording or resolving instructions. Reading history starts no work. Backup and restore copy the recorded history, mark unfinished work interrupted and omit pending replies. JSON exports omit the run log.
+
+Runs and the finding inspector share a [comparison of recorded evidence](../src-tauri/src/storage/runs/evidence.rs). It checks the selected excerpts in the completed worker request and the revisions of its links, including locators. Task state and future context selections do not determine what gets checked. For older requests without excerpts, the comparison uses saved source revisions and shows the original request. Excerpts stay in local work records. The finding keeps the run, task and original source revisions.
+
+Promotion recomputes the comparison in the same transaction that creates the finding, links it to current items and records its ID on the worker result. A digest ties confirmation to the worker’s answer and the differences shown. A further evidence change invalidates confirmation. A missing task or selected item blocks promotion. Repeating a successful promotion returns the existing result.
 
 Starting work consumes the saved approval in the same transaction. Stop checks the active project and run, clears its pending reply and distinguishes an interrupted call from later assignments that never started. History treats a working record without a live owner as interrupted, including on read-only projects. A retry has a separate preview bound to the original run ID and the selected unfinished task IDs. Only those marked tasks enter the new plan. The previous results stay available for promotion.
+
+## Assignment and usage records
+
+The machine registry stores [role preferences](../src-tauri/src/storage/roles.rs) separately from favorites. Project overrides use the local project identity. Preview and launch resolve inherited roles again. An in-app CLI account change rotates an opaque value in the registry, invalidating pending approvals for that destination without storing account names.
+
+Manual runs start with a worker. Supervised and automatic runs start with an orchestrator. A supervised plan commits in **Awaiting approval** with no active worker. The [assignment transaction](../src-tauri/src/storage/runs.rs) checks task coverage, current inputs, account changes, pins, local restrictions and model choices before starting a worker. The active attempt number counts actual launches. Reading a plan cannot approve it.
+
+Only allowlisted numeric [usage fields](../src-tauri/src/providers/usage.rs) enter attempt records. The separate Codex limit check uses the CLI metadata channel and shows a temporary reading. It never writes an account report to a project.
+
+## Reviewing scientific claims
+
+An item can carry a claim, assumptions, limits and a list of confirmed inputs. Each dependency records the source revision, material, optional relationship, locator and target quote. Project saves validate new references against the document. Older source snapshots remain readable. The prompt builder has its own field list and never follows these dependencies.
+
+The [impact calculation](../src/impact.ts) starts with each difference, pinned file mismatch or objection. It follows confirmed inputs in reverse, retaining separate routes and stopping on cycles. Quotes identify passages. [Decisions](../src/decisions.ts) refer to the wording and support under review, so a status change or adding a note does not invalidate a decision. A sign-off covers a specific set of decisions. A new review can reopen the issue.
+
+The [offline handoff](../src-tauri/src/storage/handoff.rs) renders escaped text with no active content. Saving checks the project revision and exact HTML against the preview and writes a new file without replacing an existing one.
 
 ## What belongs where
 

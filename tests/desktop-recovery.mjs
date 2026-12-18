@@ -28,6 +28,7 @@ function controls(page) {
   }
   async function launch(count, scenario) {
     await click('Review batch · ' + count)
+    await page.getByLabel('Assignment mode').selectOption('Automatic')
     await modal.locator('.sim-options > summary').click()
     await modal.getByRole('combobox', { name: 'Simulated response', exact: true }).selectOption(scenario)
     await modal.getByRole('button', { name: /^(Save preview|Refresh saved preview)$/ }).click()
@@ -142,6 +143,7 @@ export async function checkRecoveryReopened(page, { folder, runId, text }) {
   assert.ok(reviewed.includes(edited) && !oldRequest.includes(edited))
   await click('Save preview')
   await click('Start batch')
+  await click('Approve assignments')
   await checkRun('Completed', 2, ['Completed', 'Completed'])
   const retryId = await chooser.inputValue()
   assert.notEqual(retryId, runId)

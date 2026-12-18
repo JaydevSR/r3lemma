@@ -2,6 +2,10 @@
 //! approved snapshot. Commands, output schemas and destinations are app-owned.
 mod cli;
 mod local;
+mod usage;
+pub use cli::quota;
+pub use usage::{Usage, Window};
+type Report = (Value, Option<Usage>);
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -20,6 +24,10 @@ pub struct ModelInfo {
     pub aliases: Vec<String>,
     #[serde(default)]
     pub legacy: bool,
+    #[serde(default)]
+    pub capacity: Option<u64>,
+    #[serde(default)]
+    pub observed: Option<i64>,
 }
 
 impl ModelInfo {
@@ -307,6 +315,14 @@ pub fn request(
     schema: &Value,
     cancel: &AtomicBool,
 ) -> Result<Value, String> {
+    request_report(choice, text, schema, cancel).map(|r| r.0)
+}
+fn request_report(
+    choice: &str,
+    text: &str,
+    schema: &Value,
+    cancel: &AtomicBool,
+) -> Result<Report, String> {
     if cancel.load(Ordering::Acquire) {
         return Err("Request stopped.".into());
     }
@@ -359,6 +375,7 @@ pub struct Call {
     cancel: Arc<AtomicBool>,
     reply: Arc<OnceLock<Result<Value, String>>>,
     completion: tokio::sync::watch::Receiver<bool>,
+    pub usage: Arc<OnceLock<Usage>>,
 }
 
 impl Call {
@@ -367,17 +384,25 @@ impl Call {
         let call = Self {
             cancel: Arc::default(),
             reply: Arc::default(),
+            usage: Arc::default(),
             completion,
         };
         let cancel = call.cancel.clone();
         let reply = call.reply.clone();
+        let usage = call.usage.clone();
         let signal = ready.clone();
         let spawned = std::thread::Builder::new()
             .name("provider-request".into())
             .spawn(move || {
                 let outcome = std::panic::catch_unwind(|| {
-                    request(&choice, &text, &work_schema(&role), &cancel)
-                        .and_then(|v| unwrap_work(&role, v))
+                    request_report(&choice, &text, &work_schema(&role), &cancel).and_then(
+                        |(v, report)| {
+                            if let Some(data) = report {
+                                let _ = usage.set(data);
+                            }
+                            unwrap_work(&role, v)
+                        },
+                    )
                 })
                 .unwrap_or_else(|_| Err("Provider stopped unexpectedly.".into()));
                 let _ = reply.set(outcome);

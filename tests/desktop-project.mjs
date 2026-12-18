@@ -10,7 +10,7 @@ import { testRework, checkReworkReopened } from './desktop-rework.mjs'
 import { testBatch, checkBatchReopened } from './desktop-batch.mjs'
 
 // Bundle the same fixture as the browser without booting the HTTP service.
-async function pilot() {
+export async function pilot() {
   const [bundle] = await build({
     configFile: false,
     logLevel: 'silent',

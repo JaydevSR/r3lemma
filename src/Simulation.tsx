@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
-import { ArrowUpRight, Check, GitBranch, ListChecks, Plus, X } from 'lucide-react'
+import { ArrowUpRight, Check, ListChecks, Plus, X } from 'lucide-react'
+import { Usage } from './Usage'
+import { AssignmentReview } from './Assignments'
+import { ResultEvidence } from './ResultEvidence'
 import { Modal } from './Dialogs'
 import {
   desktop,
@@ -28,7 +31,7 @@ const scenarios = {
 }
 
 export function simulatedRun(settings: RunSettings) {
-  return isSimulated(settings.model) && settings.workers.every(isSimulated)
+  return (settings.mode === 'Manual' || isSimulated(settings.model)) && settings.workers.every(isSimulated)
 }
 
 export function Destinations({
@@ -40,14 +43,15 @@ export function Destinations({
   batch: boolean
   delegate: boolean
 }) {
-  const choices = [settings.model, ...settings.workers]
+  const manual = batch && settings.mode === 'Manual'
+  const choices = manual ? settings.workers : [settings.model, ...settings.workers]
   const local = choices.some((m) => m.startsWith('local:'))
   const remote = choices.some((m) => m.startsWith('codex:') || m.startsWith('claude:'))
   return (
     <div className="provider-destinations">
       <div>
-        <strong>{batch ? 'Orchestrator' : delegate ? 'Reviewer' : 'Rework'}</strong>
-        <span>{destination(settings.model)}</span>
+        <strong>{manual ? 'Manual' : batch ? 'Orchestrator' : delegate ? 'Reviewer' : 'Rework'}</strong>
+        <span>{manual ? 'No planner' : destination(settings.model)}</span>
       </div>
       {batch && (
         <div>
@@ -57,8 +61,10 @@ export function Destinations({
       )}
       <small>
         Reviewed text only. No tools or file access.{' '}
-        {batch && 'Any eligible worker can receive a task and its context. '}
-        {batch ? 'Up to ' + settings.limit + ' launches including planning.' : 'One launch.'}
+        {batch && 'Task pins and local-only restrictions apply. '}
+        {batch
+          ? 'Up to ' + settings.limit + (manual ? ' worker launches.' : ' launches including planning.')
+          : 'One launch.'}
         {remote && ' Hosted CLIs can make multiple requests and consume credits. Model access is unverified.'}
         {local &&
           ' Choose a trusted local server with structured output. The app sends local requests only to the loopback address shown.'}
@@ -84,6 +90,8 @@ export function RunOptions({
 }) {
   const update = (patch: Partial<RunSettings>) => {
     const next = { ...s, ...patch }
+    if (patch.model !== undefined) next.inheritModel = false
+    if (patch.workers) next.inheritWorkers = false
     if (!simulatedRun(next)) next.scenario = 'normal'
     change(next)
   }
@@ -137,7 +145,7 @@ export function RunOptions({
               maxLength={4000}
               value={s.instructions}
               rows={2}
-              placeholder="What should the reviewer check?"
+              placeholder="Find a counterexample. Which assumption does this answer rely on?"
               onChange={(e) => update({ instructions: e.target.value })}
             />
           </label>
@@ -158,8 +166,12 @@ export function RunOptions({
       </summary>
       <div className="sim-settings">
         <div className="sim-editor">
-          <span>Orchestrator</span>
-          {lead}
+          {s.mode !== 'Manual' && (
+            <>
+              <span>Orchestrator</span>
+              {lead}
+            </>
+          )}
           {picker}
           <label className="sim-limit">
             Call limit
@@ -334,18 +346,16 @@ export function RunHistory({
           ?.tasks.some((t) => t.id === a.request.taskId && t.selected && !t.done),
     ) ?? []
   const titleOf = (id: string) => project.items.find((i) => i.id === id)?.title ?? id
-  async function promote() {
+  async function promote(reviewedChanges: string | null) {
     if (!run || !attempt?.request.taskId || saving || pending || working) return
     fail('')
     save(true)
     try {
-      const result = await desktop.promote(project.id, run.id, attempt.request.taskId)
+      const result = await desktop.promote(project.id, run.id, attempt.request.taskId, reviewedChanges)
       setHistory((previous) => previous.map((r) => (r.id === run.id ? result.run : r)))
       activity.promoted(result)
-      const finding = result.run.attempts.find((a) => a.request.taskId === task)?.findingId
+      const finding = result.run.attempts.find((a) => a.request.taskId === attempt.request.taskId)?.findingId
       if (finding) open(finding, result.project.document)
-    } catch (reason) {
-      fail(String(reason))
     } finally {
       save(false)
     }
@@ -375,7 +385,9 @@ export function RunHistory({
                     ? 'Review · ' + destination(r.settings.model)
                     : r.attempts[0].request.role === 'rework'
                       ? 'Rework · ' + r.attempts[0].title
-                      : 'Batch · ' + (r.attempts.length - 1) + ' tasks'}{' '}
+                      : 'Batch · ' +
+                        r.attempts.filter((a) => a.request.role === 'worker').length +
+                        ' tasks'}{' '}
                   · {new Date(r.started).toLocaleString()} · {r.id.slice(0, 6)}
                 </option>
               ))}
@@ -422,6 +434,15 @@ export function RunHistory({
                 A call may have finished before the app closed. Check its outcome before retrying. Nothing
                 resumed.
               </p>
+            )}
+            <Usage run={run} />
+            {run.state === 'Awaiting approval' && (
+              <AssignmentReview
+                key={run.id}
+                run={run}
+                started={activity.started}
+                disabled={pending || working || saving}
+              />
             )}
             {!!retryable.length && !working && (
               <div className="sim-retry">
@@ -511,19 +532,21 @@ export function RunHistory({
                       >
                         <ArrowUpRight /> Delegate review
                       </button>
-                      {attempt.findingId ? (
+                      {attempt.findingId && (
                         <button className="ws-btn" onClick={() => open(attempt.findingId!)}>
                           <Check /> Open linked finding
                         </button>
-                      ) : (
-                        <button
-                          className="ws-btn primary"
-                          disabled={saving || pending || working}
-                          onClick={promote}
-                        >
-                          <GitBranch /> Promote to finding
-                        </button>
                       )}
+                      <ResultEvidence
+                        key={project.updated + ':' + pending}
+                        projectId={project.id}
+                        runId={run.id}
+                        taskId={attempt.request.taskId}
+                        findingId={attempt.findingId ?? undefined}
+                        open={open}
+                        disabled={saving || pending || working}
+                        promote={attempt.findingId ? undefined : promote}
+                      />
                       {reviews.map((child) => (
                         <button
                           key={child.id}

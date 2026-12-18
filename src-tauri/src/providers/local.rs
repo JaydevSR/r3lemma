@@ -19,7 +19,7 @@ pub(super) fn request(
     prompt: &str,
     schema: &Value,
     cancel: &AtomicBool,
-) -> Result<Value, String> {
+) -> Result<super::Report, String> {
     if port == 0 || model.trim().is_empty() {
         return Err("Choose a local port and model ID.".into());
     }
@@ -127,7 +127,7 @@ pub(super) async fn catalog(port: u16) -> Result<Vec<String>, String> {
     Ok(models.into_iter().collect())
 }
 
-async fn post(port: u16, body: Value, timeout: Duration) -> Result<Value, String> {
+async fn post(port: u16, body: Value, timeout: Duration) -> Result<super::Report, String> {
     let response = client(timeout)?
         .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
         .header("Content-Type", "application/json")
@@ -154,6 +154,7 @@ async fn post(port: u16, body: Value, timeout: Duration) -> Result<Value, String
         .as_str()
         .and_then(|text| serde_json::from_str(text).ok())
         .filter(Value::is_object)
+        .map(|v| (v, super::Usage::parse(&reply["usage"], true)))
         .ok_or_else(|| MALFORMED.into())
 }
 
@@ -226,7 +227,7 @@ mod tests {
             &AtomicBool::new(false),
         )
         .unwrap();
-        assert_eq!(result, json!({"summary":"Δ"}));
+        assert_eq!(result.0, json!({"summary":"Δ"}));
         let sent = server.join().unwrap();
         assert_eq!(sent["model"], "model:7b");
         assert_eq!(

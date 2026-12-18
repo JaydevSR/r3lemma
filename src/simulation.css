@@ -237,3 +237,22 @@
     max-height: none;
   }
 }
+
+.task-policy {
+  display: grid;
+  gap: 6px;
+  padding: 4px 10px 8px;
+  min-width: 0;
+}
+.task-policy select,
+.assignment-review select {
+  max-width: 100%;
+  min-width: 0;
+}
+.assignment-review {
+  max-height: 34vh;
+  overflow: auto;
+  padding: 12px;
+  background: var(--bg);
+  border-radius: 8px;
+}

@@ -379,3 +379,17 @@
     margin: 0 -7px;
   }
 }
+
+.role-defaults {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+.role-defaults summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.role-defaults fieldset {
+  margin: 10px 0;
+  min-width: 0;
+}

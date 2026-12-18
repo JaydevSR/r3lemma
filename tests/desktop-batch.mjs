@@ -62,6 +62,84 @@ function controls(page) {
   }
 }
 
+const reference = 'Full factorial designs'
+const correction = 'The comparison uses four endpoint combinations.'
+const later = 'Only the tested endpoints are covered by this comparison.'
+
+async function compareInputs(scope) {
+  const panel = scope.getByRole('region', { name: 'Evidence since the run' })
+  await panel.getByText('Compare inputs', { exact: true }).click()
+  return panel
+}
+
+async function editReference(page, text) {
+  const { click, item } = controls(page)
+  await item.getByRole('heading', { name: reference, exact: true }).waitFor()
+  await click('Edit node', item)
+  await item.getByRole('textbox', { name: 'Current understanding' }).fill(text)
+  await click('Save changes', item)
+  await page.locator('.saved').filter({ hasText: 'Saved locally' }).waitFor()
+  await click('Close node', item)
+}
+
+async function checkPromotionEvidence(page) {
+  const { button, click, history, selectTask, modal, escape, item } = controls(page)
+  // The other section already has a promoted result. Completing this task
+  // must still leave its evidence clear and the ordinary action available.
+  await click('Run history')
+  await selectTask(first)
+  await click('View item', history)
+  await click(first, item)
+  await click('Mark complete', item.locator('.ins-pane'))
+  await page.locator('.saved').filter({ hasText: 'Saved locally' }).waitFor()
+  await click('Close node', item)
+  await click('Run history')
+  await selectTask(first)
+  await button('Promote to finding', history).waitFor()
+  assert.equal(await history.getByRole('region', { name: 'Evidence since the run' }).count(), 0)
+  await escape()
+
+  await click('References')
+  await click('Link ' + reference)
+  await modal.locator('.kg-links .ws-row').filter({ hasText: 'Page 7' }).getByTitle('Edit link').click()
+  await modal.locator('[name=locator]').fill('Page 9')
+  await click('Save link', modal)
+  await page.locator('.saved').filter({ hasText: 'Saved locally' }).waitFor()
+  await click('Run history')
+  await selectTask(first)
+  const panel = await compareInputs(history)
+  assert.equal(await panel.locator('li').count(), 1)
+  assert.match(await panel.innerText(), /Location — Page 7[\s\S]*Location — Page 9/)
+  await click('Cancel', panel)
+  assert.equal(await button('Open linked finding', history).count(), 0)
+  await escape()
+
+  await click(reference)
+  await editReference(page, correction)
+  await click('Run history')
+  await selectTask(first)
+  await panel.getByText(reference, { exact: true }).waitFor()
+  assert.equal(await button('Promote to finding', history).count(), 0)
+  await compareInputs(history)
+  assert.equal(await panel.locator('li').count(), 2)
+  assert.match(await panel.innerText(), /numerical values come from the project data/)
+  assert.ok((await panel.innerText()).includes(correction))
+  await panel.getByText('Sent to worker').last().scrollIntoViewIfNeeded()
+  await page.screenshot({ path: '.ui-test/desktop-promotion.png' })
+  await click('Promote earlier answer', panel)
+  await item.getByRole('heading', { name: first, exact: true }).waitFor()
+  assert.equal(await item.locator('select').first().inputValue(), 'In review')
+  const comparison = await compareInputs(item)
+  await click('Open current item', comparison)
+  await editReference(page, later)
+  await compareInputs(item)
+  await comparison.getByText(later, { exact: false }).waitFor()
+  assert.ok(!(await comparison.innerText()).includes(correction))
+  await click('Close node', item)
+  await click('Project tree')
+  console.log('Verified locator-only change, cancellation, historical promotion and a later reference edit.')
+}
+
 export async function testBatch(page, directory, data) {
   const {
     button,
@@ -79,7 +157,10 @@ export async function testBatch(page, directory, data) {
   const effects = data.items.find((i) => i.id === 'effects')
   effects.contextIds = ['dataset', 'delta']
   Object.assign(effects.tasks[0], { selected: true, depth: 'Quick assessment' })
-  Object.assign(data.items.find((i) => i.id === 'manuscript').tasks[0], {
+  const manuscript = data.items.find((i) => i.id === 'manuscript')
+  manuscript.contextIds = ['ref1']
+  data.links.push({ id: 'method-link', from: 'manuscript', to: 'ref1', label: 'Cites', locator: 'Page 7' })
+  Object.assign(manuscript.tasks[0], {
     selected: true,
     depth: 'Detailed analysis',
   })
@@ -138,6 +219,7 @@ export async function testBatch(page, directory, data) {
     reviewed.set(task, request)
   }
   await click('Start batch')
+  await click('Approve assignments')
   await progress.getByText('Completed').waitFor()
   assert.equal(await input('Recorded request').inputValue(), brief)
   assert.match(await progress.innerText(), /3 calls/)
@@ -154,6 +236,7 @@ export async function testBatch(page, directory, data) {
   await click('Promote to finding')
   await checkFinding()
   await button('Review batch · 0').waitFor()
+  await checkPromotionEvidence(page)
   console.log('Verified batch limits, failed schedule, scoped requests, completed results and promotion.')
 }
 
@@ -172,6 +255,14 @@ export async function checkBatchReopened(page) {
   await click('Open linked finding')
   await checkFinding()
   await item.getByRole('heading', { name: 'Sources of variation', exact: true }).waitFor()
+  await click('Close node', item)
+  await click('Run history')
+  await selectTask(first)
+  assert.match(await progress.innerText(), /3 calls/)
+  await click('Open linked finding')
+  const panel = await compareInputs(item)
+  assert.ok((await panel.innerText()).includes(later))
+  assert.match(await panel.innerText(), /numerical values come from the project data/)
   await click('Close node', item)
   await click('Run history')
   await selectTask(first)
@@ -201,6 +292,7 @@ async function checkEvidenceConflict(page) {
   await input('Simulated response').selectOption('delayed')
   await click('Refresh saved preview')
   await click('Start batch')
+  await click('Approve assignments')
   await progress.getByText('2 calls', { exact: true }).waitFor()
   await entries.filter({ hasText: second }).getByText('Working').waitFor()
   await escape()

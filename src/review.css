@@ -1,0 +1,58 @@
+.review-box {
+  margin: 14px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  font-size: 13px;
+}
+.review-box summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.review-box fieldset,
+.review-box label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  margin: 9px 0;
+}
+.review-box fieldset {
+  border: 0;
+  padding: 0;
+}
+.review-box :is(input:not([type='checkbox']), textarea, select) {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 8px;
+  font: inherit;
+}
+.review-box p,
+.review-box blockquote {
+  margin: 4px 0 8px;
+  white-space: pre-wrap;
+}
+.review-box small {
+  display: block;
+  color: var(--muted);
+}
+.review-note {
+  border-left: 2px solid var(--accent);
+  padding-left: 12px;
+  margin: 12px 0;
+}
+.review-box button {
+  margin: 3px 4px 3px 0;
+}
+.review-box .ws-row {
+  flex-wrap: wrap;
+}
+.review-box blockquote {
+  color: var(--muted);
+  padding: 4px 10px;
+}

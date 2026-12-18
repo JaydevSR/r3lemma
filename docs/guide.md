@@ -58,13 +58,45 @@ Set `R3LEMMA_DATA` to a separate directory to isolate the registry.
 The desktop app defaults to simulated responses on this computer. Simulation sends no text to an AI provider. Saving or closing a preview starts no work.
 
 - **Rework** uses one call. Choose a simulated response, save the preview and select **Run rework**. Compare the revised wording with the previous text in **History**. Instructions stay open if the reply skips them or leaves their field unchanged.
-- In **Review batch**, expand **Models**. Choose the orchestrator and allowed workers, then review their messages. The enforced limit covers one planning call and one call per task, up to 50 calls. Model, spending and quota preferences are advisory. Save the preview and select **Start batch**. An invalid plan stops before any worker starts.
+- In **Review batch**, expand **Models**. Choose the allowed workers, then review the messages. The enforced limit covers each task and, when used, one planning call, up to 50 launches. Spending preferences are advisory. Save the preview and select **Start batch**.
+- **Supervised** starts only the planner. Inspect and edit the assignments in **Runs**, then approve or reject the plan. It can wait through a restart. **Manual** requires a worker on every task and skips the planner. Choosing **Automatic** authorizes a valid plan to proceed after the initial confirmation.
+- Pin a worker on a task to restrict the assignment. **Local only** requires simulated or loopback processing, including planning. Use **Manual** or a local planner for these batches. Changed inputs stop subsequent dispatch. Reject a stale plan and review the unfinished tasks again.
 - Open **Runs** to inspect one assignment at a time, including the model, recorded request, input revisions and reply. A successful result leaves the queue. If an item or selected input changes while you wait, **Needs review** keeps the suggestion separate from your edits.
 - Choose **Promote to finding** on a completed result to create a linked finding **In review**. You can trace the finding to the task, run and selected evidence. Marking a task complete and accepting a finding are separate choices.
+
+### Review changed evidence
+
+If a selected source or a recorded link has changed since the run, **Runs** lists it above **Compare inputs**. Expand the comparison to see what the worker received alongside the current text, including citation locations. **Open current item** takes you to the live record. Older runs may show the whole recorded request.
+
+Choose **Cancel** to leave the answer in **Runs**, or **Promote earlier answer** to keep the original reply and source revisions in a finding **In review**. The app checks again when you promote. If the task or a selected item is missing, the reply remains available in **Runs** but promotion is blocked.
+
+Open the finding’s **Overview** to check for later changes against the same run. Comparing inputs is local and uses no model calls. A JSON copy omits run history, so it cannot show the original request. Use a project backup to keep that history.
+
+### Trace a correction
+
+Open a finding in the graph and expand **Claim and evidence**. Start with its existing wording, then state your claim, assumptions and limits. In a section, use **Passage dependencies**. Choose what this item relies on, add an optional source location and paste an exact quote from the passage. Choose **Confirm dependency** for each source and **Save review details**. Suggestions follow link direction. Confirming a source leaves the citation and prompt selection alone. Choose any recorded file version separately.
+
+Open **Review** in the project toolbar to see the inbox. Expand a concern to follow direct and indirect paths or compare recorded and current text. A non-unique quote is shown for manual inspection. **Check files** compares pinned digests within the existing file permissions. Check again after changing a file outside the app. A new recorded version does not replace the version you chose.
+
+On a finding, **Raise objection** records a human challenge. For a promoted result, **Second opinions** lets you inspect the original answer or request a separate review. Select text in a saved response, choose **Use selected excerpt**, edit the objection and explicitly save it. A reviewer’s opinion alone changes no finding.
+
+Choose a target for each decision. **Keep wording** needs a reason. **Needs revision** records a proposal. Edit the document yourself, then **Confirm correction** against the new wording. You can also keep a finding as a historical account. Sign off when every target has a decision. A separate objection remains open. **Keep in Runs** dismisses an earlier-answer reminder for that change without deleting the comparison.
+
+**Export offline review** prepares a read-only HTML file for one finding. Select a revision, include only the excerpts you intend to share, and inspect **Preview HTML**. Save under a new name. The app does not send the file. The recipient needs only a browser.
+
+#### Try the finite-size example
+
+In an isolated pilot copy, confirm that **Both inputs affect Q** relies on **Simulation table** and that **Controlled runs** uses the last two rows. Confirm the three passages in **Sources of variation**, **Limits of the claim** and **Discussion** against the finding. Leave **Initial data** as background. Change Q for L = 80 and h = 0.1 to 1.06000 in the table text.
+
+For a separate usability exercise, ask a colleague to reopen the project and identify the affected passages within one minute. Record elapsed time, missed passages, unnecessary revisions and calls. The expected review revises the controlled result, the two differences (0.04000 and 0.04750) and the equality statement. The conclusion that size alone cannot account for the difference survives. The app traces evidence. The researcher checks the arithmetic and decides what to change.
 
 ### Choose a provider
 
 Open **Provider settings** in the sidebar, even before creating a project. Settings, custom IDs and favorites stay on this computer. Exploring the list consumes no model calls. The initial selection for new work is simulation.
+
+Expand **Model defaults** to choose a model for this computer or the active project. Initialization uses the computer settings. Explicit choices take priority, followed by project role, project default, personal role and personal default. Investigation and literature synthesis supply the initial worker pool. Choose **Use defaults** to clear a preview override. Favorites only change the picker order. Each supported CLI manages a single sign-in. Review destinations again after changing accounts.
+
+The preview reports request length in characters and context capacity in tokens when the model catalog supplies it. In **Runs**, expand **Token usage** to see available per-launch reports. Missing counts remain unknown. The app does not estimate a bill. After checking Codex sign-in, choose **Check Codex limits** to request account limits without generating text. This reading goes stale after five minutes. Other adapters may provide no allowance data.
 
 1. **Codex CLI** and **Claude Code** require native executables on the app's PATH. Restart r3lemma after changing PATH. If a graphical launcher cannot find your CLI, start the app from a terminal where the CLI works. On macOS, use `/Applications/r3lemma.app/Contents/MacOS/r3lemma`. On Linux, run `r3lemma`. The app checks support for restricted text and structured replies. The first list works offline. Codex supplies its bundled models. For Claude, r3lemma filters a versioned catalog by your installed CLI. **Show more** reveals older models in the picker.
 2. For a trusted **Local model** server, enter its port. **Save port** stores the address without contacting it. **Refresh models** reads `GET http://127.0.0.1:<port>/v1/models` and saves the port and list on success. A failed refresh keeps your last list. For actual work the server must accept a single user message with strict JSON schema output at `/v1/chat/completions`. The app disables proxies, redirects, authorization headers and hosted fallback. Check how the server handles private text.

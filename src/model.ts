@@ -64,8 +64,17 @@ export type Comment = {
   created: string
   resolved: boolean
 }
-export type Entry = { id: string; created: string; body: string }
+export type Entry = {
+  assessment?: import('./review').Assessment
+  versions?: InputPin[]
+  id: string
+  created: string
+  body: string
+}
 export type Item = {
+  dismissedAnswers?: string[]
+  reviewLog?: import('./decisions').ReviewRecord[]
+  assessment?: import('./review').Assessment
   id: string
   kind: Kind
   title: string
