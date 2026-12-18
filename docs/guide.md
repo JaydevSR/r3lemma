@@ -1,6 +1,6 @@
 # Using r3lemma
 
-See the [README](../README.md) to download the Windows app or build from source. The desktop app and [browser prototype](#open-the-browser-prototype) keep separate projects. Use [JSON import](#bring-a-project-into-the-desktop-app) to bring a copy into the desktop app.
+See the [README](../README.md#install-r3lemma) for Windows, macOS and Linux downloads. The desktop app and [browser prototype](#open-the-browser-prototype) keep separate projects. Use [JSON import](#bring-a-project-into-the-desktop-app) to bring a copy into the desktop app.
 
 ## Start a desktop project
 
@@ -8,7 +8,15 @@ See the [README](../README.md) to download the Windows app or build from source.
 2. Select **Edit question**, edit the question and choose **Save changes**. Wait for **Saved locally**. If saving fails, the editor keeps the draft open. For a conflicting edit, **Review latest** shows the saved version alongside your draft. Saving again replaces that version.
 3. Close the app, relaunch it and select the project in the sidebar. If you moved its folder, use **Locate project** to select the new location. The app checks project identity even when two projects have the same title.
 
-The sidebar registry lives in `%LOCALAPPDATA%\org.r3lemma.workspace\registry.sqlite3`. Set `R3LEMMA_DATA` to a separate directory to isolate the registry. Project files stay in the folders you chose. Keep both the registry and those folders when moving your work.
+The sidebar lists projects from a local registry. Project databases stay in the folders you choose. Keep the registry and those folders together when moving your work, or [back up and restore](#back-up-and-restore) each project.
+
+| System | Default registry file |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\org.r3lemma.workspace\registry.sqlite3` |
+| macOS | `~/Library/Application Support/org.r3lemma.workspace/registry.sqlite3` |
+| Linux | `~/.local/share/org.r3lemma.workspace/registry.sqlite3` or the same subpath under `$XDG_DATA_HOME` |
+
+Set `R3LEMMA_DATA` to a separate directory to isolate the registry.
 
 ### Create a project from a brief
 
@@ -58,13 +66,13 @@ The desktop app defaults to simulated responses on this computer. Simulation sen
 
 Open **Provider settings** in the sidebar, even before creating a project. Settings, custom IDs and favorites stay on this computer. Exploring the list consumes no model calls. The initial selection for new work is simulation.
 
-1. **Codex CLI** and **Claude Code** require native executables on PATH. Restart r3lemma if Windows changed PATH. The app checks support for restricted text and structured replies. The first list works offline. Codex supplies its bundled models. For Claude, r3lemma filters a versioned catalog by your installed CLI. **Show more** reveals older models in the picker.
+1. **Codex CLI** and **Claude Code** require native executables on the app's PATH. Restart r3lemma after changing PATH. If a graphical launcher cannot find your CLI, start the app from a terminal where the CLI works. On macOS, use `/Applications/r3lemma.app/Contents/MacOS/r3lemma`. On Linux, run `r3lemma`. The app checks support for restricted text and structured replies. The first list works offline. Codex supplies its bundled models. For Claude, r3lemma filters a versioned catalog by your installed CLI. **Show more** reveals older models in the picker.
 2. For a trusted **Local model** server, enter its port. **Save port** stores the address without contacting it. **Refresh models** reads `GET http://127.0.0.1:<port>/v1/models` and saves the port and list on success. A failed refresh keeps your last list. For actual work the server must accept a single user message with strict JSON schema output at `/v1/chat/completions`. The app disables proxies, redirects, authorization headers and hosted fallback. Check how the server handles private text.
 3. Use **Add custom model** to save an unlisted ID. Select the star beside a model to pin it to the top of its provider's list. **Forget server** removes the local configuration, cached list and local favorites. Existing project previews and run records retain their original destinations.
 
 Choose **Refresh providers** after installing or upgrading a CLI, or to include models reported by the providers. This checks both CLIs in the background. They may contact their services using your existing sign-in. Discovery sends no project text or model prompt. If the lookup fails, you can still use the bundled list and your saved IDs. A listed model does not guarantee account access or quota.
 
-**Check sign-in** checks the CLI account. **Sign in** opens the provider’s own login in a separate console and may open your browser. Finish there or select **Cancel sign-in**. The CLI keeps your credentials. A successful login refreshes that provider’s models. **Sign out** asks for confirmation because it can affect other apps using that CLI. It clears the models reported by that account from the list.
+**Check sign-in** checks the CLI account. **Sign in** starts the provider’s own login. Windows opens a separate console. On macOS and Linux, if the login needs terminal input, choose **Cancel sign-in**, run `codex login` or `claude auth login` in a terminal, then choose **Check sign-in** and **Refresh providers**. The CLI keeps your credentials. **Sign out** asks for confirmation because it can affect other apps using that CLI. It clears the models reported by that account from the list.
 
 In **Assisted** creation, **Rework**, **Review batch** or **Delegate review**, click the current model. Use the provider icons to browse, or search across providers by name, ID or alias. Press **↓** and **Enter** to select a match. To use an unlisted ID once, choose the provider and **Enter model ID**. Choose **Done** or press **Esc** to close the picker. In a batch, expand **Models** to choose the orchestrator and **Add worker**. Uncheck any simulated workers you want to exclude.
 

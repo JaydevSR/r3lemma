@@ -31,7 +31,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm xvfb xauth
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libdbus-1-dev librsvg2-dev patchelf rpm xvfb xauth
       - name: Prepare the native toolchain
         shell: bash
         run: |
@@ -53,8 +53,13 @@ jobs:
         run: |
           npm run desktop:bundle -- --bundles dmg
           bundle=src-tauri/target/release/bundle
-          codesign --verify --deep --strict --verbose=2 "$bundle/macos/r3lemma.app"
           hdiutil verify "$bundle"/dmg/*.dmg
+          volume=$(mktemp -d "$RUNNER_TEMP/r3lemma.XXXXXX")
+          hdiutil attach "$bundle"/dmg/*.dmg -readonly -nobrowse -mountpoint "$volume"
+          trap 'hdiutil detach "$volume"' EXIT
+          codesign --verify --deep --strict --verbose=2 "$volume/r3lemma.app"
+          test -s "$volume/r3lemma.app/Contents/Resources/RUST-NOTICES.txt"
+          lipo -archs "$volume/r3lemma.app/Contents/MacOS/r3lemma" | grep -qw "$(uname -m)"
           cp "$bundle"/dmg/*.dmg artifacts/
       - name: Build Linux packages and launch the extracted app
         if: runner.os == 'Linux'
