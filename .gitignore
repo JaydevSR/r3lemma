@@ -1,0 +1,19 @@
+node_modules/
+dist/
+.research-data/
+.ui-test/
+/.scratch/
+/src-tauri/target/
+/src-tauri/gen/
+project.sqlite3*
+registry.sqlite3*
+*.local
+*.log
+.env
+.env.*
+!.env.example
+
+# The pilot brief is public. Keep facilitator notes and trial transcripts local.
+/experiments/finite-size/supervisor.md
+/experiments/finite-size/scorecard.md
+/experiments/finite-size/trials/

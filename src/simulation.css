@@ -1,0 +1,239 @@
+.ws-modal:has(.sim-history) {
+  width: min(940px, 94vw);
+}
+.sim-editor,
+.sim-workers,
+.provider-worker,
+.sim-limit,
+.sim-result-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.sim-progress,
+.sim-result-actions,
+.sim-editor,
+.sim-workers {
+  flex-wrap: wrap;
+}
+.sim-editor,
+.sim-workers,
+.provider-worker {
+  font-size: 13px;
+}
+.sim-editor > span,
+.sim-workers > span {
+  width: 95px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.sim-editor {
+  padding: 7px 0;
+  border-block: 1px solid var(--border);
+}
+.desktop .sim-editor .sim-scenario,
+.desktop .sim-editor .sim-limit input {
+  padding: 5px 8px;
+  font-size: 12px;
+  min-height: 30px;
+  border-radius: 6px;
+  background: var(--surface);
+  border-color: transparent;
+}
+.desktop .sim-editor .sim-scenario {
+  margin-left: auto;
+  max-width: 100%;
+  width: auto;
+}
+.sim-limit {
+  margin-left: auto;
+  color: var(--muted);
+}
+.sim-scenario + .sim-limit {
+  margin-left: 8px;
+}
+.desktop .sim-limit input {
+  width: 64px;
+}
+.sim-workers .ws-choice {
+  padding: 5px 9px;
+  gap: 6px;
+  border-radius: 7px;
+  background: var(--surface);
+  font-size: 12px;
+}
+.sim-workers button {
+  margin-left: auto;
+}
+.provider-worker {
+  padding: 3px 0 0 103px;
+}
+.provider-destinations {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.provider-destinations > div {
+  display: grid;
+  grid-template-columns: minmax(100px, 17%) minmax(0, 1fr);
+  gap: 8px;
+}
+.provider-destinations strong {
+  color: var(--muted);
+  font-weight: 500;
+}
+.provider-destinations small {
+  line-height: 1.55;
+  margin-top: 3px;
+}
+.provider-confirm {
+  color: var(--amber);
+}
+.work-save:has(.provider-confirm),
+.work-save:has(.provider-confirm) span {
+  flex-wrap: wrap;
+}
+.sim-options {
+  padding: 10px 0;
+  border-block: 1px solid var(--border);
+}
+.sim-entries button {
+  padding: 10px 12px;
+  background: var(--surface);
+  border-radius: 8px;
+}
+.sim-options summary,
+.sim-output summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.sim-options summary small {
+  font-weight: 400;
+}
+.sim-settings {
+  display: grid;
+  gap: 10px;
+}
+.sim-options .sim-settings {
+  margin-top: 8px;
+}
+.sim-options .sim-editor {
+  border: none;
+  padding: 0;
+}
+.sim-extra summary {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 12px;
+}
+.sim-extra > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+.sim-grid {
+  display: grid;
+  grid-template-columns: minmax(205px, 31%) minmax(0, 1fr);
+  gap: 14px;
+}
+.sim-progress span {
+  margin-right: auto;
+}
+.sim-entries,
+.sim-output {
+  max-height: 53dvh;
+  overflow: auto;
+  padding: 3px;
+}
+.sim-entries button {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  margin-bottom: 8px;
+  text-align: left;
+  border: 1px solid var(--border);
+}
+.sim-entries button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.sim-entries button:hover {
+  border-color: var(--accent);
+}
+.sim-entries span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.sim-history-btn[data-alert='true'],
+.sim-history [data-state='Interrupted'],
+.sim-history [data-state='Working'],
+.sim-history [data-state='Needs review'] {
+  color: var(--amber);
+}
+.sim-history [data-state='Completed'] {
+  color: var(--accent);
+}
+.sim-history [data-state='Failed'] {
+  color: var(--danger);
+}
+.sim-retry {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  max-height: 23dvh;
+  overflow: auto;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--surface);
+}
+.sim-result,
+.sim-output pre,
+.sim-source {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  background: var(--surface);
+  padding: 11px;
+  border-radius: 8px;
+}
+.sim-output pre,
+.sim-source {
+  font-size: 12px;
+  margin: 7px 0;
+}
+.sim-output textarea {
+  line-height: 1.5;
+}
+.sim-output .sim-note {
+  color: var(--text);
+}
+.sim-output .ws-btn {
+  align-self: flex-start;
+}
+.sim-output .ws-row {
+  align-items: flex-start;
+}
+.sim-source code {
+  color: var(--muted);
+}
+@media (max-width: 1120px) {
+  .desktop .views span,
+  .desktop .sim-history-btn span {
+    display: none;
+  }
+}
+@media (max-width: 740px) {
+  .sim-grid,
+  .sim-settings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sim-entries {
+    max-height: 22dvh;
+  }
+  .sim-output {
+    max-height: none;
+  }
+}

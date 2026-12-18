@@ -1,0 +1,1001 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preprint · r3lemma theme study</title>
+<style>
+/* Computer Modern Unicode, distributed under the SIL OFL in fonts/OFL.txt. */
+@font-face{font-family:CMU;src:url("fonts/cmu-serif-500-roman.woff2") format("woff2");font-weight:400}
+@font-face{font-family:CMU;src:url("fonts/cmu-serif-500-italic.woff2") format("woff2");font-style:italic}
+@font-face{font-family:CMU;src:url("fonts/cmu-serif-700-roman.woff2") format("woff2");font-weight:700}
+* { box-sizing:border-box }
+body,h1,h2,h3,p,figure,ul,ol { margin:0; padding:0 }
+button,input,textarea { font:inherit; color:inherit }
+button { cursor:pointer; padding:0; border:0; background:none; text-align:inherit; line-height:1.35 }
+button:disabled { cursor:default; opacity:.5 }
+svg { display:block; flex-shrink:0 }
+[hidden] { display:none !important }
+#desk {
+  --paper:#fffefa; --side:#f6f5f0; --ink:#1d2126; --muted:#60646a; --light:#787c81;
+  --link:#204d9c; --cite:#117449; --wash:#e6edf9; --review:#996214;
+  --wave:#2353af; --front:#cd402a; --logo:url("../assets/brand/r3lemma.svg");
+  --ui:"Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+  --text:CMU,"Latin Modern Roman",Georgia,serif;
+  --duration:180ms; --ease:cubic-bezier(.2,.8,.2,1);
+  --accent:var(--link); --rule:color-mix(in srgb,var(--ink) 18%,var(--paper));
+  --hair:color-mix(in srgb,var(--ink) 11%,var(--paper));
+  --tint:color-mix(in srgb,var(--ink) 5%,var(--paper));
+  --shadow:0 10px 36px #161e311c, 0 2px 6px #161e310d;
+  --corner:4px; --column:clamp(240px,20vw,298px);
+  --margin:clamp(242px,20vw,288px); --bar:62px;
+  --gutter:clamp(26px,4.2vw,70px); --pad:24px;
+  color-scheme:light; color:var(--ink); font:14px/1.45 var(--ui);
+  position:relative; isolation:isolate; -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility; font-kerning:normal;
+}
+#desk[data-night] {
+  color-scheme:dark; --paper:#191b20; --side:#15171b; --ink:#eeeae2; --muted:#b3b4ba;
+  --light:#a6a7af; --link:#96baff; --cite:#7ed9aa; --wash:#263450; --review:#f1bf77;
+  --wave:#83b0ff; --front:#ff8874; --logo:url("../assets/brand/r3lemma-on-dark.svg");
+  --shadow:0 16px 56px #0005;
+}
+#desk[data-style=workspace] {
+  --text:var(--ui); --corner:9px; --paper:#f7f9fa; --side:#f0f3f4;
+  --ink:#1b2630; --muted:#53606b; --accent:#0b7965; --wash:#ddf4ec;
+  --link:#2f60ab; --cite:var(--accent); --review:#935804;
+}
+#desk[data-style=workspace][data-night] {
+  --paper:#141618; --side:#181a1d; --ink:#f0f3f5; --muted:#a9b0ba;
+  --accent:#70dec0; --wash:#223e38; --link:#8ebeff; --review:#efbe78;
+}
+#desk ::selection { background:color-mix(in srgb,var(--accent) 23%,transparent) }
+#desk :focus-visible { outline:2px solid var(--accent); outline-offset:3px }
+#desk button { transition:background var(--duration),color var(--duration),transform 130ms var(--ease) }
+#desk button:not(:disabled):active { transform:scale(.97) }
+.row,.between,.tool,.tabs,.tab,.action,.text-action,.nav-link { display:flex; align-items:center; gap:8px }
+.between { justify-content:space-between }
+.icon { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.65;
+  stroke-linecap:round; stroke-linejoin:round; vertical-align:middle }
+.tool { gap:6px; justify-content:center; min-width:32px; height:32px; padding:0 7px;
+  border-radius:var(--corner); font:500 13px var(--ui); white-space:nowrap; color:var(--muted) }
+.tool:hover,#theme[aria-expanded=true],.close:hover { background:var(--tint); color:var(--ink) }
+.tool[aria-pressed=true] { color:var(--accent); background:var(--wash) }
+.action { justify-content:center; border-radius:var(--corner); font:550 13px var(--ui);
+  background:var(--accent); color:var(--paper); padding:8px 14px }
+.action:hover { filter:brightness(1.12) }
+.text-action { color:var(--accent); font:500 13px var(--ui); gap:5px }
+.text-action:hover { text-decoration:underline; text-underline-offset:3px }
+.caps { font:600 11px/1.35 var(--ui); text-transform:uppercase; letter-spacing:.12em; color:var(--muted) }
+.bar { padding:0 var(--pad); height:var(--bar); background:var(--paper);
+  border-bottom:1px solid var(--rule); position:relative; z-index:6; gap:20px }
+.identity { width:calc(var(--column) - var(--pad) - 20px); flex:none }
+.logo { background:var(--logo) no-repeat center left / contain; width:123px; height:29px }
+.tabs { flex:1; height:100%; gap:clamp(16px,2.4vw,36px); position:relative }
+.tab { color:var(--muted); font:500 14px var(--ui); height:100%; white-space:nowrap; justify-content:center }
+.tab[aria-current],.tab:hover { color:var(--accent) }
+.tab[aria-current] { font-weight:600 }
+#underline { position:absolute; bottom:-1px; background:var(--accent); height:2px; left:0;
+  transition:width var(--duration) var(--ease),transform 220ms var(--ease) }
+.settings { gap:9px }
+#theme { border:1px solid var(--rule); height:34px; padding:0 10px; color:var(--ink); gap:8px }
+#theme .icon:last-child { width:13px }
+#night .icon { width:19px; height:19px }
+#night:hover .icon { transform:rotate(-18deg) }
+.icon { transition:transform 180ms var(--ease) }
+.pages { position:relative; display:grid; grid-template-columns:var(--column) minmax(0,1fr);
+  min-height:calc(100dvh - var(--bar)); align-items:stretch }
+#desk[data-reading] .pages { grid-template-columns:0 minmax(0,1fr) }
+#desk[data-reading] #toc { display:none }
+.rail { background:var(--side); padding:28px var(--pad) 24px; border-right:1px solid var(--rule);
+  min-width:0; display:flex; flex-direction:column; gap:23px }
+.rail-head { display:flex; gap:12px; flex-direction:column }
+#project { color:var(--ink); width:100%; font:700 21px/1.25 var(--text); letter-spacing:-.02em }
+#project:hover { color:var(--accent) }
+#project .icon { width:16px; color:var(--muted) }
+#find { font:13px var(--ui); height:34px; padding:0 8px; color:var(--muted); gap:7px;
+  background:var(--paper); border:1px solid var(--rule); border-radius:var(--corner) }
+#find:hover { border-color:var(--muted) }
+#find .icon { width:15px }
+kbd { margin-left:auto; font:11px var(--ui); color:var(--muted) }
+.outline { list-style:none; font:16px/1.3 var(--text); display:grid; gap:16px; margin-top:16px }
+.section-head { font-weight:700; color:var(--ink); display:flex; gap:6px; align-items:center; margin-bottom:5px }
+.section-head .icon { width:13px; color:var(--muted) }
+.section-head[aria-expanded=false] .icon { transform:rotate(-90deg) }
+.section-head:hover { color:var(--accent) }
+.section-head span { margin-right:1px }
+.sections { margin-left:6px; margin-right:calc(10px - var(--pad)); border-left:1px solid var(--rule); padding:1px 0 }
+.leaf { display:flex; align-items:baseline; gap:7px; color:var(--muted); width:calc(100% + 1px); font-size:15px;
+  line-height:1.3; margin-left:-1px; padding:8px 5px 8px 13px; border-left:2px solid transparent }
+.leaf span { flex-shrink:0 }
+.leaf:hover { color:var(--accent); background:var(--tint) }
+.leaf[aria-current] { background:var(--wash); color:var(--accent); font-weight:700; border-color:var(--accent) }
+.rail-foot { margin-top:auto; padding-top:16px; border-top:1px solid var(--rule) }
+.rail-foot .tool { margin-left:-7px }
+.paper { background:var(--paper); grid-column:2; grid-row:1; padding:25px var(--gutter) 0; min-width:0; display:flex; flex-direction:column }
+.measure { width:100%; max-width:750px; margin:0 auto }
+.running { min-height:37px; border-bottom:1px solid var(--ink); padding-bottom:7px; gap:4px }
+.running .row { gap:5px }
+.running-title { font:700 14px/1.35 var(--text); letter-spacing:.115em; text-transform:uppercase }
+.running-title span { margin-right:.6em; color:var(--accent) }
+.state { font:500 12px var(--ui); color:var(--review); gap:6px !important; white-space:nowrap; margin-right:7px }
+.state .icon { width:14px; height:14px; stroke-width:2 }
+.state[data-status=review] .icon { stroke-dasharray:4 3 }
+.state[data-status=complete] { color:var(--cite) }
+.state[data-status=open] { color:var(--muted) }
+.state[data-status=progress] { color:var(--link) }
+.line { height:16px; width:1px; background:var(--rule); margin-right:4px }
+#article { flex:1; font:18px/1.52 var(--text); padding:30px 0 24px; overflow-wrap:anywhere }
+h1 { text-align:center; font:700 clamp(32px,3vw,42px)/1.14 var(--text); letter-spacing:-.025em; text-wrap:balance }
+.question { text-align:center; font-style:italic; font-size:1.08em; color:var(--muted);
+  margin:7px 0 22px; line-height:1.4; text-wrap:balance }
+.copy { margin:14px 0 0; text-wrap:pretty }
+.eq { font-size:1.23em; position:relative; text-align:center; margin:21px 0 5px; padding:0 26px; line-height:1.5 }
+.eq small { position:absolute; top:50%; right:0; transform:translateY(-50%); font-size:.78em }
+sub,sup { line-height:0; font-size:.7em }
+.math { white-space:nowrap; font-family:CMU,Georgia,serif }
+.math .op { padding:0 .2em }
+.cite { color:var(--cite); vertical-align:baseline; white-space:nowrap }
+.cite:hover { outline:1px solid var(--cite); outline-offset:1px }
+figure { margin:23px 0 }
+#plot { width:100%; min-width:0; display:block; overflow:visible; font-family:CMU,serif }
+.plot-tools { margin:3px 0 10px; gap:12px; justify-content:center }
+.plot-tools .tool { height:29px; min-width:29px; padding:0; color:var(--accent);
+  border:1px solid var(--rule); border-radius:50% }
+.plot-tools .tool:hover { background:var(--wash); border-color:var(--accent) }
+.plot-tools .icon { width:13px; height:13px; fill:currentColor }
+.plot-tools output { font-size:.91em; font-variant-numeric:tabular-nums; min-width:4em; text-align:left }
+.plot-tools input { display:block; appearance:none; cursor:pointer; background:none; margin:0;
+  width:min(48%,310px); height:27px; flex-shrink:1; min-width:0 }
+.plot-tools input::-webkit-slider-runnable-track { height:3px; border-radius:4px;
+  background:linear-gradient(to right,var(--accent) var(--progress),var(--rule) var(--progress)) }
+.plot-tools input::-webkit-slider-thumb { appearance:none; width:12px; height:12px; margin-top:-4.5px;
+  border-radius:50%; background:var(--accent); box-shadow:0 0 0 2px var(--paper); transition:transform 140ms }
+.plot-tools input:hover::-webkit-slider-thumb { transform:scale(1.2) }
+.plot-tools input::-moz-range-track { background:var(--rule); height:3px }
+.plot-tools input::-moz-range-thumb { background:var(--accent); width:12px; height:12px; border:none }
+figcaption { line-height:1.42; font-size:.89em; text-wrap:pretty }
+.figure-id { font-size:.9em; letter-spacing:.06em; font-weight:700; margin-right:.5em; color:var(--ink) }
+.pager { border-top:1px solid var(--rule); min-height:58px; font:15px/1.25 var(--text);
+  display:grid; align-items:center; grid-template-columns:1fr auto 1fr; gap:10px; padding:12px 0 }
+.pager button:last-child { justify-self:end; text-align:right }
+.pager button:hover { color:var(--accent) }
+.pager button:first-child:hover .icon { transform:translateX(-3px) }
+.pager button:last-child:hover .icon { transform:translateX(3px) }
+.pager .icon { width:15px }
+.pager .folio { color:var(--muted) }
+
+/* The review margin becomes a drawer on compact screens. */
+#review { display:none; padding:31px var(--pad); background:var(--paper); border-left:1px solid var(--rule) }
+#review h2 { color:var(--ink); font-size:12px }
+#review p { font:16px/1.48 var(--text); text-wrap:pretty; overflow-wrap:anywhere; white-space:pre-wrap }
+#review .block { border-top:1px solid var(--rule); padding:22px 0; display:grid; gap:15px }
+#review .block:first-child { border:0; padding-top:0 }
+#review .note { border-left:2px solid var(--accent); padding-left:13px }
+#review .note + .note { margin-top:4px }
+#review textarea { background:var(--side); width:100%; min-height:82px; resize:vertical;
+  border-radius:var(--corner); border:1px solid var(--rule); font:16px/1.4 var(--text); padding:8px }
+#review form .row { justify-content:flex-end; margin-top:9px }
+#review .close { margin-right:-8px }
+#review .link { text-align:left; font:16px/1.35 var(--text); color:var(--accent) }
+.check { display:flex; align-items:flex-start; gap:11px; cursor:pointer; font:16px/1.35 var(--text) }
+.check input { margin:3px 0 0; width:15px; height:15px; accent-color:var(--accent); flex-shrink:0; cursor:pointer }
+.check input:checked + span { text-decoration:line-through; color:var(--muted) }
+#shade { position:absolute; inset:0; background:#0b152830; z-index:2; width:100%; height:100% }
+#desk #shade:active { transform:none }
+#menu,#searchBox,#peek { box-shadow:var(--shadow); position:absolute; background:var(--paper); z-index:8;
+  border:1px solid var(--rule); border-radius:calc(var(--corner) + 2px); padding:5px; animation:appear 155ms var(--ease) }
+#menu { min-width:190px }
+#menu button,#matches button { width:100%; padding:10px; border-radius:var(--corner); font-size:14px; gap:16px }
+#menu button:hover,#matches button:hover { background:var(--tint) }
+#menu button[aria-current] { color:var(--accent) }
+#menu .sample { display:block; font-size:19px; line-height:22px; min-width:26px }
+#menu [data-style=preprint] span { font-family:CMU,serif; font-size:17px }
+#searchBox { left:50%; translate:-50%; top:calc(var(--bar) + 10px); width:min(440px,96%); padding:12px }
+#searchBox > .row { border-bottom:1px solid var(--rule); padding:0 3px 8px; margin-bottom:8px }
+#searchBox input { background:none; border:none; flex:1; min-width:0; padding:4px }
+#matches { overflow:auto; max-height:300px }
+#matches p { padding:8px 10px; color:var(--muted) }
+#peek { padding:14px 18px; font:16px/1.45 var(--text); width:min(325px,94%); pointer-events:none; z-index:7 }
+#peek b,#peek .cite { color:var(--cite) }
+#peek p { margin-top:4px }
+#desk[data-panel=review] #review { display:block }
+#desk[data-reading] #toc,#desk[data-reading] #review { display:none }
+#desk[data-reading] #notes,#desk[data-reading] .line { display:none }
+#desk[data-reading] .state { margin:0 }
+@media (min-width:1140px) {
+  #review { grid-column:3; grid-row:1 }
+  #desk[data-panel=review]:not([data-reading]) .pages { grid-template-columns:var(--column) minmax(0,1fr) var(--margin) }
+  #desk[data-collapsed]:not([data-reading]) .pages { grid-template-columns:0 minmax(0,1fr) }
+  #desk[data-collapsed][data-panel=review]:not([data-reading]) .pages { grid-template-columns:0 minmax(0,1fr) var(--margin) }
+}
+@media (max-width:1139px) {
+  #desk[data-collapsed] .pages { grid-template-columns:0 minmax(0,1fr) }
+  #desk[data-panel=review] #review { position:absolute; inset:0 0 0 auto; z-index:3; overflow:auto;
+    width:min(320px,94%); box-shadow:var(--shadow); animation:slide 185ms var(--ease) }
+}
+#desk[data-collapsed] #toc { display:none }
+/* Knowledge graph and bibliography use the same section links as the outline. */
+.bibliography { list-style:none; display:grid; gap:28px; margin:34px 0 }
+.reference { padding-left:2.1em; position:relative }
+.reference .num { position:absolute; left:0; color:var(--cite) }
+.reference .use { margin-top:12px; color:var(--muted); font:13px var(--ui); gap:5px; flex-wrap:wrap }
+.reference a { color:var(--link); text-decoration:none }
+.reference a:hover { outline:1px solid var(--link); outline-offset:2px }
+.reference:target,.reference.lit { animation:highlight 950ms var(--ease) }
+.diagram { margin:36px 0 30px; text-align:center; font:1em/1.3 var(--text); display:grid; justify-items:center }
+.entity { display:block; padding:14px 18px; text-align:center; min-width:54%; max-width:90%;
+  border:1px solid var(--rule); border-radius:var(--corner); font-size:1em; background:var(--paper) }
+.entity:hover { border-color:var(--accent); color:var(--accent) }
+.entity.chosen { color:var(--accent); border-color:currentColor; background:var(--wash); font-weight:700 }
+.entity .caps { display:block; font-size:10px; margin-bottom:5px }
+.edge { font:italic .92em var(--text); padding:22px 0; position:relative; color:var(--muted) }
+.edge::before,.edge::after { content:""; position:absolute; width:1px; left:50%; height:18px; background:var(--muted) }
+.edge::before { top:0 }
+.edge::after { bottom:0 }
+.edge span::after { content:""; position:absolute; width:6px; height:6px; bottom:1px; left:calc(50% - 3px);
+  transform:rotate(45deg); border:solid var(--muted); border-width:0 1px 1px 0 }
+.branches { display:grid; grid-template-columns:1fr 1fr; position:relative; width:100%; padding-top:17px }
+.branches .entity { width:96%; max-width:96%; height:calc(100% - 66px); font-size:.94em; padding:12px 5px }
+.branches::before { position:absolute; content:""; top:0; left:50%; height:17px; width:1px; background:var(--muted) }
+.branches::after { position:absolute; content:""; top:17px; left:25%; right:25%; height:1px; background:var(--muted) }
+.branches div { justify-items:center }
+table { margin:26px auto 18px; width:100%; font-variant-numeric:tabular-nums; border-collapse:collapse;
+  border-block:1.5px solid var(--ink); text-align:right; line-height:1.4; font-size:.95em }
+th,td { padding:6px 12px }
+th { border-bottom:1px solid var(--ink); font-weight:700 }
+tr.split { border-top:1px solid var(--rule) }
+tbody tr:hover { background:var(--wash) }
+table caption { margin-bottom:14px; font-size:.95em }
+.more { border-top:1px solid var(--rule); margin-top:34px; padding-top:16px; display:grid; gap:12px }
+.more button { color:var(--accent); justify-content:space-between }
+.more button:hover .icon { transform:translateX(3px) }
+#desk[data-style=workspace] .tab { font-size:13px; padding:7px; height:34px; border-radius:var(--corner) }
+#desk[data-style=workspace] .tab[aria-current] { background:var(--wash) }
+#desk[data-style=workspace] #underline { display:none }
+#desk[data-style=workspace] .tabs { gap:8px }
+#desk[data-style=workspace] :is(.leaf,.section-head,.check,#review p) { font-size:13px }
+#desk[data-style=workspace] .leaf { border:0; border-radius:var(--corner) }
+#desk[data-style=workspace] .sections { border:0 }
+#desk[data-style=workspace] #project { font-size:17px }
+#desk[data-style=workspace] h1 { font-size:1.75em; text-align:left }
+#desk[data-style=workspace] .question { text-align:left; font-style:normal }
+#desk[data-style=workspace] #article { font-size:15px }
+#desk[data-style=workspace] .running { border-color:var(--rule) }
+#desk[data-style=workspace] .running-title { font-size:12px; letter-spacing:.06em }
+#desk[data-style=workspace] figure { padding:14px; border:1px solid var(--rule); border-radius:var(--corner) }
+#desk[data-style=workspace] .pager { font-size:13px }
+@media (max-width:960px) {
+  #desk { --pad:16px; --column:210px; --bar:55px; --gutter:3.4vw }
+  .identity { width:calc(var(--column) - var(--pad) - 16px) }
+  .logo { width:108px }
+  .bar { gap:16px }
+  .tabs { gap:16px }
+  .tab { gap:5px; font-size:13px }
+  .tab .icon { width:15px }
+  .settings { gap:4px }
+  .leaf { font-size:14px; padding-left:10px; gap:5px }
+  .rail { padding-top:22px }
+  #project { font-size:19px }
+  #find { font-size:12px }
+  #article { font-size:17px; padding:24px 0 }
+  .paper { padding-top:16px }
+  .pager { font-size:14px }
+}
+@media (max-width:800px) {
+  #desk { --column:207px; --pad:13px }
+  #project { font-size:17px }
+  .tab .icon { display:none }
+  .identity { width:calc(var(--column) - var(--pad) - 12px) }
+  .bar { gap:12px }
+  .tabs { gap:14px }
+  .tab { font-size:12px }
+  #theme { font-size:12px; gap:5px; padding:0 7px; height:31px }
+  .leaf { padding:7px 3px 7px 8px; font-size:14px; gap:5px; letter-spacing:-.012em }
+  .section-head { font-size:15px }
+  .outline { gap:12px }
+  .sections { margin-right:-6px }
+  .rail { gap:20px }
+  #find { gap:5px }
+  kbd { font-size:10px }
+  .running-title { font-size:13px }
+  #desk[data-style=workspace] .tab { font-size:12px; padding:5px }
+  #desk[data-style=workspace] .tabs { gap:2px }
+}
+@media (max-width:679px) {
+  #desk { --column:0px; --pad:16px; --gutter:5vw }
+  .identity { width:auto; flex-direction:row-reverse; gap:5px }
+  .logo { width:98px }
+  #theme { padding:0 6px }
+  .pages,#desk[data-reading] .pages { min-height:calc(100dvh - var(--bar) - 41px) }
+  #desk #toc { display:none }
+  #desk[data-panel=contents] #toc { display:flex; position:absolute; inset:0 auto 0 0; width:min(265px,94%); z-index:3;
+    box-shadow:var(--shadow); animation:appear 180ms var(--ease); overflow:auto }
+  .bar { flex-wrap:wrap; height:auto; gap:0 }
+  .tabs { order:3; flex:auto; width:100%; height:41px; justify-content:space-between }
+  .identity,.settings { height:var(--bar) }
+  .tab { font-size:13px }
+  .tab .icon { display:block }
+  .outline .leaf { font-size:16px; padding-left:12px }
+  .rail { padding-top:18px }
+  .rail-foot { margin-top:0 }
+  #review { padding:22px var(--pad) }
+  .pager { gap:5px; font-size:13px }
+  h1 { font-size:30px }
+  .question { margin-bottom:16px }
+  .plot-tools { gap:8px }
+  figure { margin:18px 0 }
+  .eq { font-size:1.1em }
+  .running-title { letter-spacing:.075em }
+  th,td { padding:6px }
+}
+@media (max-width:465px) {
+  .tab .icon { display:none }
+  .tab { font-size:12px }
+  .tabs { gap:4px }
+  .pager .folio { visibility:hidden; width:0 }
+  .nav-link { gap:4px }
+  .state { font-size:11px; margin-right:0 }
+  .state .icon { width:12px }
+  .running-title { font-size:12px }
+  .running .line { margin:0 1px }
+  .paper { padding-top:10px }
+  #article { padding-top:21px }
+  .entity { padding:10px; font-size:16px }
+}
+@media (max-width:365px) {
+  #desk { --pad:9px }
+  .tab,#desk[data-style=workspace] .tab { font-size:11px; padding:2px }
+  .bar { padding:0 8px }
+  .settings .icon:first-child:not(:only-child) { display:none }
+  .logo { width:90px }
+  .running .line { display:none }
+  #desk[data-reading] .state { font-size:0; gap:0 !important }
+}
+@keyframes appear { from { opacity:0; transform:translateY(4px) } }
+@keyframes slide { from { opacity:0; transform:translateX(12px) } }
+@keyframes highlight { from { background:var(--wash) } }
+@keyframes incoming { from { clip-path:circle(0 at var(--x) var(--y)) } to { clip-path:circle(var(--r) at var(--x) var(--y)) } }
+::view-transition-old(root),::view-transition-new(root) { animation:none; mix-blend-mode:normal }
+::view-transition-new(root) { animation:incoming 360ms cubic-bezier(.22,.72,.24,1) both }
+@media (prefers-reduced-motion:reduce) {
+  #desk *,#desk *::after,#desk *::before { animation:none !important; transition:none !important }
+}
+</style>
+</head>
+<body>
+<div id="desk" data-style="preprint">
+  <header class="bar between">
+    <div class="identity between">
+      <div class="logo" role="img" aria-label="r3lemma"></div>
+      <button id="contents" class="tool" data-icon="panel" title="Toggle contents" aria-label="Toggle contents" aria-controls="toc"></button>
+    </div>
+    <nav class="tabs" aria-label="Project views">
+      <button class="tab" data-view="tree" data-icon="tree">Project tree</button>
+      <button class="tab" data-view="graph" data-icon="graph">Knowledge graph</button>
+      <button class="tab" data-view="refs" data-icon="book">References</button>
+      <span id="underline"></span>
+    </nav>
+    <div class="settings row">
+      <button class="tool" id="theme" aria-expanded="false" aria-label="Choose theme"></button>
+      <button class="tool" id="night"></button>
+    </div>
+  </header>
+  <div class="pages">
+    <aside id="toc" class="rail" aria-label="Project contents">
+      <div class="rail-head">
+        <button id="project" class="between" aria-expanded="false"></button>
+        <button id="find" class="row" data-icon="find">Find in project <kbd>Ctrl K</kbd></button>
+      </div>
+      <nav aria-label="Sections">
+        <div class="caps">Contents</div>
+        <ul class="outline"></ul>
+      </nav>
+      <div class="rail-foot"><button class="tool" data-icon="focus" id="focus">Focus mode</button></div>
+    </aside>
+    <main class="paper">
+      <div class="running between measure">
+        <div class="row">
+          <button class="tool" id="exitFocus" data-icon="unfocus" title="Leave focus mode" aria-label="Leave focus mode" hidden></button>
+          <div class="running-title"></div>
+        </div>
+        <div class="row" id="tools">
+          <span class="state row"></span><span class="line"></span>
+          <button class="tool" id="notes" data-icon="comment" title="Margin notes and tasks" aria-label="Margin notes and tasks" aria-controls="review"></button>
+        </div>
+      </div>
+      <article id="article" class="measure"></article>
+      <footer class="measure pager"></footer>
+    </main>
+    <aside id="review" aria-label="Margin notes and tasks"></aside>
+    <button id="shade" hidden aria-label="Close panel"></button>
+  </div>
+  <div id="menu" hidden></div>
+  <div id="peek" hidden></div>
+  <section id="searchBox" aria-label="Find in project" hidden></section>
+</div>
+<script>
+
+// Sample projects stay in memory. The study never opens a workspace or writes its preferences.
+const $ = selector => document.querySelector(selector)
+const $$ = selector => [...document.querySelectorAll(selector)]
+const desk = $('#desk'), paper = $('#article'), menu = $('#menu'), peek = $('#peek')
+const motion = matchMedia('(prefers-reduced-motion: no-preference)')
+const desktop = matchMedia('(min-width:1140px)'), narrow = matchMedia('(max-width:679px)')
+const paths = {
+  panel:'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM9 4v16',
+  tree:'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4',
+  graph:'M9 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M2 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M16 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M10.5 8l-4 7m7-7 4 7M8 18h8',
+  book:'M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14',
+  moon:'M20 15.2A9 9 0 0 1 8.8 4 9 9 0 1 0 20 15.2Z',
+  sun:'M7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4',
+  feather:'M5 19v-6l9-9a4.24 4.24 0 0 1 6 6l-9 9H5ZM3 21 17 7m-6 7h5',
+  find:'M3 10.5a7.5 7.5 0 1 0 15 0 7.5 7.5 0 1 0-15 0M16 16l5 5',
+  down:'M6 9l6 6 6-6', prev:'M20 12H4m7-7-7 7 7 7', next:'M4 12h16m-7-7 7 7-7 7',
+  focus:'M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5',
+  unfocus:'M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5',
+  comment:'M6 4h12q3 0 3 3v8q0 3-3 3H9l-6 4V7q0-3 3-3ZM8 9h8m-8 4h5',
+  check:'M4 12l5 5L20 6', close:'M6 6l12 12M6 18 18 6', plus:'M4 12h16M12 4v16',
+  play:'M7 4l13 8-13 8Z',pause:'M6 5h4v14H6zM14 5h4v14h-4z',
+  circle:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0',grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+}
+function icon(name) {
+  return `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[name]}"/></svg>`
+}
+$$('[data-icon]').forEach(button => button.insertAdjacentHTML('afterbegin',icon(button.dataset.icon)))
+const roman = ['I','II','III'], letters = ['A','B','C']
+const labels = {review:'In review',complete:'Complete',progress:'In progress',open:'Open'}
+const cite = i => `<button class="cite" data-cite="${i}" aria-label="Reference ${i}">[${i}]</button>`
+const projects = [
+  {
+    name:'Quantum walks', groups:['Model','Results','Discussion'],
+    refs:[
+      { title:'The finite group velocity of quantum spin systems', author:'E. H. Lieb and D. W. Robinson',
+        journal:'Commun. Math. Phys. <b>28</b>, 251 (1972)', url:'https://doi.org/10.1007/BF01645779',
+        note:'Background on bounds for propagation in lattice systems.' }
+    ],
+    sections:[
+      {title:'Hopping chain', group:0, state:'complete', question:'Which sites can the particle reach in one hop?',
+       body:'On an infinite chain, each site couples to its two neighbors with the same hopping amplitude <i>J</i>. We measure distance in lattice spacings and set ℏ = 1.',
+       equation:'i ∂<sub>t</sub> ψ<sub>j</sub> = −<i>J</i> (ψ<sub>j−1</sub> + ψ<sub>j+1</sub>)', number:1,
+       note:'Use the same convention for the dispersion and the time axis.', tasks:['Define the units'], done:[true]},
+      {title:'Initial state', group:0, state:'complete', question:'Where does the walk begin?',
+       body:'At time zero the particle occupies the origin. Reflection symmetry keeps the mean position at zero, even as the distribution spreads.',
+       equation:'ψ<sub>j</sub>(0) = δ<sub>j,0</sub>', number:2,
+       note:'Use this state as the baseline for the two-source comparison.', tasks:['Check the normalization'], done:[true]},
+      {title:'Ballistic spreading', group:1, state:'review', question:'How fast does a localized particle spread?',
+       body:`Two fronts move outward from the origin, tracing a light cone ${cite(1)}. For the dispersion <span class="math"><i>ε</i>(<i>k</i>) = −2<i>J</i> cos <i>k</i></span>, the maximum group velocity gives the speed of each front.`,
+       equation:'<i>v</i><sub>max</sub> = max<sub><i>k</i></sub> |∂<sub><i>k</i></sub> <i>ε</i>(<i>k</i>)| = 2<i>J</i>', number:3,
+       figure:'single', ref:1, note:'Distinguish the speed of the fronts from the motion of the mean position.',
+       tasks:['Check the group velocity','Explain the two peaks in Fig. 1']},
+      {title:'Interference', group:1, state:'progress', question:'What changes when the walk starts at two sites?',
+       body:'We prepare equal amplitudes at sites −8 and 8 with the same phase. The inward fronts meet near the origin. Once they overlap, the two amplitudes must be added before taking the squared magnitude.',
+       equation:'ψ<sub>j</sub>(0) = (δ<sub>j,−8</sub> + δ<sub>j,8</sub>) / √2', number:4, figure:'pair',
+       note:'Compare the central peak with the single-site walk.', tasks:['Identify the first overlap']},
+      {title:'Speed limits', group:2, state:'open', question:'How should we interpret the moving fronts?',
+       body:`The maximum group velocity describes the wave fronts in this model. A Lieb–Robinson bound ${cite(1)} addresses a broader question about propagation in interacting systems. Keep those claims separate.`,
+       ref:1, note:'Avoid treating the illustrated cone as a strict cutoff.', tasks:['Review the scope of the conclusion']},
+      {title:'Open questions', group:2, state:'open', question:'What would change on a finite chain?',
+       body:'At an open end the outgoing wave reflects. To compare chains of different lengths, first choose a time window in which the fronts have yet to reach either boundary.',
+       note:'Compare two distances from the initial site to the boundary.', tasks:['Choose chain lengths','Estimate reflection times']}
+    ]
+  },
+  {
+    name:'Finite-size effects', groups:['Study design','Results','Manuscript'],
+    refs:[
+      { title:'Full factorial designs', author:'NIST/SEMATECH', journal:'e-Handbook of Statistical Methods, §5.3.3.3',
+        url:'https://www.itl.nist.gov/div898/handbook/pri/section3/pri333.htm', note:'The two-factor design used for the endpoint comparisons.' },
+      { title:'A glossary of DOE terminology', author:'NIST/SEMATECH', journal:'e-Handbook of Statistical Methods, §5.7',
+        url:'https://www.itl.nist.gov/div898/handbook/pri/section7/pri7.htm', note:'Definitions of experimental factors and responses.' }
+    ],
+    sections:[
+      {title:'Initial data',group:0,state:'complete',question:'What could the original runs establish?',
+       body:`Each doubling of <i>L</i> coincided with halving <i>h</i>. The effects of these two factors ${cite(2)} cannot be separated from those runs alone.`,
+       ref:2, table:4, tasks:['Inspect the original runs'], done:[true]},
+      {title:'Controlled runs',group:0,state:'complete',question:'Which comparisons separate the two influences?',
+       body:`Two new runs complete the factorial design ${cite(1)} at the extreme settings. Both return <i>Q</i> = 1.05625.`,
+       ref:1, table:6, tasks:['Check the two new runs'], done:[true]},
+      {title:'Sources of variation',group:1,state:'review',question:'What changes Q when the other input stays fixed?',
+       body:'At <i>h</i> = 0.1, increasing <i>L</i> from 10 to 80 lowered <i>Q</i> by 0.04375. At <i>L</i> = 80, reducing <i>h</i> from 0.1 to 0.0125 lowered <i>Q</i> by the same amount.',
+       equation:'Δ<i>Q</i><sub><i>L</i></sub> = Δ<i>Q</i><sub><i>h</i></sub> = −0.04375', number:1, table:6,
+       note:'Keep the claim within the tested settings.', tasks:['Verify the two differences','Write a sentence for the results section']},
+      {title:'Limits of the claim',group:1,state:'progress',question:'What remains unknown?',
+       body:'The two decreases match at these endpoints. Whether they agree for other combinations of system size and time step remains untested.',
+       tasks:['Check whether the conclusion overstates the finding']},
+      {title:'Figures',group:2,state:'open',question:'How can the two controlled comparisons be shown?',
+       body:'Use the same axis range for both comparisons. Identify the fixed input in each panel and distinguish the two new runs from the original observations.',table:6,
+       tasks:['Propose a caption for a paired comparison']},
+      {title:'Discussion',group:2,state:'open',question:'What should readers take away?',
+       body:'The controlled comparisons show that both system size and time step affect the observable at the tested settings. System size alone cannot explain the trend.',
+       tasks:['Draft a discussion paragraph']}
+    ]
+  }
+]
+let project = projects[0], selected = 2, view = 'tree', frame = 0, time = 20
+let panel = desktop.matches ? 'review' : '', focus = false, collapsed = false
+const current = () => project.sections[selected]
+const sectionName = s => roman[s.group]+'.'+letters[project.sections.filter(u=>u.group===s.group).indexOf(s)]
+const simRows = [
+  ['10','0.1000','1.10000'],['20','0.0500','1.05000'],['40','0.0250','1.02500'],['80','0.0125','1.01250'],
+  ['10','0.0125','1.05625'],['80','0.1000','1.05625']
+]
+function table(count) {
+  return `<table><caption><span class="figure-id">TABLE I.</span>${count===4?'Original observations':'Original observations and two controlled runs'}.</caption>
+    <thead><tr><th>Size <i>L</i></th><th>Step <i>h</i></th><th>Observable <i>Q</i></th></tr></thead>
+    <tbody>${simRows.slice(0,count).map((row,i)=>`<tr class="${i===4?'split':''}">${row.map(v=>`<td>${v}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+}
+
+// On this nearest-neighbor chain the amplitude at j is i^j J_j(2Jt).
+// Sample the periodic integral for J_j, including both coherent sources for Fig. 2.
+const samples = 160
+const angles = Array.from({length:samples},(_,i)=>2*Math.PI*i/samples)
+const basis = Array.from({length:59},(_,j)=>({
+  cos:angles.map(k=>Math.cos(j*k)), sin:angles.map(k=>Math.sin(j*k))
+}))
+function profile(t,pair) {
+  const phase = angles.map(k=>2*t*Math.sin(k))
+  const cos = phase.map(Math.cos), sin = phase.map(Math.sin)
+  const bessel = basis.map(v=>{
+    let sum=0
+    for(let i=0;i<samples;i++) sum += v.cos[i]*cos[i]+v.sin[i]*sin[i]
+    return sum/samples
+  })
+  const J = n=>bessel[Math.abs(n)]*(n<0 && n%2 ? -1 : 1)
+  // The paths from +8 and -8 have the same i^j phase factor.
+  const prob = Array.from({length:97},(_,i)=>{
+    const j=i-48
+    return pair ? (J(j-8)+J(j+8))**2/2 : J(j)**2
+  })
+  const peak=Math.max(...prob)
+  return prob.map(p=>p/peak)
+}
+function figure(kind) {
+  return `<figure>
+    <svg id="plot" role="img" aria-label="Successive probability profiles along the chain, with time increasing upwards" viewBox="0 0 640 274"></svg>
+    <div class="row plot-tools">
+      <button id="play" class="tool" aria-label="Play simulation" title="Play simulation">${icon('play')}</button>
+      <input type="range" min="0" max="20" step=".1" value="${time}" aria-label="Simulation time J t">
+      <output class="math"><i>Jt</i> = <span></span></output>
+    </div>
+    <figcaption><span class="figure-id">FIG. ${kind==='pair'?2:1}.</span>${kind==='pair'?'Two coherent sources at <i>j</i> = ±8.':'Site probability |ψ<sub><i>j</i></sub>(<i>t</i>)|² for a single particle.'} Each row is scaled to its own peak. The red curve marks the selected time.</figcaption>
+  </figure>`
+}
+const traces = new Map()
+function plot(kind,t) {
+  const pair = kind==='pair'
+  const chart = $('#plot')
+  const x = j => 326+j*5.8, y = u => 222-8.8*u
+  const range = $('.plot-tools input')
+  range.value=t
+  range.style.setProperty('--progress',t*5+'%')
+  $('.plot-tools output span').textContent=t.toFixed(1)
+  // Round the joins between measured sites without introducing new extrema.
+  function trace(u,top) {
+    const id=kind+'-'+u+'-'+top
+    if(traces.has(id)) return traces.get(id)
+    const row=profile(u,pair), base=y(u)
+    const points=row.map((p,i)=>[x(i-48),base-p*40])
+    let d='M'+points[0].join(' ')
+    for(let i=1;i<points.length;i++){
+      const [a,b]=points[i-1],[c,e]=points[i]
+      const prev=points[i-2]?.[1]??b, next=points[i+1]?.[1]??e
+      const left=(b-prev)*(e-b)>0 ? (e-prev)/6 : 0
+      const right=(e-b)*(next-e)>0 ? (next-b)/6 : 0
+      d+=`C${(a+1.93).toFixed(1)},${(b+left).toFixed(1)} ${(c-1.93).toFixed(1)},${(e-right).toFixed(1)} ${c.toFixed(1)},${e.toFixed(1)}`
+    }
+    const path=`<path d="${d}" stroke="var(--${top?'front':'wave'})" stroke-width="${top?2.25:1.35}" fill="var(--paper)" stroke-linejoin="round"/>`
+    if(!top) traces.set(id,path)
+    return path
+  }
+  let lines=trace(t,true)
+  for(let u=Math.ceil(t)-1;u>=0;u--) lines+=trace(u,false)
+  const ticks=[-40,-20,0,20,40].map(j=>`<path d="M${x(j)} 233v5" stroke="currentColor"/><text x="${x(j)}" y="255">${String(j).replace('-','−')}</text>`).join('')
+  chart.innerHTML=`<g fill="currentColor" text-anchor="middle" font-size="${narrow.matches?23:18}">
+    <path d="M36 232.5H616M36 232.5V19m-4 6 4-6 4 6" fill="none" stroke="currentColor" stroke-width="1.15"/>
+    ${ticks}
+    <text x="620" y="255" font-style="italic">j</text><text x="16" y="22" font-style="italic">Jt</text>
+    ${[0,5,10,15,20].map(v=>`<path d="M32 ${y(v)}h4" stroke="currentColor"/><text x="17" y="${y(v)+5}">${v}</text>`).join('')}
+    </g>${lines}`
+}
+function startFigure(kind) {
+  plot(kind,time)
+  const play=$('#play'), range=$('.plot-tools input')
+  function pause() {
+    cancelAnimationFrame(frame)
+    frame=0
+    play.innerHTML=icon('play')
+    play.title='Play simulation'
+    play.setAttribute('aria-label',play.title)
+  }
+  range.oninput=()=>{ pause(); time=Number(range.value); plot(kind,time) }
+  play.onclick=()=>{
+    if(frame) return pause()
+    if(time>=20) { time=0; plot(kind,time) }
+    const start=performance.now()-time*260
+    function step(now) {
+      const t=Math.max(0,Math.min(20,Math.round((now-start)/26)/10))
+      if(t!==time) { time=t; plot(kind,time) }
+      if(t>=20) return pause()
+      frame=requestAnimationFrame(step)
+    }
+    play.innerHTML=icon('pause')
+    play.title='Pause simulation'
+    play.setAttribute('aria-label',play.title)
+    frame=requestAnimationFrame(step)
+  }
+}
+
+function drawOutline() {
+  $('#project').innerHTML=project.name+icon('down')
+  $('.outline').innerHTML=project.groups.map((group,i)=>`<li>
+    <button class="section-head" aria-expanded="true">${icon('down')}<span>${roman[i]}.</span>${group}</button>
+    <div class="sections">${project.sections.map((s,index)=>s.group!==i?'':`<button class="leaf" data-section="${index}"><span>${sectionName(s).split('.')[1]}.</span>${s.title}</button>`).join('')}</div>
+  </li>`).join('')
+  $$('.section-head').forEach(button=>button.onclick=()=>{
+    const list=button.nextElementSibling
+    list.hidden=!list.hidden
+    button.setAttribute('aria-expanded',!list.hidden)
+    if(!list.hidden) appear(list)
+  })
+}
+function drawReview() {
+  const section=current(), tasks=section.tasks
+  section.notes ??= section.note ? [section.note] : []
+  section.done ??= []
+  $('#review').innerHTML=`
+    <div class="block">
+      <div class="between"><h2 class="caps">Margin notes</h2>
+      <button class="tool close" aria-label="Close margin">${icon('close')}</button></div>
+      <div class="notes-list"></div>
+      <button class="text-action" id="addNote">${icon('plus')}Add note</button>
+    </div>
+    <div class="block">
+      <div class="between"><h2 class="caps">Tasks</h2><span class="caps" id="count"></span></div>
+      ${tasks.map((task,i)=>`<label class="check"><input type="checkbox" ${section.done[i]?'checked':''}><span>${task}</span></label>`).join('')}
+    </div>
+    <div class="block">
+      <h2 class="caps">Connections</h2>
+      <button class="link row" data-view="graph">${icon('graph')}Knowledge graph</button>
+      ${section.ref?`<button class="link row" data-view="refs">${icon('book')}References [${section.ref}]</button>`:''}
+    </div>`
+  function count() { $('#count').textContent=section.done.filter(Boolean).length+' / '+tasks.length }
+  count()
+  $$('.check input').forEach((input,i)=>input.onchange=()=>{ section.done[i]=input.checked; count() })
+  const list=$('.notes-list')
+  list.hidden=!section.notes.length
+  for(const entry of section.notes){
+    const p=document.createElement('p')
+    p.className='note'
+    p.textContent=entry
+    list.append(p)
+  }
+  $('#review .close').onclick=()=>{ $('#notes').click(); $('#notes').focus() }
+  $('#addNote').onclick=()=>{
+    $('#addNote').hidden=true
+    const form=document.createElement('form')
+    form.innerHTML=`<textarea aria-label="Margin note" placeholder="Write a note…" maxlength="400" required></textarea>
+      <div class="row"><button type="button" class="tool">Cancel</button><button type="submit" class="action">Add note</button></div>`
+    list.after(form)
+    form.querySelector('textarea').focus()
+    form.querySelector('[type=button]').onclick=()=>{ form.remove(); $('#addNote').hidden=false; $('#addNote').focus() }
+    form.onsubmit=event=>{
+      event.preventDefault()
+      const note=form.querySelector('textarea').value.trim()
+      if(!note) return
+      section.notes.push(note)
+      drawReview()
+      appear($('.note:last-child'))
+      $('#addNote').focus()
+    }
+  }
+}
+function setPanel(next) {
+  panel=next
+  desk.dataset.panel=panel
+  desk.toggleAttribute('data-reading',focus)
+  desk.toggleAttribute('data-collapsed',collapsed&&!narrow.matches)
+  $('#exitFocus').hidden=!focus
+  $('#shade').hidden=!panel||desktop.matches||focus
+  $('#notes').setAttribute('aria-pressed',!focus && panel==='review')
+  $('#contents').setAttribute('aria-expanded',!focus && (narrow.matches?panel==='contents':!collapsed))
+}
+function moveUnderline() {
+  const button=$('.tab[aria-current]')
+  $('#underline').style.width=button.offsetWidth+'px'
+  $('#underline').style.transform='translateX('+button.offsetLeft+'px)'
+}
+function appear(element) {
+  if(motion.matches) element.animate([{opacity:.25,transform:'translateY(5px)'},{opacity:1,transform:'none'}],
+    {duration:185,easing:'cubic-bezier(.16,.76,.26,1)'})
+}
+function read(section) {
+  return `<h1>${section.title}</h1>
+    <p class="question">${section.question}</p>
+    ${section.figure ? figure(section.figure) : ''}
+    <p class="copy">${section.body}</p>
+    ${section.equation?`<div class="eq math">${section.equation}<small>(${section.number})</small></div>`:''}
+    ${section.table?table(section.table):''}
+    ${!section.figure&&!section.table?`<div class="more"><span class="caps">Related section</span>
+      <button data-section="${selected<2?2:3}" class="row">${project.sections[selected<2?2:3].title}${icon('next')}</button></div>`:''}`
+}
+function draw(animate=true) {
+  cancelAnimationFrame(frame)
+  frame=0
+  peek.hidden=true
+  const s=current(), tree=view==='tree'
+  for(const button of $$('.tab,.leaf')) {
+    const active=button.dataset.view===view || Number(button.dataset.section)===selected
+    if(active) button.setAttribute('aria-current','page')
+    else button.removeAttribute('aria-current')
+  }
+  moveUnderline()
+  $('.running-title').innerHTML=tree ? `<span>${roman[s.group]}.</span>${project.groups[s.group]}` : project.name
+  $('.state').dataset.status=s.state
+  $('.state').innerHTML=(s.state==='complete'?icon('check'):icon('circle'))+labels[s.state]
+  $('#tools').hidden=!tree
+  $('.pager').hidden=!tree
+  paper.innerHTML=tree?read(s):view==='graph'?graph(s):library()
+  if(tree&&s.figure) startFigure(s.figure)
+  const link=(i,dir)=>project.sections[i]?`<button data-section="${i}" class="nav-link">${dir==='prev'?icon(dir):''}${project.sections[i].title}${dir==='next'?icon(dir):''}</button>`:'<span></span>'
+  $('.pager').innerHTML=link(selected-1,'prev')+`<span class="folio">${selected+1}</span>`+link(selected+1,'next')
+  drawReview()
+  setPanel(tree&&desktop.matches&&showMargin?'review':'')
+  if(animate) appear(paper)
+}
+function updateStyle() {
+  const print=desk.dataset.style==='preprint', dark=desk.hasAttribute('data-night')
+  $('#theme').innerHTML=icon(print?'feather':'grid')+(print?'Preprint':'Workspace')+icon('down')
+  $('#night').innerHTML=icon(dark?'sun':'moon')
+  $('#night').title=dark?'Switch to light mode':'Switch to dark mode'
+  $('#night').setAttribute('aria-label',$('#night').title)
+}
+let showMargin=true
+updateStyle()
+drawOutline()
+draw(false)
+document.fonts.ready.then(moveUnderline)
+
+function reference(ref,i) {
+  return `<span class="num">[${i+1}]</span> ${ref.author}, <i>${ref.title}</i>, <a href="${ref.url}" target="_blank" rel="noopener noreferrer">${ref.journal}</a>.`
+}
+function library() {
+  return `<h1>References</h1><ol class="bibliography">${project.refs.map((ref,i)=>{
+    const uses=project.sections.map((s,k)=>s.ref===i+1?
+      `<button class="text-action" data-section="${k}">§ ${sectionName(s)}  ${s.title}</button>`:'').join('')
+    return `<li class="reference" id="ref-${i+1}">${reference(ref,i)}
+      <p class="use row">Cited in ${uses}</p></li>`
+  }).join('')}</ol>`
+}
+// A local view of the connections around the selected section.
+function graph(s) {
+  const edges=project===projects[0] ? [
+    [['sets up',1],['used in',2]], [['uses',0],['initializes',2]],
+    [['uses',0],['cites','r1']], [['compares with',2],['extends',1]],
+    [['discusses',2],['cites','r1']], [['extends',0],['builds on',4]]
+  ] : [
+    [['motivates',1],['cites','r2']], [['extends',0],['cites','r1']],
+    [['uses',1],['qualified by',3]], [['qualifies',2],['informs',5]],
+    [['uses',1],['illustrates',2]], [['summarizes',2],['uses',3]]
+  ]
+  function branch([relation,target]) {
+    const ref=typeof target==='string'
+    const title=ref?project.refs[+target.slice(1)-1].title:project.sections[target].title
+    const action=ref?'data-cite="'+target.slice(1)+'"':'data-neighbor="'+target+'"'
+    return `<div><div class="edge"><span>${relation}</span></div>
+      <button class="entity" ${action}><span class="caps">${ref?'Reference':'Section'}</span>${title}</button></div>`
+  }
+  return `<h1>Knowledge graph</h1>
+   <div class="diagram">
+     <button class="entity chosen" data-section="${selected}"><span class="caps">Section ${sectionName(s)}</span>${s.title}</button>
+     <div class="branches">${edges[selected].map(branch).join('')}</div>
+   </div>
+   <p class="copy">${s.body}</p>
+   <div class="more"><button data-section="${selected}" class="row">Open section ${sectionName(s)} ${icon('next')}</button></div>`
+}
+function openSection(index,nextView='tree') {
+  if(!project.sections[index]) return
+  const wasFocused=focus
+  if(selected!==index) time=20
+  selected=index
+  view=nextView
+  const item=$('.leaf[data-section="'+selected+'"]')
+  item.parentElement.hidden=false
+  item.parentElement.previousElementSibling.setAttribute('aria-expanded','true')
+  if(wasFocused&&narrow.matches&&panel==='contents') focus=false
+  draw()
+  if(desk.getBoundingClientRect().top<0) desk.scrollIntoView({block:'start'})
+}
+function position(pop,anchor,right=false) {
+  const rect=anchor.getBoundingClientRect(), box=desk.getBoundingClientRect()
+  pop.hidden=false
+  const left=(right ? rect.right-pop.offsetWidth : rect.left)-box.left
+  pop.style.left=Math.max(4,Math.min(left,box.width-pop.offsetWidth-5))+'px'
+  const above=rect.bottom+pop.offsetHeight>Math.min(innerHeight,box.bottom)-6 && rect.top-box.top>pop.offsetHeight
+  pop.style.top=(above ? rect.top-pop.offsetHeight-7 : rect.bottom+7)-box.top+'px'
+}
+function previewSource(button) {
+  if(!button?.classList.contains('cite')) return
+  const index=Number(button.dataset.cite)-1
+  const ref=project.refs[index]
+  peek.innerHTML=reference(ref,index)+`<p>${ref.note}</p>`
+  peek.querySelector('a').removeAttribute('href')
+  position(peek,button)
+}
+for(const type of ['mouseover','focusin']) {
+  desk.addEventListener(type,event=>previewSource(event.target.closest('[data-cite]')))
+}
+for(const type of ['mouseout','focusout']) {
+  desk.addEventListener(type,event=>{ if(event.target.closest('[data-cite]')) peek.hidden=true })
+}
+let menuAnchor
+function hideMenu(returnFocus=false) {
+  menu.hidden=true
+  if(menuAnchor) {
+    menuAnchor.setAttribute('aria-expanded','false')
+    if(returnFocus) menuAnchor.focus()
+  }
+  menuAnchor=null
+}
+function showMenu(button,entries) {
+  if(button===menuAnchor) return hideMenu(true)
+  hideMenu()
+  closeSearch()
+  menuAnchor=button
+  button.setAttribute('aria-expanded','true')
+  menu.innerHTML=entries.map(({label,checked,style})=>`<button class="between" ${checked?'aria-current="true"':''} ${style?'data-style="'+style+'"':''}>
+    <span class="row">${style?'<span class="sample">Aa</span>':''}${label}</span>${checked?icon('check'):''}</button>`).join('')
+  $$('#menu button').forEach((choice,i)=>choice.onclick=()=>{
+    hideMenu(true)
+    if(!entries[i].checked) entries[i].choose()
+  })
+  position(menu,button,button===$('#theme'))
+  $('#menu [aria-current]').focus({preventScroll:true})
+}
+let transition
+function changeTheme(button,apply) {
+  hideMenu()
+  const swap=()=>{ apply(); updateStyle(); moveUnderline() }
+  if(!document.startViewTransition||!motion.matches) return swap()
+  transition?.skipTransition()
+  const {left,top,width,height}=button.getBoundingClientRect()
+  const x=left+width/2, y=top+height/2
+  const radius=Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y))
+  const style=document.documentElement.style
+  style.setProperty('--x',x+'px')
+  style.setProperty('--y',y+'px')
+  style.setProperty('--r',Math.ceil(radius)+'px')
+  transition=document.startViewTransition(swap)
+  transition.ready.catch(()=>{}) // A rapid second click can skip the reveal.
+}
+$('#theme').onclick=()=>showMenu($('#theme'),['Preprint','Workspace'].map(label=>{
+  const style=label.toLowerCase()
+  return {label,style,checked:desk.dataset.style===style,choose:()=>changeTheme($('#theme'),()=>{ desk.dataset.style=style })}
+}))
+$('#night').onclick=()=>changeTheme($('#night'),()=>desk.toggleAttribute('data-night'))
+$('#project').onclick=()=>showMenu($('#project'),projects.map(p=>({
+  label:p.name, checked:p===project, choose:()=>{
+    project=p; selected=2; time=20; drawOutline(); openSection(2)
+  }
+})))
+function leaveFocus() {
+  focus=false
+  setPanel(view==='tree'&&desktop.matches&&showMargin?'review':'')
+}
+$('#notes').onclick=()=>{
+  const opening=panel!=='review'
+  if(desktop.matches) showMargin=opening
+  setPanel(opening?'review':'')
+  if(opening&&!desktop.matches) $('#review .close').focus({preventScroll:true})
+}
+$('#contents').onclick=()=>{
+  if(focus) {
+    leaveFocus()
+    if(!narrow.matches) return
+  }
+  if(narrow.matches) setPanel(panel==='contents'?'':'contents')
+  else {
+    collapsed=!collapsed
+    setPanel(panel)
+  }
+}
+$('#focus').onclick=()=>{ focus=true; setPanel(''); $('#exitFocus').focus({preventScroll:true}); appear(paper) }
+$('#exitFocus').onclick=leaveFocus
+$('#shade').onclick=()=>setPanel('')
+function closeSearch(goBack=false) {
+  $('#searchBox').hidden=true
+  if(goBack) $('#find').focus()
+}
+function search() {
+  hideMenu()
+  const dialog=$('#searchBox')
+  dialog.hidden=false
+  dialog.innerHTML=`<div class="row">${icon('find')}<input type="search" aria-label="Find in project" placeholder="Find in project">
+    <button class="tool" aria-label="Close search">${icon('close')}</button></div><div id="matches"></div>`
+  const input=$('#searchBox input')
+  $('#searchBox button').onclick=()=>closeSearch(true)
+  function match() {
+    const q=input.value.toLowerCase().trim()
+    const matches=project.sections.map((s,i)=>{
+      const copy=[s.title,s.question,s.body.replace(/<[^>]*>/g,''),...s.tasks,...s.notes||[]].join(' ').toLowerCase()
+      return copy.includes(q) ? `<button class="between" data-section="${i}">${s.title}<span>§ ${sectionName(s)}</span></button>`:''
+    }).join('')
+    $('#matches').innerHTML=matches||'<p>No matching sections</p>'
+  }
+  input.oninput=match
+  input.onkeydown=e=>{
+    if(e.key==='Enter'||e.key==='ArrowDown') {
+      e.preventDefault()
+      if(e.key==='Enter') $('#matches button')?.click()
+      else $('#matches button')?.focus()
+    }
+  }
+  match()
+  input.focus()
+}
+$('#find').onclick=search
+document.addEventListener('pointerdown',event=>{
+  if(!menu.contains(event.target)&&!menuAnchor?.contains(event.target)) hideMenu()
+  if(!$('#searchBox').contains(event.target)) closeSearch()
+})
+desk.addEventListener('click',event=>{
+  const button=event.target.closest('button')
+  if(!button) return
+  const {view:target,section,neighbor,cite:reference}=button.dataset
+  if(target) openSection(selected,target)
+  if(section!==undefined) {
+    closeSearch()
+    openSection(Number(section))
+  }
+  if(neighbor!==undefined) openSection(Number(neighbor),'graph')
+  if(reference) {
+    openSection(selected,'refs')
+    const entry=$('#ref-'+reference)
+    entry.classList.add('lit')
+    entry.scrollIntoView({block:'nearest'})
+  }
+})
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){
+    if(!menu.hidden) hideMenu(true)
+    else if(!$('#searchBox').hidden) closeSearch(true)
+    else if(!peek.hidden) peek.hidden=true
+    else if(panel&&!desktop.matches) setPanel('')
+    else if(focus) leaveFocus()
+    else if(view!=='tree') openSection(selected)
+    else if(panel) $('#notes').click()
+    return
+  }
+  if(event.ctrlKey||event.metaKey) {
+    if(event.key.toLowerCase()==='k') { event.preventDefault(); search() }
+    return
+  }
+  if(!menu.hidden || !$('#searchBox').hidden) {
+    const buttons=$$(menu.hidden?'#matches button':'#menu button')
+    if(buttons.length && ['ArrowDown','ArrowUp'].includes(event.key)) {
+      if(event.target.tagName==='INPUT') return
+      event.preventDefault()
+      const i=buttons.indexOf(event.target)
+      buttons[(i+(event.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus()
+    }
+    return
+  }
+  if(event.target.matches('input,textarea')||event.altKey) return
+  if(['1','2','3'].includes(event.key)) openSection(selected,['tree','graph','refs'][Number(event.key)-1])
+  if(view==='tree' && ['ArrowRight','ArrowLeft'].includes(event.key)) {
+    event.preventDefault()
+    openSection(selected+(event.key==='ArrowRight'?1:-1))
+  }
+})
+window.addEventListener('resize',()=>{
+  moveUnderline()
+  if(!menu.hidden) position(menu,menuAnchor,menuAnchor===$('#theme'))
+})
+function resizePanels() {
+  setPanel(!focus&&desktop.matches&&showMargin&&view==='tree'?'review':'')
+  if($('#plot')) plot(current().figure,time)
+}
+desktop.onchange=resizePanels
+narrow.onchange=resizePanels
+</script>
+</body>
+</html>

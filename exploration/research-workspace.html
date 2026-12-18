@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finite-size effects · Research workspace</title>
+<style>
+:root { color-scheme:light dark }
+* { box-sizing:border-box }
+body,h1,h2,h3,p,ul { margin:0; padding:0 }
+body { font:14px/1.5 var(--font-sans,system-ui,sans-serif) }
+#workspace {
+  --ink:var(--foreground,light-dark(#192c33,#e5eaee));
+  --page:var(--background,light-dark(#fff,#181a1f));
+  --line:color-mix(in srgb,var(--ink) 17%,var(--page));
+  --muted:color-mix(in srgb,var(--ink) 72%,var(--page));
+  --soft:color-mix(in srgb,var(--ink) 4%,var(--page));
+  --accent-ink:light-dark(#106858,#7cdcca);
+  --accent-wash:color-mix(in srgb,var(--accent-ink) 10%,var(--page));
+  --purple:light-dark(#694899,#ccb1fa);
+  --ochre:light-dark(#92530c,#f7c382);
+  --blue:light-dark(#315aa5,#a7c4fc);
+  --r:var(--radius,11px);
+  max-width:1100px; margin:auto; color:var(--ink); overflow-wrap:anywhere;
+}
+button,input,textarea,select { color:inherit; font:inherit }
+button { border:0; padding:0; background:none; cursor:pointer; font-weight:550; text-align:left }
+button:hover,a { color:var(--accent-ink) }
+a { text-underline-offset:3px }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible,select:focus-visible { outline:2px solid var(--blue); outline-offset:2px }
+header,footer,.row,.between,.tabs,.tools,.tag,.primary,.outline { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+header,footer,.between { justify-content:space-between }
+header { padding:8px 0 15px; border-bottom:1px solid var(--line); margin-bottom:16px }
+footer { margin-top:20px; border-top:1px solid var(--line); padding:10px 0 6px }
+h1,h2 { font-size:20px; font-weight:620; letter-spacing:-.025em; line-height:1.28; text-wrap:pretty }
+h1 { font-size:18px }
+h3 { font-weight:600; font-size:14px }
+svg { flex-shrink:0; display:block }
+mark { background:var(--accent-wash); border-radius:9px; color:var(--accent-ink); padding:7px }
+small,.small,footer,summary { font-size:12px; color:var(--muted) }
+.kicker { font-weight:640; letter-spacing:.08em; text-transform:uppercase; font-size:11px; color:var(--muted) }
+.primary,.outline { padding:7px 11px; border-radius:8px; font-size:13px; justify-content:center }
+.primary { background:var(--accent-ink); color:var(--page) }
+.primary:hover { color:var(--page); filter:brightness(1.13) }
+.outline { border:1px solid var(--line) }
+.outline:hover { background:var(--soft) }
+.layout { display:grid; grid-template-columns:clamp(195px,30%,282px) minmax(0,1fr); gap:clamp(16px,3vw,34px); align-items:start }
+nav { min-width:0 }
+nav .between { padding-block:5px 9px }
+nav ul { list-style:none }
+nav li { position:relative }
+nav ul ul { margin-left:14px }
+nav ul ul > li { padding-left:9px }
+nav ul ul > li::before,nav ul ul > li:not(:last-child)::after { content:""; position:absolute; left:0; border-left:1px solid var(--line); pointer-events:none }
+nav ul ul > li::before { top:0; height:18px; width:8px; border-bottom:1px solid var(--line); border-bottom-left-radius:5px }
+nav ul ul > li::after { top:0; bottom:0 }
+.node { display:flex; gap:7px; padding:9px 7px; width:100%; align-items:flex-start; font-size:13px; line-height:1.34; border-radius:8px }
+.node svg { margin-top:1px }
+.node small { display:block; font-size:11.5px; font-weight:450; margin-top:2px }
+.node:hover,.link:hover { background:var(--soft) }
+.node[aria-current] { background:var(--accent-wash); color:var(--accent-ink) }
+.done,.finding { color:var(--accent-ink) }
+.active,.data { color:var(--blue) }
+.pending,.method { color:var(--ochre) }
+.reference,.code { color:var(--purple) }
+.section,.note { color:var(--muted) }
+.tabs { gap:16px; border-bottom:1px solid var(--line); margin-bottom:15px }
+.tabs button { padding:6px 0 10px; font-size:13px; color:var(--muted); border-bottom:2px solid transparent; margin-bottom:-1px }
+.tabs [aria-pressed=true] { border-color:currentColor; color:var(--accent-ink) }
+#detail { min-width:0 }
+.focus,.box,form { background:var(--soft); border-radius:var(--r); padding:16px }
+.focus { border:1px solid color-mix(in srgb,var(--accent-ink) 32%,var(--page)); background:color-mix(in srgb,var(--accent-ink) 4%,var(--page)) }
+.labelgroup { flex:1 1 270px; min-width:0 }
+#question { font-size:13px; color:var(--muted); margin-top:3px }
+.focus h2,.box h2 { margin:8px 0 }
+.tag { flex-wrap:nowrap; gap:6px; font-size:12px; font-weight:600 }
+.copy { white-space:pre-wrap }
+.tools { margin-top:14px; gap:12px; font-size:13px }
+.tools button,.text { display:inline-flex; align-items:center; gap:5px; font-size:13px; color:var(--accent-ink) }
+.tools button:hover,.text:hover { text-decoration:underline }
+.edges { position:relative; padding:12px 0 0 22px; margin:0 0 0 18px; display:grid; gap:9px }
+.edge { position:relative; min-width:0 }
+.edge:before,.edge:not(:last-child):after { content:""; position:absolute; top:-12px; left:-22px; border-left:1.6px solid color-mix(in srgb,var(--muted) 55%,var(--page)); width:21px }
+.edge:before { height:calc(50% + 12px); border-bottom:1.6px solid color-mix(in srgb,var(--muted) 55%,var(--page)); border-radius:0 0 0 9px }
+.edge:not(:last-child):after { bottom:0 }
+.edge .link { height:100% }
+@media (min-width:641px) {
+  .edges { grid-template-columns:repeat(2,minmax(0,1fr)); gap:11px 26px; padding:22px 0 0; margin:0 }
+  .edges:before { content:""; position:absolute; top:0; left:50%; height:23px; border-left:1.6px solid var(--line) }
+  .edge:before,.edge:not(:last-child):after { border:0; border-radius:0; left:auto; top:0; width:13px; bottom:0; height:auto; pointer-events:none }
+  .edge:nth-child(odd):before,.edge:nth-child(odd):not(:last-child):after { right:-14px }
+  .edge:nth-child(even):before,.edge:nth-child(even):not(:last-child):after { left:-13px }
+  .edge:nth-child(odd):before,.edge:nth-child(even):before { top:-1px; height:calc(50% + 1px); border-bottom:1.6px solid var(--line) }
+  .edge:nth-child(even):before { border-left:1.6px solid var(--line) }
+  .edge:nth-child(odd):before { border-right:1.6px solid var(--line) }
+  .edge:nth-child(odd):nth-last-child(n+3):after { border-right:1.6px solid var(--line); bottom:-12px }
+  .edge .link { padding:10px 9px; gap:7px }
+  .edge .link>svg:last-child { display:none }
+  .edge .link>i { padding:6px; border-radius:7px; background:color-mix(in srgb,currentColor 10%,var(--page)) }
+}
+.link { display:flex; width:100%; gap:10px; align-items:center; border-radius:9px; border:1px solid var(--line); padding:9px 11px; line-height:1.35; font-size:13px }
+.link>span { flex:1 }
+.link small { display:block; margin-bottom:2px; font-weight:450 }
+.link svg:last-child { color:var(--muted) }
+.line { padding:12px 0; border-bottom:1px solid var(--line) }
+.line p { margin:5px 0 }
+.line:last-child { border:0 }
+.slip { margin-top:14px }
+input,textarea,select { width:100%; padding:8px; border:1px solid var(--line); background:var(--page); border-radius:6px; margin-top:4px; min-width:0; max-width:100% }
+textarea { resize:vertical; display:block; min-height:78px }
+label { display:block; margin:12px 0; font-size:13px; font-weight:550 }
+label input,label select,label textarea { font-weight:400 }
+input[type=checkbox] { width:auto; accent-color:var(--accent-ink); margin:0 8px 0 0 }
+label.tick { display:flex; align-items:baseline; margin:7px 0; font-weight:450 }
+pre,#packet { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.6 var(--font-mono,monospace); font-variant-numeric:tabular-nums }
+pre { margin-bottom:0 }
+#packet { min-height:220px; background:var(--page) }
+table { width:100%; border-collapse:collapse; text-align:right; font-size:13px; margin-top:10px; font-variant-numeric:tabular-nums }
+td,th { padding:4px; border-bottom:1px solid var(--line) }
+summary { cursor:pointer; margin-top:9px }
+.summary { font-weight:550; color:var(--muted) }
+.list { display:grid; gap:7px; margin-top:10px }
+#flash:empty { display:none }
+#flash { margin:8px 0; font-size:13px; color:var(--accent-ink) }
+#mobile { display:none }
+@media (min-width:920px) {
+  header { padding-block:18px } .node { font-size:14px }
+  h2 {font-size:23px}
+  .link { padding:12px 15px }
+}
+@media (max-width:640px) {
+  .layout { grid-template-columns:1fr; gap:6px }
+  header { margin-bottom:5px }
+  #mobile { display:flex; padding:8px 0; width:100%; align-items:center; justify-content:space-between; font-size:13px; color:var(--accent-ink) }
+  nav:not(.open) #branches { display:none }
+  .tabs { gap:12px; margin-bottom:12px }
+  .edges { margin-left:10px }
+  .focus,.box,form { padding:13px }
+  .node small { display:inline; margin-left:8px }
+  .node { min-height:40px }
+  input,textarea,select { font-size:16px }
+}
+@media (pointer:coarse) { button, summary { min-height:40px } }
+</style>
+</head>
+<body>
+<main id="workspace">
+<header>
+  <div class="labelgroup"><div class="row"><mark id="brand"></mark><h1>Finite-size effects</h1></div><p id="question"></p></div>
+  <button class="primary" data-act="context" id="context"></button>
+</header>
+<div class="layout">
+  <nav aria-label="Project tree" id="tree"></nav>
+  <section id="detail" aria-label="Research details">
+    <div class="tabs" id="tabs"></div>
+    <div id="flash" role="status"></div>
+    <div id="view"></div>
+  </section>
+</div>
+<footer><span id="storage"></span><button data-act="reset">Restore example</button></footer>
+</main>
+<script>
+(() => {
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const paths={
+ tree:'M4 3v15q0 2 2 2h4M4 8h6M10 5h10v6H10zM10 17h10v5H10z',
+ section:'M4 4h16v16H4zM8 9h8M8 13h8M8 17h5',
+ done:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M7 12l3 3 7-7',
+ active:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2',
+ pending:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
+ graph:'M9 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M9 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M21 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M9 7l6 4m0 2-6 4',
+ data:'M3 4h18v16H3zM3 9h18M3 14h18M10 9v11',
+ code:'M7 6l-5 6 5 6m10-12 5 6-5 6m-3-15-4 18',
+ reference:'M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14',
+ finding:'M12 2l10 10-10 10L2 12zM9 12l2 2 4-4',
+ method:'M12 3L2 20h20zM12 10v4m0 3v.2',
+ note:'M4 3h16v13l-5 5H4zM15 21v-5h5M8 8h8M8 12h5',
+ right:'M9 5l7 7-7 7',back:'M19 12H4m7-7-7 7 7 7',plus:'M5 12h14M12 5v14',
+ context:'M4 9h11v12H4zM9 9V3h11v12h-5'
+};
+const icon=(name,size=16)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
+$('brand').innerHTML=icon('graph',20);
+$('context').innerHTML=icon('context')+'Section context';
+const kind={section:'Section',finding:'Project finding',method:'Method',note:'Note',data:'Data',code:'Code',reference:'Reference'};
+const statuses={done:'Complete',active:'In progress',pending:'Open'};
+const verbs={evidence:['Supported by','Supports'],uses:['Uses','Used by'],cite:['Cites','Cited by'],result:['Reports','Reported in'],question:['Questions','Questioned by'],related:['Related to','Related to']};
+const rows=[[10,.1,1.10000],[20,.05,1.05000],[40,.025,1.02500],[80,.0125,1.01250],[10,.0125,1.05625],[80,.1,1.05625]];
+function change(before, after) {
+  return (after - before).toFixed(5);
+}
+const section=(title,parent,status,body,task='')=>({type:'section',title,parent,status,body,task});
+const example=()=>({
+ items:{
+   root:section('Project overview',null,'active','Can system size alone explain the change in Q?','Decide what the paper can claim from the available simulations.'),
+   design:section('Study design','root','done','Separate the effects of system size L and time step h on the simulated quantity Q.'),
+   initial:section('Original runs','design','done','The system size doubled whenever the time step halved. Both varied together in the first four runs.'),
+   extra:section('Controlled runs','design','done','Two further simulations from separate pilot trials complete the four extreme combinations of size and time step.'),
+   analysis:section('Results','root','active','Identify which inputs affect the observable, and describe the limits of the comparison.'),
+   effects:section('Sources of variation','analysis','done','Both size and time step change Q. Each controlled change lowered it by 0.04375 at the tested endpoints.'),
+   limits:section('Limits of the claim','analysis','active','The observed changes match at these endpoints. Their equality elsewhere remains unknown.','Check that the manuscript limits the claim to the tested settings.'),
+   draft:section('Manuscript','root','pending','Write a short results paragraph that separates the observed effects from possible explanations.','Draft one sentence supported by the controlled comparisons.'),
+   effect:{type:'finding',title:'Both inputs affect Q',body:'At fixed time step 0.1000, increasing size from 10 to 80 lowered Q from 1.10000 to 1.05625. At size 80, reducing the time step to 0.0125 lowered Q again to 1.01250.'},
+   runs:{type:'data',title:'Six simulation results',body:'Four original measurements and two independent pilot queries. L denotes size and h denotes time step. Q is dimensionless.'},
+   calc:{type:'code',title:'Change in Q',body:'The comparison uses the final value minus the initial value. The function below runs locally on the example data.'},
+   crossing:{type:'method',title:'Two-factor design',body:'With two levels of each input, four combinations cover the full design. We use the extreme settings of L and h. This describes the method, not the numerical outcome.'},
+   book:{type:'reference',title:'Full factorial designs',body:'NIST/SEMATECH e-Handbook of Statistical Methods',url:'https://www.itl.nist.gov/div898/handbook/pri/section3/pri333.htm'},
+   terms:{type:'reference',title:'A Glossary of DOE Terminology',body:'NIST/SEMATECH e-Handbook of Statistical Methods',url:'https://www.itl.nist.gov/div898/handbook/pri/section7/pri7.htm'}
+ },
+ links:[
+   ['effects','effect','result'],['effect','runs','evidence'],['effect','calc','uses'],['effect','crossing','uses'],
+   ['design','crossing','uses'],['initial','runs','uses','Rows 1–4'],['extra','runs','uses','Rows 5–6'],
+   ['calc','runs','uses'],['extra','book','cite','§5.3.3.3, Table 3.2'],['crossing','book','cite','§5.3.3.3, definition'],
+   ['initial','terms','cite','§5.7, Factors'],['draft','effect','uses'],['limits','effect','related'],['analysis','effects','uses'],['root','analysis','uses']
+ ]
+});
+const key='research-skills/finite-size/example1';
+let data=example(),persistent=false;
+try {
+  const saved=JSON.parse(localStorage.getItem(key));
+  if(saved?.items?.root && Array.isArray(saved.links)) data=saved;
+  localStorage.setItem(key,JSON.stringify(data)); persistent=true;
+} catch {}
+let selected='effects', focus='effect', pane='graph', history=[], expanded=false;
+const obj=id=>data.items[id];
+const ids=type=>Object.keys(data.items).filter(k=>!type||obj(k).type===type);
+const children=id=>ids('section').filter(k=>obj(k).parent===id);
+const lineage=id=>id?[...lineage(obj(id).parent),id]:[];
+const connections=id=>data.links.filter(([a,b])=>a===id||b===id).map(([a,b,verb,where])=>({id:a===id?b:a,verb:verbs[verb][a===id?0:1],where}));
+const tag=id=>`<span class="tag ${obj(id).type}">${icon(obj(id).type)} ${kind[obj(id).type]}</span>`;
+const button=(act,text,style='text')=>`<button type="button" class="${style}" data-act="${act}">${text}</button>`;
+const path=id=>lineage(id).map(k=>obj(k).title).join(' / ');
+function save(message) {
+  try {localStorage.setItem(key,JSON.stringify(data));persistent=true} catch {persistent=false}
+  render(message);
+}
+function branches(id){
+  const n=obj(id), kids=children(id);
+  return `<li><button class="node" data-section="${id}" ${selected===id?'aria-current="true"':''}><span class="${n.status}">${icon(n.status,15)}</span><span>${esc(n.title)}<small>${statuses[n.status]}</small></span></button>
+    ${kids.length?'<ul>'+kids.map(branches).join('')+'</ul>':''}</li>`;
+}
+function link(id,relation,locator=''){
+  const n=obj(id);
+  return `<button class="link" data-item="${id}"><i class="${n.type}">${icon(n.type,18)}</i><span><small>${esc(relation)} · ${kind[n.type]}${locator?' · '+esc(locator):''}</small>${esc(n.title)}</span>${icon('right',13)}</button>`;
+}
+function network(id) {
+  const all=connections(id), sections=all.filter(e=>obj(e.id).type==='section');
+  const evidence=all.filter(e=>obj(e.id).type!=='section');
+  const edges=Array.from({length:Math.max(sections.length,evidence.length)},(_,i)=>[evidence[i],sections[i]]).flat().filter(Boolean);
+  return edges.length?`<div class="edges">${edges.map(e=>'<div class="edge">'+link(e.id,e.verb,e.where)+'</div>').join('')}</div>`:'<p class="small slip">No connections yet.</p>';
+}
+function attachment(id){
+  if(id==='runs'){
+    const files=[['Original observations','brief.md'],['All six measurements','measurements.csv']];
+    return `<table><thead><tr><th>Size L</th><th>Step h</th><th>Q</th></tr></thead><tbody>${rows.map(([l,h,q])=>'<tr><td>'+l+'</td><td>'+h.toFixed(4)+'</td><td>'+q.toFixed(5)+'</td></tr>').join('')}</tbody></table>
+      <details><summary>Original project files</summary>${files.map(([name,file])=>`<p class="small">${name} · ${location.protocol==='file:'?'<a href="../experiments/finite-size/'+file+'">'+file+'</a>':'experiments/finite-size/'+file}</p>`).join('')}</details>`;
+  }
+  if(id==='calc') return `<pre>${esc(change.toString())}</pre><p class="small">JavaScript · Embedded in this example</p><p class="slip">Size change: ${change(rows[0][2],rows[5][2])}<br>Time-step change: ${change(rows[5][2],rows[3][2])}</p>`;
+  const url=obj(id).url;
+  return url && /^https?:\/\//i.test(url)?`<a class="small" target="_blank" rel="noopener noreferrer" href="${esc(url)}">View original source ↗</a>`:'';
+}
+function graph(){
+  const n=obj(focus);
+  return `<div class="focus">
+    <div class="between">${tag(focus)} ${history.length?button('back',icon('back',14)+' Back'):''}</div>
+    <h2>${esc(n.title)}</h2><p class="copy">${esc(n.body)}</p>${attachment(focus)}
+    <div class="tools">${button('connect',icon('plus',14)+' Link item')}
+      ${n.type==='reference'?button('edit','Edit source'):button('cite','Cite source')}
+      ${n.type==='section'?button('go','Open section'):n.type==='reference'?'':button('edit','Edit item')}
+    </div></div>${network(focus)}`;
+}
+function sectionView(){
+  const n=obj(selected);
+  return `<div class="between"><span class="tag ${n.status}">${icon(n.status)} ${statuses[n.status]}</span>${button('edit','Edit section')}</div>
+    <h2 style="margin:10px 0">${esc(n.title)}</h2><p class="copy">${esc(n.body)}</p>
+    ${n.task?'<div class="box slip"><h3>Current task</h3><p class="copy">'+esc(n.task)+'</p></div>':''}
+    <div class="tools">${button('connect',icon('plus',14)+' Link item')}${button('cite','Cite source')}${button('add','Add subsection')}</div>
+    <div class="list">${connections(selected).map(c=>link(c.id,c.verb,c.where)).join('')}</div>`;
+}
+function library(){
+  return `<div class="between"><h2>Reference library</h2>${button('newref',icon('plus',15)+' Add source','outline')}</div>
+    <p class="small slip">Citations for ${esc(obj(selected).title)} and the rest of the project</p>
+    ${ids('reference').map(id=>{
+      const n=obj(id), edges=connections(id);
+      return `<article class="line"><button class="text" data-item="${id}">${esc(n.title)} ${icon('right',13)}</button>
+        <p class="small">${esc(n.body)}</p>${attachment(id)}
+        <div class="list">${edges.filter(e=>e.verb==='Cited by').map(e=>link(e.id,'Cited by',e.where)).join('')}</div>
+        <div class="tools"><button data-cite="${id}">Cite in ${esc(obj(selected).title)}</button></div></article>`;
+    }).join('')}`;
+}
+function contextView(){
+  const n=obj(selected);
+  const links=connections(selected);
+  const extras=links.filter(e=>obj(e.id).type!=='section').flatMap(e=>connections(e.id)).filter(e=>e.id!==selected&&obj(e.id).type!=='section');
+  const linkedItems=[...links,...extras].map(e=>e.id);
+  const citations=data.links.filter(([a,b,v])=>v==='cite' && linkedItems.includes(a)).map(([,b])=>b);
+  const pool=[...new Set([...linkedItems,...citations])];
+  const base=['Project question',obj('root').body,'',path(selected),selected==='root'?'':n.body,n.task?'Current task — '+n.task:''].join('\n').trim();
+  $('view').innerHTML=`<div class="between"><h2>Section context</h2>${button('return','Back')}</div>
+    <p class="small slip">Select what to share for ${esc(n.title)}. Edit the text before copying it into your preferred research tool.</p>
+    ${pool.map(id=>`<label class="tick"><input type="checkbox" value="${id}" ${data.links.some(([a,b])=>a===selected&&b===id)?'checked':''}>${esc(obj(id).title)}</label>`).join('')}
+    <div id="edited" class="small" hidden>Selections are locked while you edit. ${button('rebuild','Discard text edits')}</div>
+    <label>Text to share<textarea id="packet" rows="11"></textarea></label>
+    ${button('copy',icon('context')+' Copy context','primary')}`;
+  function refresh(){
+    const chosen=[...$('view').querySelectorAll('input:checked')].map(e=>e.value);
+    const blocks=chosen.map(id=>{
+      const m=obj(id), linksToItem=data.links.filter(([a,b])=>(b===id&&(a===selected||chosen.includes(a)))||(a===id&&b===selected));
+      const relations=linksToItem.map(([a,b,v,l])=>obj(a).title+' — '+verbs[v][0].toLowerCase()+' — '+obj(b).title+(l?' ('+l+')':''));
+      return [kind[m.type]+' — '+m.title,m.body,m.url,...relations,id==='runs'?'L, h, Q\n'+rows.map(row=>row.join(', ')).join('\n'):'',id==='calc'?change.toString():''].filter(Boolean).join('\n');
+    });
+    $('packet').value=[base,...blocks].join('\n\n');
+  }
+  $('view').querySelectorAll('input').forEach(e=>e.onchange=refresh);
+  function lock(value){
+    $('view').querySelectorAll('input').forEach(e=>e.disabled=value);
+    $('edited').hidden=!value;
+  }
+  $('packet').oninput=()=>lock(true);
+  $('edited').querySelector('button').onclick=()=>{lock(false);refresh()};
+  refresh();
+}
+function render(message=''){
+  $('question').textContent=obj('root').body;
+  $('storage').textContent='Example project · '+(persistent?'Saved in this browser':'Changes last for this session');
+  $('flash').textContent=message;
+  $('tree').classList.toggle('open',expanded);
+  $('tree').innerHTML=`<button id="mobile" data-act="toggle" aria-expanded="${expanded}">Project tree <span>${esc(obj(selected).title)} ${expanded?'▴':'▾'}</span></button>
+    <div id="branches"><div class="between"><span class="kicker">Project tree</span>${button('add',icon('plus',14)+' Add')}</div><ul>${branches('root')}</ul></div>`;
+  $('tabs').innerHTML=Object.entries({section:'Section',graph:'Knowledge graph',library:'References'}).map(([v,t])=>`<button data-pane="${v}" aria-pressed="${pane===v}">${t}</button>`).join('');
+  if(pane==='context') contextView();
+  else $('view').innerHTML=({section:sectionView,graph,library})[pane]();
+}
+function openSection(id){
+  selected=focus=id;history=[];pane='section';expanded=false;
+}
+function showItem(id) {
+  history.push({focus,pane});focus=id;pane='graph';
+}
+const opt=(key,label,current)=>`<option value="${key}" ${current===key?'selected':''}>${esc(label)}</option>`;
+const field=(key,label,value='',required=false)=>`<label>${esc(label)}<input name="${key}" value="${esc(value)}" maxlength="400" ${required?'required pattern=".*\\S.*"':''}></label>`;
+const area=(key,label,value='')=>`<label>${label}<textarea name="${key}" rows="3">${esc(value)}</textarea></label>`;
+const select=(key,label,options)=>`<label>${esc(label)}<select name="${key}">${options}</select></label>`;
+function editor(mode,ref){
+  const source=mode==='add'||ref||pane==='library'?selected:focus;
+  const prior=mode==='edit'?obj(source):{};
+  const isSection=mode==='add'||prior.type==='section';
+  const editingItem=mode==='edit'&&!isSection&&prior.type!=='reference';
+  const heading={add:'Add a subsection',edit:isSection?'Edit section':editingItem?'Edit item':'Edit reference',connect:'Link knowledge',newref:'Add a reference',cite:'Cite a reference'}[mode];
+  const list=items=>items.map(id=>opt(id,kind[obj(id).type]+' · '+obj(id).title,ref)).join('');
+  const bib=field('title','Source title',prior.title,true)+area('body','Authors, year and publication',prior.body)+field('url','Source URL or DOI',prior.url);
+  const cite=mode==='cite', connect=mode==='connect';
+  let formBody;
+  if (cite||connect) {
+    const available=cite?ids('reference'):ids().filter(k=>k!==source&&obj(k).type!=='reference');
+    formBody=select('target',cite?'Reference':'Linked item',list(available)+opt('new',cite?'Add a new reference…':'Create a new item…'))+
+      '<div id="newFields">'+(cite?bib:select('type','Kind',Object.keys(kind).filter(k=>!['section','reference'].includes(k)).map(k=>opt(k,kind[k])).join(''))+field('title','Name','',true)+area('body','Content or file location'))+'</div>'+
+      (cite?field('where','Page, equation or passage'):select('verb','Relationship',Object.keys(verbs).filter(v=>v!=='cite').map(v=>opt(v,obj(source).title+' — '+verbs[v][0].toLowerCase())).join('')));
+  } else if (isSection) {
+    formBody=field('title','Section name',prior.title,true)+area('body','Question or latest finding',prior.body)+area('task','Current task or guidance',prior.task)+select('status','Progress',Object.keys(statuses).map(k=>opt(k,statuses[k],prior.status||'pending')).join(''));
+  } else if (editingItem) {
+    formBody=field('title','Name',prior.title,true)+area('body','Content or file location',prior.body);
+  } else formBody=bib;
+  $('flash').textContent='';
+  $('view').innerHTML=`<form id="editForm"><h2>${heading}</h2><small>${esc(mode==='newref'?'Project library':obj(source).title)}</small>${formBody}<div id="error" role="alert"></div><div class="row slip"><button type="submit" class="primary">Save</button>${button('cancel','Cancel','outline')}</div></form>`;
+  const f=$('editForm');
+  if(cite||connect){
+    const selectTarget=f.elements.namedItem('target');
+    selectTarget.onchange=()=>{
+      const block=$('newFields');block.hidden=selectTarget.value!=='new';
+      block.querySelectorAll('input,textarea,select').forEach(e=>e.disabled=block.hidden);
+    };
+    selectTarget.onchange();
+  }
+  f.onsubmit=event=>{
+    event.preventDefault();
+    const values=Object.fromEntries([...new FormData(f)].map(([k,v])=>[k,v.trim()]));
+    const id='item'+Date.now();
+    const {title,body,task,status,where}=values;
+    if(editingItem){
+      Object.assign(prior,{title,body});
+      save('Item updated wherever it is linked.');
+      return;
+    }
+    if(isSection){
+      const parent=mode==='add'?selected:prior.parent;
+      const item=mode==='add'?id:source;
+      data.items[item]=section(title,parent,status,body,task);
+      openSection(item);
+      save('Section saved.');
+      return;
+    }
+    let target=values.target;
+    if(!connect && (!cite||target==='new')){
+      let url=values.url.replace(/^doi:\s*/i,'');
+      if(/^10\.\d{4,9}\//.test(url)) url='https://doi.org/'+url;
+      if(url&&!/^https?:\/\/[^\s/]+/i.test(url)){$('error').textContent='Enter a full web address or DOI.';return}
+      const duplicate=ids('reference').find(k=>k!==source && (url?obj(k).url?.toLowerCase()===url.toLowerCase():obj(k).title.toLowerCase()===title.toLowerCase()));
+      if(duplicate&&!cite){$('error').textContent='Already present in the library.';return}
+      target=duplicate||(mode==='edit'?source:id);
+      if(!duplicate) data.items[target]={type:'reference',title,body,url};
+    }
+    if(connect&&target==='new'){
+      data.items[id]={type:values.type,title,body};
+      target=id;
+    }
+    if(cite||connect){
+      const edge=[source,target,cite?'cite':values.verb,where||''];
+      if(data.links.some(e=>e[0]===source&&e[1]===target&&e[2]===edge[2]&&(e[3]||'')===edge[3])){$('error').textContent='That link already exists.';return}
+      data.links.push(edge);
+    }
+    save(cite?'Citation added.':connect?'Knowledge linked.':'Reference saved.');
+  };
+}
+let lastPane='section';
+$('workspace').addEventListener('click',async event=>{
+  const b=event.target.closest('button');
+  if(!b||b.type==='submit'&&b.form||b.dataset.act==='rebuild')return;
+  const {act,item,pane:next,section:sectionId,cite}=b.dataset;
+  if(sectionId) openSection(sectionId);
+  else if(item) showItem(item);
+  else if(next){
+    if(next==='graph'&&pane!=='graph')focus=selected;
+    if(next==='section')focus=selected;
+    history=[];pane=next;
+  } else if(cite) return editor('cite',cite);
+  else if(['edit','add','newref','connect','cite'].includes(act))return editor(act);
+  else if(act==='toggle'){expanded=!expanded;$('tree').classList.toggle('open',expanded);$('mobile').setAttribute('aria-expanded',expanded);$('mobile').lastChild.textContent=obj(selected).title+(expanded?' ▴':' ▾');return}
+  else if(act==='go')openSection(focus);
+  else if(act==='back'){const previous=history.pop();pane=previous.pane;focus=previous.focus}
+  else if(act==='context'){if(pane==='context')return;lastPane=pane;pane='context'}
+  else if(act==='return')pane=lastPane;
+  else if(act==='copy'){
+    try{await navigator.clipboard.writeText($('packet').value);$('flash').textContent='Copied the selected context.'}
+    catch{$('packet').select();$('flash').textContent='Text selected. Use your keyboard to copy it.'}
+    return;
+  } else if(act==='reset'){
+    $('view').innerHTML='<div class="box"><h2>Restore the example?</h2><p>This discards edits made in this browser to the example project.</p><div class="tools">'+button('confirm','Restore example')+button('cancel','Cancel')+'</div></div>';
+    return;
+  } else if(act==='confirm'){data=example();openSection('effects');focus='effect';pane='graph';save('Example restored.');return}
+  render();
+});
+render();
+})();
+</script>
+</body>
+</html>

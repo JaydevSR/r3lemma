@@ -1,0 +1,112 @@
+.desktop .project small {
+  display: block;
+  margin-top: 2px;
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* Keep the end of long paths visible for projects with matching names. */
+  direction: rtl;
+  text-align: left;
+}
+.desktop .project.is-active svg {
+  color: var(--accent);
+}
+.desktop .appbar {
+  font-weight: 550;
+  gap: 10px;
+}
+.desktop .tree-topline > div:first-child {
+  margin-right: auto;
+  min-width: 0;
+}
+.desktop .tree-topline {
+  gap: 8px;
+}
+.desktop-files {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.desktop .side-foot {
+  border-top: 0;
+  margin-top: 0;
+}
+.file-report {
+  overflow-wrap: anywhere;
+}
+.file-report strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
+}
+.desktop .project-hits .hit-excerpt {
+  display: block;
+  color: var(--muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  margin-top: 4px;
+}
+.project-hits strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1000px) {
+  .desktop .views span {
+    display: none;
+  }
+}
+.desktop .saved {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-weight: 400;
+}
+.desktop-storage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  color: var(--faint);
+  font-size: 12px;
+}
+.desktop-welcome {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px;
+  background: radial-gradient(circle, var(--grid) 0.85px, transparent 1.1px) center / 24px 24px;
+}
+.desktop-welcome h1 {
+  font-size: clamp(20px, 2vw, 28px);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  margin: 18px 0 7px;
+}
+.desktop-welcome p {
+  max-width: 46ch;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  margin: 0 0 22px;
+}
+.desktop fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+.desktop-recovery {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.desktop .ws-quote {
+  max-height: 25dvh;
+  overflow: auto;
+  font-weight: 400;
+}

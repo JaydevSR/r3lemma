@@ -1,0 +1,58 @@
+.ins-modal .iv-version {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  gap: 2px;
+  padding: 9px 0;
+  border-top: 1px solid var(--ins-line);
+}
+.iv-earlier summary {
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+}
+.ins-modal .iv-earlier button {
+  display: block;
+  text-align: left;
+  white-space: normal;
+}
+.ins-modal .iv-version code {
+  font-size: 11px;
+}
+.ins-modal .iv-state {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 99px;
+  font-size: 11px;
+  border: 1px solid currentColor;
+  color: var(--muted);
+}
+.ins-modal .iv-matching {
+  color: var(--accent);
+}
+.ins-modal :is(.iv-changed, .iv-flag) {
+  color: var(--amber);
+}
+.ins-modal .iv-unavailable {
+  color: var(--danger);
+}
+.ins-modal .iv-record {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+}
+.ins-modal .iv-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.ins-modal .iv-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--ins-tint);
+  color: var(--text);
+  font: inherit;
+}

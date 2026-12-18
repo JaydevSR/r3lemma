@@ -1,0 +1,67 @@
+.ws-modal:has(.assisted) {
+  width: min(940px, 94vw);
+}
+.creation-mode {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 3px;
+  background: var(--surface);
+  border-radius: 9px;
+}
+.creation-mode .ws-btn {
+  border: none;
+  background: none;
+  color: var(--muted);
+  min-height: 28px;
+}
+.creation-mode .ws-btn[aria-pressed='true'] {
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 1px 3px #0002;
+}
+.brief-inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.brief-question {
+  grid-column: 1 / -1;
+}
+.brief-excerpt,
+.brief-omitted {
+  padding: 12px;
+  border-radius: 9px;
+  background: var(--surface);
+}
+.brief-omitted {
+  line-height: 1.65;
+}
+.brief-excerpt .ws-row {
+  margin-bottom: 8px;
+}
+.brief-actions {
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.assisted .sim-editor {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.brief-actions small {
+  margin-right: auto;
+}
+.brief-version {
+  flex-direction: row;
+  align-items: center;
+  white-space: nowrap;
+}
+.assisted input {
+  min-width: 0;
+}
+@media (max-width: 720px) {
+  .brief-inputs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

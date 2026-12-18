@@ -1,0 +1,104 @@
+# Desktop research workspace
+
+**Status — migration in progress.** The desktop app uses a [typed client](../src/platform/desktop.ts) and [Tauri commands](../src-tauri/src/main.rs) for project storage, import, backup, restore, search and supervised work. Both apps use React, TypeScript, Vite and the same tree, graph, reference library and inspector. The browser prototype still uses the [HTTP client](../src/platform/http.ts), a local Node server and JSON files.
+
+The [storage layer](../src-tauri/src/storage.rs) separates the registry from each project's database. Version 1 roots open without a disk change. The first successful edit migrates them to [version 2](../src-tauri/migrations/002_records.sql). Ordered item and link rows retain the browser records, including nested task and feedback data. Each save validates a single project against its revision, checks the hierarchy and link endpoints, then writes the records, sidebar title and FTS5 index in one SQLite transaction. The current implementation replaces those rows and rebuilds the index on each save. Incremental writes are a future optimization for large projects.
+
+[JSON import](../src-tauri/src/storage/exchange.rs) binds a preview to the selected project's contents. [Backup and restore](../src-tauri/src/storage/backup.rs) stage a validated database and regular managed files separately from the original. Restores reconstruct records in the application schema and assign a fresh project identity. Internal identifiers remain local to the project. A checksum detects accidental damage and provides no proof of authorship.
+
+[Assisted creation](../src/AssistedProject.tsx) keeps the editable brief and draft versions in the creation dialog. Only explicitly included, complete excerpts reach Rust. The [draft session](../src-tauri/src/storage/drafts.rs) combines the versioned [initialization skill](../skills/initialize-research-project/SKILL.md) with the brief and binds a single-use preview to one provider and model. Generation uses the same cancellable provider adapters as supervised runs. Each successful draft keeps its own source list in memory, so edits to a later brief cannot change an earlier version's evidence.
+
+[Outline validation](../src-tauri/src/storage/outline.rs) checks identities, parent relationships, task fields and source links on generation and approval. The approved outline goes through the project installer. Failed saves leave the draft available. Successful installation invalidates the alternatives and prevents repeat approval. Only linked excerpts become notes or references in review. Researcher comments become open instructions on the section or task.
+
+[Input versions](../src-tauri/src/storage/versions.rs) associate a recorded SHA-256 digest and optional Git revision with a Code or Data item. Each result selects a version independently. Matching, changed and unavailable states come from checking the files. A check leaves the records untouched. External file approvals stay in the local registry under the project ID. A restored project needs a new selection before the app will read an external path.
+
+[Work previews](../src-tauri/src/storage/context.rs) read a committed project snapshot. The orchestrator gets a list of assignments. Each worker gets one task with branch context and explicitly selected material. Rework includes open instructions, their quotes and the target's task wording. The application sends the displayed prompt and a role-specific response schema. File contents, revision metadata and project history stay local.
+
+The optional SQLite `work_previews` table keeps the most recent saved text and source revisions for a batch, individual task, item context or rework. Saving checks both the project revision and the digest of the displayed messages inside a transaction. Reopening compares the current scoped inputs against the saved snapshot. Ancestor revisions cover the title, objective and guidance. The local item and selected evidence retain their item revisions. Changes to other branches leave a matching preview current. Selections travel with project records. Snapshots stay in the original database so importing or restoring a copy requires a fresh review.
+
+[Runs](../src-tauri/src/storage/runs.rs) begin with an explicit confirmation. Rust rechecks the approved inputs, provider settings and skill version inside the launch transaction. The orchestrator must assign each reviewed task exactly once at its approved depth to an allowed worker. The backend checks the entire schedule and launch cap before starting the first worker. Each subsequent step requires the current project, run and attempt number. The window schedules delivery independently of the history dialog.
+
+[Provider adapters](../src-tauri/src/providers.rs) start one request after the attempt commits. The [desktop](../src/Desktop.tsx) subscribes to `wait_for_reply` for that project, run and attempt. Rust releases the storage lock before awaiting the signal. A background thread stores the result before notifying the window. A late subscriber sees the completed state, and the reply remains available until delivery commits. Retrying a failed save never resends the prompt. Stop signals the active transport and prevents the next launch.
+
+The [CLI adapter](../src-tauri/src/providers/cli.rs) checks native executables for the required flags, launches without a shell in a temporary directory, and sends text on stdin. Each approved call gets a fresh process. The [local adapter](../src-tauri/src/providers/local.rs) accepts only a port and a model ID. Its HTTP client disables redirects, retries and proxies. Both adapters limit response size and report fixed error categories.
+
+The [CLI catalog](../src-tauri/src/providers/cli/catalog.rs) checks both providers in parallel on first use, with temporary homes for offline commands. Codex supplies its bundled list. Claude entries come from [T3 Code’s pinned manifest](../src-tauri/src/providers/cli/model-manifest.json), filtered by the installed version and the effort levels the CLI can accept. The app ships this snapshot with the executable and makes no background requests to GitHub.
+
+Explicit refresh runs both native discovery protocols in temporary working directories with normal CLI sign-in locations. [Claude initialization](../src-tauri/src/providers/cli/claude_probe.rs) extracts model metadata from the matching control response. [Codex app-server](../src-tauri/src/providers/cli/codex_probe.rs) lists all pages over standard I/O and checks again if its local cache changed at startup. Both exchanges have time and size limits. Neither starts a conversation or receives project data. Existing readers can use the previous snapshot while a refresh is running. Login refreshes one provider, and sign-out discards its reported models. A listed model does not establish entitlement or available quota.
+
+The [registry](../src-tauri/src/storage/catalog.rs) stores a local port, the last explicit loopback refresh, custom IDs and favorites separately from projects. The [picker](../src/ProviderChoice.tsx) merges the lists by provider and port. Its Base UI controls and search ranking adapt [T3 Code](../THIRD_PARTY_NOTICES.md). Reported Claude gateway routes become selectable IDs before preview. Existing alias selections retain their exact approved arguments.
+
+The [account controls](../src/ProviderAccount.tsx) invoke a separate [CLI authentication adapter](../src-tauri/src/providers/cli/auth.rs) only on request. The adapter runs fixed commands for status, login and logout. On Windows the provider handles interactive login in a separate console. Cancellation and the ten-minute deadline stop the login process. The webview gets a coarse status or a fixed error. r3lemma saves no account identifiers, tokens or CLI output. Sign-out affects the shared CLI account and requires confirmation in the interface.
+
+An independent review is a one-call [run](../src-tauri/src/storage/runs.rs) linked to a completed worker by project, run and task. Its [preview](../src-tauri/src/storage/context.rs) uses the recorded prompt, reply and input revisions with the researcher's review instructions. A new approval covers the reviewer and exact text. Completion stores the reply in run history without editing the project. Reviews cannot be promoted, used as delegation sources or retried as batches. History validation checks the original link on restore.
+
+The approved worker identifier includes explicit options in a fixed order, for example `codex:example?effort=high&tier=priority`. A choice with default options retains the existing plain identifier. The scope digest, assignment allowlist and attempt history use this complete identifier. Rust checks the options against the CLI catalog at review and dispatch. Only the bare model ID reaches the model argument. The adapter passes the requested settings as separate validated CLI options. Favorites and custom IDs cannot grant new capabilities.
+
+SQLite stores approved messages, assignments, attempts and replies in `work_runs`. Each result commits with its document edits. Changed inputs keep the response separate for review. [Rework](../src-tauri/src/storage/rework.rs) validates the entire reply before editing wording or resolving instructions. Promotion links the task and selected evidence to a new finding and records its ID with the result in one transaction. Reading history starts no work. Backup and restore copy the recorded history, mark unfinished work interrupted and omit pending replies. JSON exports omit the run log.
+
+Starting work consumes the saved approval in the same transaction. Stop checks the active project and run, clears its pending reply and distinguishes an interrupted call from later assignments that never started. History treats a working record without a live owner as interrupted, including on read-only projects. A retry has a separate preview bound to the original run ID and the selected unfinished task IDs. Only those marked tasks enter the new plan. The previous results stay available for promotion.
+
+## What belongs where
+
+Build one local desktop application with one Rust crate. Organize it around the decisions a researcher makes. A section can contain many tasks, an agent can work on several sections over time, and a section can exist without any agent. Expanding the research tree must never launch work.
+
+```text
+src/
+  app/                 windows, navigation, shortcuts, view state
+  features/
+    projects/          sidebar, manual creation, generated drafts
+    tree/              section layout and keyboard traversal
+    inspector/         editing, comments, guidance and task drawer
+    knowledge/         evidence graph and filters
+    library/           sources, citation locations and usage
+    runs/              context preview, batch review and results
+    history/           revision comparison and recovery
+  platform/            typed client, browser and Tauri implementations
+  ui/                  shared controls, themes and motion
+src-tauri/
+  src/
+    commands/          small typed entry points for the UI
+    research/          projects, sections, evidence, citations and revisions
+    context/           branch guidance, chosen sources and preview snapshots
+    runs/              approved tasks, progress, cancellation and recovery
+    providers/         Codex, Claude Code, local model and test adapters
+    storage/           SQLite transactions, search, files and backup
+  migrations/          ordered database schema changes
+skills/                reusable research instructions and example outputs
+tests/                 workflow, import and recovery tests
+server/                browser backend during migration
+```
+
+Move existing components into feature folders as their responsibilities change. Keep the working tree, graph and inspector interactions. Add a shared editor module when a second feature needs the same editing behavior.
+
+React owns drafts, selection, layout and animation. Rust owns persistent changes, file access and agent processes. Use [Tauri commands](https://v2.tauri.app/develop/calling-rust/) for operations such as moving a section or approving a project draft. A [channel](https://v2.tauri.app/develop/calling-frontend/#channels) carries live progress. On reconnect, read the saved run state. Use [Tauri’s Tokio runtime](https://docs.rs/tauri/latest/tauri/async_runtime/) for subprocesses and cancellation. Keep blocking database and file work off the UI thread.
+
+## One project, three views
+
+Keep a small application-level list of project locations. Give each project a folder containing a SQLite database and managed files. Allow existing code and large datasets to stay in place through explicit links. Moving a project should report any missing external files.
+
+| Record | Rule |
+| --- | --- |
+| Section | One root, one parent per other section and no cycles. Moving a branch preserves identities. |
+| Finding, dataset, code or source | One identity can be linked from many sections. Track the relevant file revision or content hash. |
+| Relationship | Store the endpoints, meaning and optional page, equation or passage. Derive library usage from these links. |
+| Comment | Keep the original quote, field and revision. Information enters guidance. Instructions remain open until addressed. |
+| Task | Depth, selection, result and researcher acceptance are separate decisions. |
+| Run | Keep the reviewed inputs, skill version, model choices, task attempts, outputs and disposition of each result. |
+
+Use [SQLite FTS5](https://www.sqlite.org/fts5.html) for searchable text. Rebuild the index from the records when needed. Store PDFs, code and datasets as files. Make Git optional for code, manuscripts, skills and readable exports. Use consistent database backups alongside managed files. Keep live database files out of Git.
+
+## Researcher control
+
+**Create a project.** Manual creation saves a root question directly. Assisted creation lets the researcher compare and edit proposed outlines before approving one version. A draft can contain hypotheses and open questions, but only the researcher can promote a result to a finding. Proposed tasks start unmarked.
+
+**Run a batch.** The backend prepares the exact input for each marked task from the root question, ancestor objectives, guidance and selected evidence. Show the researcher that snapshot. If any included material changes before launch, refresh the preview. The chosen orchestrator can assign and order the approved tasks within the allowed model list. The application enforces the selection, depth and call limit. Begin with sequential execution and an explicit stop control. A provider adapter reports which limits it can actually enforce.
+
+**Handle results.** Save each task output as it arrives. An interrupted attempt requires an explicit retry. Record the source revisions used for each result. If a target or dependency has changed, preserve the proposed change for review. A rework may update the requested fields of one item and record its previous text. A task result stays available for inspection before the researcher promotes it to a finding.
+
+## Migration order
+
+1. **Keep the browser working.** Isolate HTTP access and retain the existing workflow tests. The whole-workspace save and latest-run lookup are temporary compatibility operations.
+2. **Prove the desktop storage path.** Import a copy of the finite-size example into SQLite, move a section, add guidance, quit and reopen. Check identities, links, citations, history and search. Confirm the original JSON is untouched. Check that editing a second project cannot affect the first.
+3. **Build project creation.** Exercise the shared draft flow with a fixture from the initialization skill. Verify that rejection leaves the project list unchanged and approval never starts research.
+4. **Migrate execution.** Test cancellation, duplicate completion, stale context and restart with a simulated provider. Then connect the local CLIs. Retire the browser server once the native flow covers the same behavior and the import is verified.

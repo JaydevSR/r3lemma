@@ -1,0 +1,133 @@
+.desktop .appbar .batch {
+  margin-left: 0;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.ws-modal:has(.work-review) {
+  width: min(660px, 94vw);
+}
+.ws-modal:has(.work-grid) {
+  width: min(960px, 94vw);
+}
+.work-intro small,
+.work-save span,
+.work-brief {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.work-intro small {
+  flex-shrink: 0;
+}
+.desktop .work-grid {
+  display: grid;
+  grid-template-columns: minmax(245px, 32%) minmax(0, 1fr);
+  gap: 20px;
+}
+.work-queue {
+  overflow: auto;
+  max-height: 53dvh;
+  padding: 3px;
+  margin: -3px;
+}
+.work-brief,
+.work-task {
+  width: 100%;
+  border-radius: 9px;
+  padding: 11px;
+  border: 1px solid var(--border);
+  margin-bottom: 8px;
+}
+.work-brief {
+  font-weight: 600;
+}
+.work-task[data-selected='true'],
+.work-brief[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.work-select {
+  display: grid;
+  text-align: left;
+  gap: 4px;
+  padding: 0 0 9px;
+  width: 100%;
+}
+.work-select:hover strong,
+.work-brief:hover {
+  color: var(--accent);
+}
+.work-task > small {
+  margin-top: 6px;
+  display: block;
+}
+.work-task .ws-row select {
+  min-width: 0;
+  padding: 6px;
+}
+.work-material {
+  min-width: 0;
+  gap: 10px;
+}
+.work-material textarea {
+  line-height: 1.55;
+  font-family: inherit;
+  max-height: 42dvh;
+  flex: 1 0 auto;
+}
+/* Reserve space for the request and its actions while changing models so the
+   dialog and its open picker stay put. Never display superseded text. */
+.work-pending {
+  min-height: calc(min(42dvh, 282px) + 108px);
+}
+.work-evidence {
+  padding: 10px 12px;
+  background: var(--surface);
+  border-radius: 8px;
+}
+.work-evidence summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.work-evidence > div {
+  max-height: 18dvh;
+  overflow: auto;
+}
+.work-evidence > p {
+  margin: 8px 0;
+  font-size: 12px;
+}
+.work-evidence label {
+  padding: 4px 0;
+}
+.work-save {
+  border-top: 1px solid var(--border);
+  padding-top: 13px;
+  min-height: 48px;
+}
+.work-save span {
+  color: var(--accent);
+}
+.work-save .work-stale {
+  color: var(--amber);
+}
+@media (max-width: 720px) {
+  .desktop .work-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .work-queue {
+    max-height: 28dvh;
+  }
+  .work-save,
+  .work-intro {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 520px) {
+  .desktop .appbar .batch span {
+    display: none;
+  }
+  .desktop .appbar {
+    gap: 4px;
+  }
+}
