@@ -2,12 +2,36 @@ name: Build desktop installers
 
 on:
   workflow_dispatch:
+    inputs:
+      check_windows_tag:
+        description: 'Optional release tag to test an existing Windows installer instead of rebuilding'
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 jobs:
+  check-installer:
+    if: inputs.check_windows_tag != ''
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the release candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.check_windows_tag }}
+        run: |
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') { throw 'Expected a version tag' }
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern "r3lemma-$env:TAG-windows-x64-setup.exe" --output setup.exe
+      - name: Install, start and remove the candidate
+        run: ./scripts/test-installer.ps1 -Installer ./setup.exe
+
   package:
+    if: inputs.check_windows_tag == ''
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -90,18 +114,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $installer = Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe
           Copy-Item -LiteralPath $installer.FullName -Destination artifacts
-          $setup = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
-          if ($setup.ExitCode) { throw "Install failed with exit code $($setup.ExitCode)" }
-          $dir = Join-Path $env:LOCALAPPDATA r3lemma
-          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'r3lemma.lnk'
-          if (!(Test-Path -LiteralPath $link)) { throw 'Missing Start menu shortcut' }
-          if (!(Test-Path -LiteralPath "$dir/RUST-NOTICES.txt")) { throw 'Missing notices' }
-          $env:R3LEMMA_EXE = Join-Path $dir r3lemma.exe
-          node tests/branding.mjs desktop
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $uninstall = Start-Process -FilePath "$dir/uninstall.exe" -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
-          if ($uninstall.ExitCode) { throw 'Uninstall failed' }
-          if (Test-Path -LiteralPath $env:R3LEMMA_EXE) { throw 'Uninstall left the app behind' }
+          ./scripts/test-installer.ps1 -Installer $installer.FullName
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: r3lemma-${{ matrix.platform }}
