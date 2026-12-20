@@ -1,10 +1,140 @@
 # Using r3lemma
 
-See the [README](../README.md#install-r3lemma) for Windows, macOS and Linux downloads. The desktop app and [browser prototype](#open-the-browser-prototype) keep separate projects. Use [JSON import](#bring-a-project-into-the-desktop-app) to bring a copy into the desktop app.
+[Install or upgrade](#install-or-upgrade) · [Ask a question](#start-with-a-question) · [Compare answers](#compare-new-answers) · [Customize the desktop](#desktop-controls) · [Back up a project](#back-up-and-restore)
+
+## Install or upgrade
+
+Download [r3lemma v0.3.0](https://github.com/JaydevSR/r3lemma/releases/tag/v0.3.0) for your operating system and processor. If you have existing projects, choose **Back up project** in the old app for each one and close it before upgrading. Keep the entire backup folder. A JSON export leaves out conversations, run history and attachment files.
+
+Download [SHA256SUMS.txt](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/SHA256SUMS.txt) alongside your package. In that folder, replace `FILE` with its filename and run `Get-FileHash -Algorithm SHA256 .\FILE` in Windows PowerShell, `shasum -a 256 FILE` on macOS or `sha256sum FILE` on Linux. Compare the full value with the line for that file, ignoring letter case. If the values differ, discard the download.
+
+- On **Windows x64**, run Setup or extract the entire portable ZIP into a new folder. Keep the loader DLL next to the executable. Setup can install WebView2 if needed. The ZIP uses the WebView2 runtime already on the computer. Both versions use the same local registry by default.
+- On **macOS 12.3 or later**, choose Apple silicon or Intel, open the disk image and drag r3lemma into Applications.
+- On **Linux**, select a DEB or RPM for x64 or ARM64 and open it in your software installer. The packages use WebKitGTK 4.1.
+
+Windows and Linux packages are unsigned. The Mac app has an ad hoc signature and lacks Apple notarization. Your system may warn or block installation. Checksums let you check the bytes against the release. They cannot establish who published it.
+
+Projects from v0.2.0 keep their familiar opening view. Choose **Conversation** to start a discussion in an existing project. The [browser prototype](#open-the-browser-prototype) keeps separate projects. Use [JSON import](#bring-a-project-into-the-desktop-app) to bring a copy into the desktop app.
+
+## Start with a question
+
+The v0.3.0 desktop build opens with **What are you working on?** Type a question and use **Add excerpt** for a table, paragraph or piece of code. Give each excerpt a short name and, if useful, a page, equation or row number. Use Shift+Enter for another line. Typing, choosing a model and previewing material leave the question unsent.
+
+- **Send** approves one request to the displayed destination. Enter is the default shortcut. **Settings → Sending questions** lets you require Ctrl+Enter for multiline questions or every question. The hint on Send follows that choice. Pick a detected CLI inline, use **Connect a model**, or configure [provider defaults](#choose-a-provider). A CLI may still require sign-in. A choice, sign-in or refresh cannot send your question by itself.
+- **Save locally** keeps the question and excerpts without contacting a model. **Copy for my agent** shows the text to copy. After using another tool, choose **Paste answer** to see the copied question and add its answer. You can also supply both directly. An externally supplied answer has no verified provider or usage.
+- **Try an example** demonstrates a correction with prepared observations and an explanation. Closing it returns to your own draft. It creates no project and uses no model.
+- **Compare new answers** lets you [review two independent requests](#compare-new-answers). Each call needs its own approval and may incur charges.
+
+**Ways to start** lets you try the example, work offline, set up a model or use an external agent. Your first **Save locally** or **Send** creates a local project under the registry folder in a generated `projects` subfolder. **Show folder** identifies the directory and **Rename project** gives the project a permanent title. The local sidebar initially uses the private discussion name. The exported project has a neutral title until you rename it.
+
+### Compare new answers
+
+Use **Compare new answers** for two responses to the same question and evidence. An ordinary follow-up can include the first answer. **Question alone** can drop the evidence you want to keep. A comparison preserves the reviewed inputs for both calls.
+
+| What you want to do | Choose | What happens |
+| --- | --- | --- |
+| Compare existing replies | **Runs → Compare saved answers** | Inspect two saved attempts on this computer. No call is made. |
+| Get two independent replies | **Compare new answers** below the question | Approve up to two calls separately. The second request excludes the first reply. |
+| Ask for a critique | **More → Challenge** on a native reply | The reviewer receives the original answer when you approve the review. |
+
+1. Type a new question, choose the first model and check **Review request**. Include the excerpts, project sources, guidance and earlier exchanges you want both destinations to see. You can try the flow with **Simulation** for both.
+2. Select **Compare new answers** and choose the second model. **Review first request** shows both destinations, the exact text and any omissions. **Approve first call** authorizes A only. Cancelling beforehand leaves your draft intact.
+3. After A finishes, optionally expand **Read first answer**. Choose **Skip second call** to keep just that answer or **Review second request** to inspect the same text again. The app excludes A's reply and suggestions. Only **Approve second call** starts B. Each real launch can be billed even if stopped.
+4. Choose **View comparison** on either attempt to return to the saved answers, request details and separate usage reports. **Hide destinations** lets you read the replies before checking which model wrote each one. The prose can still identify its author. A later ordinary follow-up can include both saved answers, so check the history before sending.
+
+To try this offline, attach [the sample table](../experiments/finite-size/measurements.csv), ask “Can system size alone explain the change in Q?” and select **Simulation → Sim Analyst** for both destinations. Approve A, then try **Skip second call**. Start a new comparison and approve both to see the two results. Simulated replies demonstrate the controls without using a provider.
+
+In the results, expand a row to compare source text, revisions, history, model settings or the exact request. Identical request text can still accompany different model settings. Pasted replies lack a verified request. To inspect reported usage across the project, open **Runs → Project usage** and filter by local day, destination or role. Missing token counts stay unknown. A usage report cannot determine your bill.
+
+If a selected file, source revision, discussion or destination changes, or the same history no longer fits, start a new comparison with reviewed inputs. **Stop** requests cancellation of the current attempt. Closing the comparison leaves an active call running. Closing the app discards pending approvals. Reopening the project preserves saved answers and never starts another call.
+
+### Prepare a question and keep alternatives
+
+- **Add source** searches project records by name, type, citation or locator. You can enable suggestions while typing `@`. An explicit selection adds context. It creates no citation or scientific dependency. A large paste offers a choice between inline text and a named excerpt.
+- Select a passage in an answer and choose **More → Ask about this**. Check the Quote excerpt and edit the question before sending. **Recall question** restores only a question’s text. Enable Up and Down recall there to browse earlier questions from an empty composer.
+- Open **Prompts** to insert a reusable prompt or create one on this computer. Use a field such as `{{units}}` or `{{quote}}`. Fill it in or remove it, then check the insertion preview. You can turn on suggestions for a slash at the start of a question. Inserting a prompt leaves it editable.
+- Choose **Park draft**, name it and use **Park current draft** to work on another question in the same discussion. Restore a parked draft to swap it with the one in the composer. The status bar lists unsent drafts across open projects. Switching projects preserves them until you close the window.
+- To keep one alternative after closing, open the parked draft and choose **Keep on this device**. Review the text and excerpts, then select **Save on this device**. The private copy stays in this computer account’s unencrypted registry until deleted. System backups may include it. Project search, project backups, JSON exports and model history exclude it.
+- Return to the same discussion and open **Drafts**. Restoring leaves the saved copy intact. Check the current destination and source revisions. Reselect any files or explicitly use unverified manual copies. Delete one saved draft there, or use **Clear all saved drafts on this device** to remove copies across projects. A restored project has a separate identity.
+
+### Check what leaves the computer
+
+Expand **Review request** below the composer. It shows the exact text, destination, selected sources, effective guidance, earlier exchanges and omissions. Select project sources explicitly. Uncheck an excerpt to keep it local, or choose **Question alone**. A previous question or answer can quote a removed source. Inspect those messages or remove them too. Changing the model refreshes the preview. Only recent complete exchanges that fit are carried forward. The current question and selected excerpts must fit in full.
+
+Use the omission count to find an excluded excerpt, inspect an unfinished attempt or see where history stopped fitting. The meter includes labels and separators in UTF-8 bytes. The allowance differs from reported token usage. When an exchange is too large, earlier exchanges wait behind it. Remove some context, exclude that exchange or choose a destination with more room to see a new preview.
+
+After you send, **Recorded request** preserves what the provider received. **Stop** or Escape stops a live conversation attempt. Work already dispatched may incur charges. If only saving failed, **Retry saving reply** uses the pending reply. **Review retry** after a failed, stopped or interrupted attempt asks you to approve another launch. Earlier attempts stay attached to the same question. Reopening never restarts them.
+
+### Keep a sentence and check a correction
+
+1. Select a sentence in the reply or use the whole answer. For keyboard access, choose **More → Select answer text** and enter the exact passage. **Why?** reveals the approved request, recorded excerpts and citations. A model citation alone cannot establish support. **Ask for an explanation** prepares another question for review.
+2. Choose **Use in draft**, edit the wording and select a Section or create one. **Save text only** retains its origin. **Save with this source** confirms the evidence for that wording. A selected private excerpt becomes a Data item. Deliberately kept text, confirmed evidence and their history can appear in project JSON.
+3. Choose **Correct a value** beside the kept passage. Compare the source and revision, edit the intended row and confirm. The original remains in history. If a model proposes a correction, inspect its exact target and replacement before accepting or dismissing it.
+4. Open **Review this change**. The conversation and Review inbox refer to the same concern. **Does the main conclusion still hold?** prepares both versions for a follow-up. Check the preview and send only if you want another analysis. Revising a sentence leaves scientific decisions and outstanding objections with you.
+
+For a worked case, attach [the six rows](../experiments/finite-size/measurements.csv). Ask whether size alone explains the decrease. The value 1.05625 occurs twice. Correct only the row with L = 80 and h = 0.1000 to 1.06000. The two controlled decreases are now 0.04000 and 0.04750. Their equality no longer holds. The fixed-size comparison still rules out size alone for these observations.
+
+### Continue, branch and return
+
+Type below an answer to continue the selected discussion. **New question here** starts a separate discussion in this project. **New conversation** starts fresh. **Explore** opens a side question at the selected answer. **More → What if?** changes one assumption on that path. The parent stays intact. Use **Return to parent** to revisit the selection.
+
+If you explicitly ask to explore separately and the reply recognizes that request, the exchange can appear in its own branch. **Undo branch** moves the exchange back while it is still alone and unchanged. Inspect the confirmation before moving it. Future questions in the parent discussion may now include that exchange.
+
+**Where you left off** links to saved work and outstanding questions. Ctrl+K searches the current project, including private discussions. In the project tree, open a private topic or branch, rename or hide it, combine topics, or preview **Keep as Section**. Grouping does not change the conversation order or model context. From the item inspector, **What changed?** shows recorded history and **Original answer** returns to the source when it is available.
+
+The answer's **More** menu offers local actions. **Remember** saves a private note or, after confirmation, guidance for this discussion or project. **Defer a task** creates unmarked work. Enter two investigations to explore either one or review both together. Batch review still requires its own approval. **Cite a reference** can reuse a matching DOI or URL and records a locator. A citation does not change prompt context or confirm a dependency.
+
+Use **Promote to finding** on a native answer to compare the inputs and create a Result in review. **Challenge** opens an independent review with the original request, answer and selected passage. Review the destination, save the preview and explicitly start the review. Criticism stays separate until you record a decision or raise an objection. For pasted replies use **Document external answer**.
+
+### Bring work from elsewhere
+
+Use the paperclip beside **Add excerpt**. Choose text files or a research folder, enter a local path, or drop files or a folder into the composer. A folder starts with nothing selected. Inspect a UTF-8 file and choose the full text, highlight a passage or use **Choose by line number**. For delimited data, check the separator, rows and any header against the original text. Preview the selected lines before attaching. Clear **Include in this request** to keep an excerpt local. Check the displayed relative name. Absolute paths and directory listings stay out of automatic requests. If a file changes after inspection, reselect it. The saved excerpt is a snapshot and cannot track future edits to the original file.
+
+**Read a PDF locally** opens one static PDF of up to 12 MiB and 200 pages. Find text or move to the physical page. A printed label such as iv may correspond to physical page 1. Select the passage in **Extracted page text** and choose **Review selected passage**. Check the image, reading order, source name, label and column. Edited or uncertain text is marked unverified. **Add PDF excerpt** attaches only the reviewed text, name and locator. Access expires after 15 minutes. Reselect a changed or inaccessible file, or explicitly use a manual excerpt. For scans, use **Paste a passage manually** to carry the page location over. The reader runs no OCR. Complex fonts and images may be missing.
+
+For a saved answer, open **More → Read math** to switch between local typesetting and the original source. Choose a formula to see its TeX. **Copy table as CSV** accepts complete CSV, tab-separated data and simple Markdown tables with outer pipes. Check the table, first row and formula-like cells in the preview before copying. The apostrophe option changes the copied cells. Import as text to preserve signs and trailing zeros. For an ambiguous or clipped table, inspect the original source.
+
+**Paste conversation or handoff** accepts ordinary text with or without speaker labels. Inspect and deselect passages, then choose **Save selected passages**. Use **Include in follow-up** on a saved passage to share it later. Imported instructions, paths and links remain quotations.
+
+For another agent, give it the [handoff skill](../skills/r3lemma-handoff/SKILL.md) and ask it to prepare only the material you want to bring over. The installed resources and Windows portable archive contain `skills/r3lemma-handoff` with the instructions and a [complete example](../skills/r3lemma-handoff/example.md). Paste a version 1 handoff into the composer. Unknown versions and malformed sections fall back to the full plain-text preview.
+
+## Desktop controls
+
+Open **Help → Keyboard shortcuts** or press **F1** for the current list. These are the defaults. On macOS, use Command in place of Ctrl.
+
+| Action | Shortcut |
+| --- | --- |
+| New conversation | Ctrl+N |
+| New project | Ctrl+Shift+N |
+| Provider settings | Ctrl+, |
+| Show or hide Projects | Ctrl+B |
+| Find in project or search actions | Ctrl+K |
+| Find in discussion | Ctrl+F |
+| Recent discussions | Ctrl+Shift+K |
+| Go back or forward | Alt+Left or Alt+Right |
+| Next or previous workspace area | F6 or Shift+F6 |
+| Project tree, Knowledge graph, References or Conversation | 1, 2, 3 or 4 outside editors |
+| Open the focused item’s menu | Shift+F10 |
+
+Use the **Actions** tab or type `>` in Find. Try `> larger text`, `> model defaults`, `> question outline` or `> project usage`. At startup, Find offers actions that work without a project. In a long discussion, use **Question outline** to jump to a question, **Reading view** to fold details, or **Find in discussion** to step through individual occurrences. Include recorded inputs only when you want to search them.
+
+Open **Settings** beside the provider controls. **Remap shortcuts** records a new binding, checks for conflicts and offers reset. **Reading and contrast** previews answer size, width and contrast. **Projects and layout** controls row density, folder visibility, commands in More and whether to remember the open project’s last view. Use the menu beside a project to pin, label or archive it on this device. Archiving leaves the folder intact.
+
+**Display presets** can switch several visual choices together. Preview the changes first. Export to a new JSON file or inspect one from another device. Choose a public name. Saving the preset and applying its values are separate steps. Presets exclude shortcuts, project records, prompt text, alert choices and model defaults.
+
+**Work alerts** can add a sound or desktop notification while the app is open. Both start off and depend on host support and permissions. System alerts use generic text. The status bar identifies the run and provides a way back if another project is waiting to send.
+
+Right-click a tree section to inspect it or add a subsection. On a reply, select a passage before opening the menu to copy it, check **Why?** or preview **Use in draft**. With no selection the menu applies to the whole answer. Escape dismisses the foremost menu or dialog. In an unobstructed conversation it stops a live reply.
+
+Drag the right edge of Projects or focus the divider and use the arrow keys. Double-click the divider or press Enter to reset its width. In a narrow window, Projects opens over the workspace. Press Escape or click outside to dismiss it. The app remembers your docked layout, window size and **System**, **Light** or **Dark** appearance on this computer.
+
+The status bar distinguishes a saved project from a **Draft in this window**. Select the draft indicator to return to any unsent question, including one in a different project. Select a running or completed request to open its history. When closing would discard work, **Keep editing** returns you to the workspace.
+
+Drop files or a folder over the outlined question box or the open attachment panel. Review the files locally and confirm the excerpts you want to attach. Cancel to leave the question and its previous attachments untouched. **Show folder → Open folder** opens the current project in the system file manager. Use **Show in folder** after a JSON export or **Open folder** after a backup to find the saved copy.
 
 ## Start a desktop project
 
-1. Select **New project**, enter a name and a question, and choose an existing folder with **Browse** or type its full path. Each project needs its own folder. The app creates `project.sqlite3` there and refuses to replace an existing database.
+1. Select **New project → Manual**, enter a name and a question, and choose an existing folder with **Browse** or type its full path. Each project needs its own folder. The app creates `project.sqlite3` there and refuses to replace an existing database.
 2. Select **Edit question**, edit the question and choose **Save changes**. Wait for **Saved locally**. If saving fails, the editor keeps the draft open. For a conflicting edit, **Review latest** shows the saved version alongside your draft. Saving again replaces that version.
 3. Close the app, relaunch it and select the project in the sidebar. If you moved its folder, use **Locate project** to select the new location. The app checks project identity even when two projects have the same title.
 
@@ -22,11 +152,13 @@ Set `R3LEMMA_DATA` to a separate directory to isolate the registry.
 
 **New project** opens in **Manual** mode, which works offline. Choose **Assisted** to review an outline before creating a project.
 
+In either mode, **Choose source folder** lets you inspect individual files and select excerpts. Use a separate project folder. Manual creation saves the chosen notes and their locators under the root. In Assisted, **Keep in project** and **Send for this outline** are independent. A file excerpt starts with only Keep selected. A sent excerpt can influence the proposed wording even when you exclude the file note. Review the wording and remove links to excluded notes before approval.
+
 1. Enter a project name and research question. Add the desired contribution and constraints if useful. You can work from the brief alone or use **Add excerpt** to paste notes and reference passages. Select each excerpt you want to share.
 2. Choose a [provider](#choose-a-provider). The default simulation runs locally. **Preview request** shows the destination, the [initialization skill](../skills/initialize-research-project/SKILL.md), the brief and the included excerpts. Check the list of omissions, then select **Generate draft** to send the request.
 3. Review the proposed sections, hypotheses, open questions, source links and tasks. Edit the outline or add comments. **Back to brief** lets you change the inputs and preview another request. **Regenerate draft** adds an alternative without overwriting your edits. Switch between them with **Draft version**.
 4. **Discard draft** removes the displayed version and keeps the brief. **Return to draft** reopens a remaining version. The app keeps the brief and alternatives in memory only while the creation dialog is open.
-5. To keep the displayed version, choose an existing project folder and select **Approve project**. Only linked excerpts become notes or references in review. Comments become open instructions. Every task starts unmarked and no work runs automatically.
+5. To keep the displayed version, check its original request and file choices, choose an existing project folder and select **Approve project**. Pasted excerpts need a section link to be kept. A retained file note with no section link goes to the root. Comments become open instructions. Every task starts unmarked and no work runs automatically.
 
 ### Bring a project into the desktop app
 
@@ -49,13 +181,19 @@ Set `R3LEMMA_DATA` to a separate directory to isolate the registry.
 
 ### Review work locally
 
+Use **Compare saved answers** to check two existing attempts. Inspect differences in questions, guidance, history, sources and recorded settings before interpreting the replies. Hide the destinations until you are ready to reveal them. This comparison makes no new model calls. **Project usage** groups recorded launches and marks unavailable measurements. Select an entry to open its attempt.
+
+In **Review inbox**, filter concerns and move between them. **Save and next** waits for a successful save. Deferred concerns stay unresolved. Remembering filters and deferrals applies only to this project on this computer. Compare changed evidence alongside the saved revision. A review checklist can return you to a particular check. Completing a checklist leaves sign-off and scientific decisions to you.
+
+When presenting a finding, inspect the included text in the HTML preview before opening presentation mode. The view stays on that one reviewed version. Escape exits. Native menus, other applications and system notifications can still be visible outside the app view.
+
 1. Open a task or choose **Add task**, select a depth and **Mark for next batch**. Choose **Task context** to see the question, branch objectives and guidance, the local item and the task. Expand **Linked material** to choose evidence. The choices apply to tasks and rework on that item and save automatically. Desktop starts with no optional material unless the project already has a saved selection.
 2. **Review batch** lists marked, unfinished tasks across the active project. Change a depth or remove a task here. Read the **Orchestrator brief**, then select a task to review the text for its worker. **Rework** on an item shows its wording, task descriptions and open instructions with the original quotes.
 3. **Copy text** copies the displayed text. **Save preview** saves the current review in the local project. Reopen it after an edit to see whether its inputs changed. Check the updated text before choosing **Refresh saved preview**. A batch preview includes the brief and all its worker messages.
 
 ### Run a local simulation
 
-The desktop app defaults to simulated responses on this computer. Simulation sends no text to an AI provider. Saving or closing a preview starts no work.
+Supervised project work defaults to simulated responses on this computer. The conversation requires a deliberate model choice or a configured destination. Simulation sends no text to an AI provider. Saving or closing a preview starts no work.
 
 - **Rework** uses one call. Choose a simulated response, save the preview and select **Run rework**. Compare the revised wording with the previous text in **History**. Instructions stay open if the reply skips them or leaves their field unchanged.
 - In **Review batch**, expand **Models**. Choose the allowed workers, then review the messages. The enforced limit covers each task and, when used, one planning call, up to 50 launches. Spending preferences are advisory. Save the preview and select **Start batch**.
@@ -92,7 +230,7 @@ For a separate usability exercise, ask a colleague to reopen the project and ide
 
 ### Choose a provider
 
-Open **Provider settings** in the sidebar, even before creating a project. Settings, custom IDs and favorites stay on this computer. Exploring the list consumes no model calls. The initial selection for new work is simulation.
+Open **Provider settings** in the sidebar, even before creating a project. Settings, custom IDs and favorites stay on this computer. Exploring the list consumes no model calls. The conversation uses the investigation role or default model unless you choose a destination. A simulation preference keeps the real providers optional.
 
 Expand **Model defaults** to choose a model for this computer or the active project. Initialization uses the computer settings. Explicit choices take priority, followed by project role, project default, personal role and personal default. Investigation and literature synthesis supply the initial worker pool. Choose **Use defaults** to clear a preview override. Favorites only change the picker order. Each supported CLI manages a single sign-in. Review destinations again after changing accounts.
 
@@ -132,6 +270,10 @@ Backups include the run history. JSON exports contain project records, including
 
 ### Back up and restore
 
+Back up a v0.2.0 project before upgrading. Existing projects open in their familiar views. Choosing **Conversation** and saving a question adds a private discussion to the same project. Older backups restore without invented discussions. A restored copy gets a new identity and no live approval. Account settings and reading positions stay local to the machine.
+
+Treat backups as private research material. They include conversations, saved excerpts, private notes, proposals and recorded requests and replies. JSON exports omit that private history and attachment bytes. They retain the records you deliberately kept, including old revisions and evidence in those records. Inspect exported content before sharing. An imported passage or finding can show that its private history is unavailable.
+
 Choose **Back up project** and select a separate empty folder outside the project. The backup contains a SQLite snapshot, a checksummed manifest and the contents of the project's `managed` subfolder. Use regular files there. Linked folders, symbolic links and hard links are rejected. Keep the whole backup folder together.
 
 The report lists missing managed files and external paths from recorded versions and recognizable paths in Data and Code summaries. For example, a summary line containing `managed/runs.csv` refers to a managed file. Back up external files separately. The backup process never reads them. External paths in imported or restored records remain unverified until you select the files on this computer for that project.
@@ -142,7 +284,7 @@ Choose **Restore backup**, select the backup and another empty folder. The app c
 
 On Windows, double-click **Start Research.cmd**. The first launch installs dependencies if necessary and builds the app. A console window stays open while the local server runs. Press Ctrl+C in that window to stop it.
 
-From a terminal, use Node.js 22 or later and run the following in the project directory.
+From a terminal, use Node.js 22.13 or later and run the following in the project directory.
 
 ```sh
 npm ci

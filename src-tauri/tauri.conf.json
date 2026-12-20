@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Research workspace",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "org.r3lemma.workspace",
   "build": {
     "beforeBuildCommand": "npm run build",
@@ -11,6 +11,9 @@
     "windows": [
       {
         "title": "r3lemma",
+        "visible": false,
+        "browserAcceleratorKeys": false,
+        "generalAutofillEnabled": false,
         "width": 1180,
         "height": 780,
         "minWidth": 680,
@@ -27,9 +30,17 @@
             "core:event:allow-listen",
             "core:event:allow-unlisten",
             "core:window:allow-destroy",
+            "core:window:allow-close",
+            "core:window:allow-set-theme",
+            "core:menu:allow-new",
+            "core:menu:allow-popup",
+            "core:menu:allow-set-as-app-menu",
+            "core:menu:allow-set-enabled",
+            "core:menu:allow-set-accelerator",
+            "core:menu:allow-set-text",
+            "core:menu:allow-set-checked",
             "dialog:allow-open",
-            "dialog:allow-save",
-            "dialog:allow-message"
+            "dialog:allow-save"
           ]
         }
       ]

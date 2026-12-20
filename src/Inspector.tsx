@@ -11,6 +11,7 @@ import {
   CircleCheck,
   FileText,
   GitBranch,
+  History,
   Layers,
   Link2,
   ListChecks,
@@ -25,6 +26,7 @@ import {
 import { depths, entry, newItem, now, statuses, uid } from './model'
 import type { Comment, CommentSource, Depth, Item, Link, Project, Status, Task, Update } from './model'
 import { duplicateReference, sourceUrl } from './references'
+import { wrapDialogTab } from './Dialogs'
 import './inspector.css'
 
 // Desktop only: recording and checking file versions needs local file access.
@@ -37,6 +39,7 @@ type Props = {
   item: Item
   update: Update
   onClose: () => void
+  askDiscard?: (proceed: () => void) => void
   onOpen: (id: string) => void
   onRework?: () => void
   onContext?: (taskId?: string) => void
@@ -214,6 +217,7 @@ export function Inspector({
   item,
   update,
   onClose,
+  askDiscard,
   onOpen,
   onRework,
   onContext,
@@ -292,11 +296,11 @@ export function Inspector({
   }, [panel])
 
   useEffect(() => {
-    if (!dirty) return
+    if (!dirty || askDiscard) return
     const warn = (event: BeforeUnloadEvent) => event.preventDefault()
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
+  }, [dirty, askDiscard])
 
   function show(message: string) {
     setNotice(message)
@@ -304,8 +308,10 @@ export function Inspector({
     timer.current = window.setTimeout(() => setNotice(''), 2600)
   }
 
-  function allowChange() {
-    return !dirty || window.confirm('Discard your unsaved edits?')
+  function change(proceed: () => void) {
+    if (!dirty) proceed()
+    else if (askDiscard) askDiscard(proceed)
+    else if (window.confirm('Discard your unsaved edits?')) proceed()
   }
 
   function transition(next: Panel | null) {
@@ -316,7 +322,7 @@ export function Inspector({
   }
 
   function open(next: Panel) {
-    if (allowChange()) transition(next)
+    change(() => transition(next))
   }
 
   function returnPanel(current: Panel | null): Panel | null {
@@ -326,18 +332,19 @@ export function Inspector({
   }
 
   function changeTab(next: Tab) {
-    if (!allowChange()) return
-    transition(null)
-    setTab(next)
-    content.current?.scrollTo(0, 0)
+    change(() => {
+      transition(null)
+      setTab(next)
+      content.current?.scrollTo(0, 0)
+    })
   }
 
   function close() {
-    if (allowChange()) onClose()
+    change(onClose)
   }
 
   function follow(id: string) {
-    if (allowChange()) onOpen(id)
+    change(() => onOpen(id))
   }
 
   function edit(fn: (node: Item, project: Project) => void, description?: string) {
@@ -737,6 +744,7 @@ export function Inspector({
                 className="ins-icon"
                 onClick={() => open({ kind: 'task', taskId: task.id })}
                 aria-label={'Open task ' + task.title}
+                title={'Open task ' + task.title}
               >
                 <ChevronRight size={15} />
               </button>
@@ -1080,8 +1088,9 @@ export function Inspector({
             data-ins-focus={active.kind === 'task' ? '' : undefined}
             className="ins-icon"
             aria-label={back ? 'Back to task' : 'Close side panel'}
+            title={back ? 'Back to task (Esc)' : 'Close side panel (Esc)'}
             onClick={() => {
-              if (allowChange()) transition(back)
+              change(() => transition(back))
             }}
           >
             {back ? <ArrowLeft size={17} /> : <X size={17} />}
@@ -1116,34 +1125,23 @@ export function Inspector({
         aria-label={item.title}
         tabIndex={-1}
         onKeyDown={(e) => {
-          if (document.querySelector('dialog[open]')) return
+          if (
+            document.querySelector('dialog[open]') ||
+            e.nativeEvent.isComposing ||
+            e.nativeEvent.keyCode === 229
+          )
+            return
           e.stopPropagation()
           if (e.key === 'Escape') {
             e.preventDefault()
-            if (allowChange()) panel ? transition(returnPanel(panel)) : onClose()
+            if (!e.repeat) change(() => (panel ? transition(returnPanel(panel)) : onClose()))
           } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
             const form = (e.target as HTMLElement).closest('form')
             if (form) {
               e.preventDefault()
               form.requestSubmit()
             }
-          } else if (e.key === 'Tab') {
-            const targets = Array.from(
-              modal.current!.querySelectorAll<HTMLElement>(
-                'button:not(:disabled),a[href],input,textarea,select',
-              ),
-            ).filter((t) => !t.closest('[inert]') && t.offsetWidth > 0)
-            const first = targets[0],
-              last = targets[targets.length - 1]
-            if (e.shiftKey && document.activeElement === first) {
-              e.preventDefault()
-              last?.focus()
-            }
-            if (!e.shiftKey && document.activeElement === last) {
-              e.preventDefault()
-              first?.focus()
-            }
-          }
+          } else wrapDialogTab(e)
         }}
       >
         <div className="ins-document" inert={!!panel && narrow}>
@@ -1200,10 +1198,10 @@ export function Inspector({
                 <button
                   className="ins-text"
                   onClick={() => {
-                    if (allowChange()) {
+                    change(() => {
                       transition(null)
                       onAddChild()
-                    }
+                    })
                   }}
                 >
                   <GitBranch size={14} /> Add subsection
@@ -1267,9 +1265,10 @@ export function Inspector({
                 className="ins-button"
                 disabled={dirty}
                 aria-label="Run history"
+                title="Run history"
                 onClick={() => onRuns(item.origin?.runId, item.origin?.taskId)}
               >
-                <ListChecks size={15} /> {runStatus || (item.origin ? 'Source run' : 'Run history')}
+                <History size={15} /> {runStatus || (item.origin ? 'Source run' : 'Run history')}
               </button>
             )}
             {onContext && (

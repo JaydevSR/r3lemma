@@ -4,9 +4,20 @@ pub use catalog::ProviderEdit;
 mod records;
 pub use backup::BackupReport;
 mod context;
+mod conversation;
+mod parked;
+mod pdf;
+mod selections;
+pub use parked::{DeviceDraft, DraftIndex};
+pub(crate) mod preset;
+pub use conversation::Excerpt as ConversationExcerpt;
+pub use conversation::{ConversationEdit, Journal, Submission};
+pub use pdf::SelectedPdf;
+pub use pdf::{Attachment as PdfAttachment, Page as PdfPage, PassageBinding, PassageReview};
+pub use selections::{Candidate, ProjectSource, SelectedText};
 mod drafts;
 mod outline;
-pub use drafts::{Brief, DraftPreview};
+pub use drafts::{Brief, DraftFailure, DraftPreview};
 pub use outline::Outline;
 mod exchange;
 mod handoff;
@@ -14,7 +25,9 @@ mod handoff;
 #[path = "storage/tests.rs"]
 mod record_tests;
 pub use handoff::Handoff;
+mod reveal;
 mod review;
+pub use reveal::LocationKind;
 mod rework;
 mod roles;
 pub use roles::Defaults;
@@ -24,7 +37,7 @@ pub use context::{Settings, WorkPreview, WorkScope};
 pub use exchange::Preview;
 pub use records::Document;
 use records::{read_snapshot, replace_records, write_snapshot};
-pub use runs::{EvidenceReview, Progress, Run};
+pub use runs::{ChatPreview, ChatRequest, ComparisonPreview, EvidenceReview, Progress, Run};
 pub use search::Hit;
 mod versions;
 pub use versions::{FileState, FileVersion};
@@ -50,6 +63,7 @@ pub struct Project {
     #[serde(flatten)]
     location: Location,
     document: Document,
+    journal: Journal,
     question: String,
     revision: i64,
 }
@@ -57,7 +71,11 @@ pub struct Project {
 pub struct Storage {
     directory: PathBuf,
     active: std::sync::Mutex<Option<runs::Active>>,
+    comparison: std::sync::Mutex<Option<runs::Comparison>>,
     drafts: std::sync::Mutex<drafts::Session>,
+    selections: std::sync::Mutex<selections::Files>,
+    pdfs: std::sync::Mutex<pdf::Grants>,
+    last_output: reveal::LastOutput,
 }
 
 fn registry_error(error: rusqlite::Error) -> String {
@@ -105,9 +123,11 @@ fn read_project(db: &Connection, mut location: Location) -> Result<Project, Stri
     if document.id != location.id {
         return Err("This folder contains a different project. Locate the original folder.".into());
     }
-    location.title.clone_from(&document.title);
+    let journal = Journal::read(db)?;
+    location.title = journal.display_title(&document);
     Ok(Project {
         location,
+        journal,
         question: document.root().objective.clone(),
         document,
         revision,
@@ -119,7 +139,11 @@ impl Storage {
         Self {
             directory,
             active: Default::default(),
+            comparison: Default::default(),
             drafts: Default::default(),
+            selections: Default::default(),
+            pdfs: Default::default(),
+            last_output: Default::default(),
         }
     }
 
@@ -161,7 +185,7 @@ impl Storage {
     }
 
     fn install(&self, folder: String, document: Document) -> Result<Project, String> {
-        self.install_with_history(folder, document, Vec::new())
+        self.install_with_history(folder, document, Vec::new(), Journal::default(), false)
     }
 
     fn install_with_history(
@@ -169,9 +193,20 @@ impl Storage {
         folder: String,
         mut document: Document,
         history: Vec<Run>,
+        journal: Journal,
+        first_submission: bool,
     ) -> Result<Project, String> {
         document.validate()?;
-        document.id = Uuid::new_v4().to_string();
+        document.id = if first_submission {
+            journal
+                .turns
+                .first()
+                .ok_or("Missing initial question.")?
+                .id
+                .clone()
+        } else {
+            Uuid::new_v4().to_string()
+        };
         let path = project_path(&folder)?;
         for suffix in ["", "-journal", "-wal", "-shm"] {
             if Path::new(&folder)
@@ -183,14 +218,14 @@ impl Storage {
         }
         let location = Location {
             id: document.id.clone(),
-            title: document.title.clone(),
+            title: journal.display_title(&document),
             folder,
         };
         // Stage beside the destination so failure leaves no partially initialized database.
         let staged = NamedTempFile::new_in(&location.folder)
             .map_err(|error| format!("Choose a folder where you can write files. {error}"))?
             .into_temp_path();
-        write_snapshot(&staged, &document, 1, history)?;
+        write_snapshot(&staged, &document, 1, history, &journal)?;
 
         let mut db = self.registry()?;
         let tx = db.transaction().map_err(registry_error)?;
@@ -213,6 +248,7 @@ impl Storage {
         }
         Ok(Project {
             location,
+            journal,
             question: document.root().objective.clone(),
             document,
             revision: 1,
@@ -309,13 +345,22 @@ impl Storage {
             .map_err(save_error)?;
         let mut project = read_project(&tx, location)?;
         let (result, changed) = operation(&tx, &mut project)?;
+        let label = project.journal.display_title(&project.document);
         if !changed {
+            if project.location.title != label {
+                tx.execute(
+                    "UPDATE registry.locations SET title=?1 WHERE id=?2 AND folder=?3",
+                    params![label, id, project.location.folder],
+                )
+                .map_err(save_error)?;
+                project.location.title = label;
+            }
             tx.commit().map_err(save_error)?;
             return Ok((project, result));
         }
         project.document.validate()?;
         project.revision += 1;
-        project.location.title.clone_from(&project.document.title);
+        project.location.title = label;
         project
             .question
             .clone_from(&project.document.root().objective);
@@ -323,7 +368,7 @@ impl Storage {
         if tx
             .execute(
                 "UPDATE registry.locations SET title=?1 WHERE id=?2 AND folder=?3",
-                params![project.document.title, id, project.location.folder],
+                params![project.location.title, id, project.location.folder],
             )
             .map_err(save_error)?
             != 1

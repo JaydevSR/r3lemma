@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import { uid } from './model'
 import { assessment, revision } from './review'
-import type { ReviewProps } from './Assessment'
 import { progress, record, type Action, type Citation } from './decisions'
 import type { Concern } from './impact'
 import type { Item, Project, Update } from './model'
@@ -11,21 +11,23 @@ export function Objection({
   update,
   pending,
   citation,
+  staged,
 }: {
   item: Item
   update: Update
   pending: boolean
   citation?: Citation
+  staged?: { subject: string; evidence: string }
 }) {
   const [reason, set] = useState(citation?.excerpt ?? '')
-  const [evidence, note] = useState('')
+  const [evidence, note] = useState(staged?.evidence ?? '')
   const [correction, propose] = useState('')
-  const [base, bind] = useState('')
+  const [base, bind] = useState(staged?.subject ?? '')
   const [saved, report] = useState(false)
   const subject = revision(item)
   const stale = !!base && base !== subject
   return (
-    <details className="review-box" open={!!citation}>
+    <details className="review-box" open={!!citation || !!staged}>
       <summary>{citation ? 'Use review excerpt' : 'Raise objection'}</summary>
       <p>{assessment(item).claim || item.summary}</p>
       <fieldset
@@ -41,7 +43,11 @@ export function Objection({
         </label>
         <label>
           Evidence
-          <input value={evidence} onChange={(e) => note(e.target.value)} />
+          {staged ? (
+            <textarea rows={5} value={evidence} onChange={(e) => note(e.target.value)} />
+          ) : (
+            <input value={evidence} onChange={(e) => note(e.target.value)} />
+          )}
         </label>
         <label>
           Proposed correction (optional)
@@ -83,13 +89,40 @@ export function Objection({
   )
 }
 
-export type DecisionProps = { project: Project; update: Update; pending: boolean; concern: Concern }
-export function Decisions({ project: p, concern: c, update, pending }: DecisionProps) {
+export type DecisionProps = {
+  project: Project
+  update: Update
+  pending: boolean
+  concern: Concern
+  inbox?: { revision: number; next?: () => void; editing: (key: string) => void }
+}
+export function Decisions({ project: p, concern: c, update, pending, inbox }: DecisionProps) {
   const { targets, history, remaining, resolved } = progress(p, c)
   const [selected, select] = useState('')
   const [base, bind] = useState('')
   const [reason, set] = useState('')
   const [choice, choose] = useState<Action>('Keep wording')
+  const [submitted, wait] = useState<{ id: string; revision: number; advance: boolean }>()
+  function clear() {
+    select('')
+    set('')
+    bind('')
+    choose('Keep wording')
+    inbox?.editing('')
+  }
+  useEffect(() => {
+    // The optimistic document already contains this entry during a write.
+    // Only the acknowledged project revision may clear the note or move focus.
+    if (!submitted || pending || !inbox) return
+    const saved = history.find((h) => h.record.id === submitted.id)
+    if (inbox.revision <= submitted.revision || !saved || saved.record.subject !== revision(saved.item)) {
+      wait(undefined)
+      return
+    }
+    wait(undefined)
+    clear()
+    if (submitted.advance) inbox.next?.()
+  }, [pending, submitted, inbox?.revision])
   const target = targets.find((t) => t.key === selected) ?? targets.find((t) => !t.done) ?? targets[0]
   if (!target) return null
   const { item, last, subject, key } = target
@@ -97,7 +130,13 @@ export function Decisions({ project: p, concern: c, update, pending }: DecisionP
   const correction = choice === 'Confirm correction'
   const corrected =
     last?.action === 'Needs revision' && last.subject !== subject && wordingChanged(last.subject, subject)
-  function save(action: Action) {
+  function save(action: Action, advance = false) {
+    if (pending || submitted) return
+    const id = uid()
+    if (inbox && action !== 'Sign off' && action !== 'Reopen') {
+      select(key)
+      wait({ id, revision: inbox.revision, advance })
+    }
     update((doc) => {
       const owner = doc.items.find((i) => i.id === item.id)!
       if (action === 'Sign off' || action === 'Reopen')
@@ -115,12 +154,11 @@ export function Decisions({ project: p, concern: c, update, pending }: DecisionP
             : correction
               ? assessment(owner).claim || owner.summary
               : '',
+          undefined,
+          id,
         )
     })
-    select('')
-    set('')
-    bind('')
-    choose('Keep wording')
+    if (!inbox) clear()
   }
   return (
     <div>
@@ -131,6 +169,7 @@ export function Decisions({ project: p, concern: c, update, pending }: DecisionP
             <select
               aria-label="Review target"
               value={key}
+              disabled={!!inbox && !!reason}
               onChange={(e) => {
                 select(e.target.value)
                 bind('')
@@ -172,6 +211,7 @@ export function Decisions({ project: p, concern: c, update, pending }: DecisionP
                 value={reason}
                 onChange={(e) => {
                   if (!base) bind(subject)
+                  inbox?.editing(e.target.value ? c.key : '')
                   set(e.target.value)
                 }}
               />
@@ -188,9 +228,23 @@ export function Decisions({ project: p, concern: c, update, pending }: DecisionP
             >
               Record decision
             </button>
+            {inbox?.next && (
+              <button
+                className="ins-button"
+                disabled={!!submitted || stale || !reason.trim() || (correction && !corrected)}
+                onClick={() => save(choice, true)}
+              >
+                Save and next
+              </button>
+            )}
+            {inbox && reason && (
+              <button className="ins-text" onClick={clear}>
+                Discard note
+              </button>
+            )}
           </>
         )}
-        {remaining === 0 && (
+        {remaining === 0 && !(inbox && reason) && (
           <button className="ins-button ins-primary" onClick={() => save(resolved ? 'Reopen' : 'Sign off')}>
             {resolved ? 'Reopen concern' : 'Sign off'}
           </button>

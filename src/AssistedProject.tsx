@@ -5,12 +5,31 @@ import { Modal } from './Dialogs'
 import { DraftEditor } from './DraftEditor'
 import { missingDefault } from './model-picker/choices'
 import { ProviderChoice, choiceError, destination, isSimulated, useProviders } from './ProviderChoice'
-import { desktop, type DraftPreview, type Excerpt, type Outline, type Project } from './platform/desktop'
+import {
+  desktop,
+  type DraftPreview,
+  type Excerpt,
+  type Outline,
+  type Project,
+  type ProjectSource,
+  type FileChoice,
+} from './platform/desktop'
+import type { Candidate } from './conversation/types'
+import { FileSelection } from './conversation/BringWork'
+import { asSource, inspectFolder } from './ProjectSources'
+import { BriefFiles, FileSummary, projectMaterial, unsavedLinks } from './AssistedFiles'
 import './assisted-project.css'
 
-type Fields = { title: string; question: string; folder: string }
+type Fields = { title: string; question: string; folder: string; sources?: ProjectSource[] }
 type ExcerptInput = Excerpt & { included: boolean }
-type Version = { id: string; model: string; outline: Outline; sources: Excerpt[] }
+type Version = {
+  id: string
+  model: string
+  outline: Outline
+  sources: Excerpt[]
+  files: FileChoice[]
+  request: string
+}
 type Props = {
   initial: Fields
   opened: (project: Project) => void
@@ -27,6 +46,12 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
   const [contribution, setContribution] = useState('')
   const [constraints, setConstraints] = useState('')
   const [excerpts, setExcerpts] = useState<ExcerptInput[]>([])
+  const [files, changeFiles] = useState<FileChoice[]>(
+    () => initial.sources?.map((source) => ({ source, include: false, keep: true })) ?? [],
+  )
+  const [rows, list] = useState<Candidate[]>()
+  const [confirmed, confirm] = useState<Version>()
+  const manualFields = { title, question, folder, sources: files.filter((f) => f.keep).map((f) => f.source) }
   const [chosen, setModel] = useState<string>()
   const [inherited, inherit] = useState<string>()
   useEffect(() => {
@@ -51,12 +76,21 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
   const tokens = useRef(new Set<string>())
   const saving = useRef(false)
   const current = versions[index]
+  const conflicts = current ? unsavedLinks(current.files, current.outline) : []
+  const needsConfirmation = current?.files.length && current !== confirmed
   const blocked =
     !chosen && !inherited
       ? 'Loading defaults…'
       : (!chosen && missingDefault(model, installed)) || choiceError(model, installed)
   const dirty = Boolean(
-    title || question || folder || contribution || constraints || excerpts.length || versions.length,
+    title ||
+    question ||
+    folder ||
+    contribution ||
+    constraints ||
+    excerpts.length ||
+    versions.length ||
+    files.length,
   )
   const sources = excerpts
     .filter((s) => s.included && s.title.trim() && s.text.trim())
@@ -84,13 +118,38 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
     setExcerpts(excerpts.map((s) => (s.id === id ? { ...s, ...patch } : s)))
   }
 
+  async function pick(paths?: string[]) {
+    if (busy || running || view !== 'brief') return
+    setBusy(true)
+    fail('')
+    try {
+      list(await inspectFolder(paths))
+    } catch (e) {
+      fail(String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  function revise(outline: Outline) {
+    setVersions(versions.map((v, i) => (i === index ? { ...v, outline } : v)))
+    fail('')
+  }
+
   async function review() {
     if (blocked || busy) return
     setBusy(true)
     fail('')
     try {
       const request = await desktop.previewDraft(
-        { title: title.trim(), question: question.trim(), contribution, constraints, sources },
+        {
+          title: title.trim(),
+          question: question.trim(),
+          contribution,
+          constraints,
+          sources,
+          fileSources: files.filter((f) => f.keep || f.include),
+          inherit: !chosen,
+        },
         model,
         scenario,
       )
@@ -109,12 +168,24 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
     const { id } = preview
     pending.current = id
     setRunning(true)
-    setCalls((n) => n + 1)
     fail('')
     try {
-      const outline = await desktop.generateDraft(id)
+      const result = await desktop.generateDraft(id)
+      if (result.launched) setCalls((n) => n + 1)
       if (pending.current !== id) return
-      setVersions([...versions, { id, outline, sources, model: preview.model }])
+      if ('message' in result) throw new Error(result.message)
+      const available = [...sources, ...files.filter((f) => f.keep).map(projectMaterial)]
+      setVersions([
+        ...versions,
+        {
+          id,
+          outline: result.outline,
+          sources: available,
+          model: preview.model,
+          files,
+          request: preview.text,
+        },
+      ])
       select(versions.length)
       setView('edit')
     } catch (reason) {
@@ -137,7 +208,7 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
   }
 
   async function approve() {
-    if (!current || saving.current) return
+    if (!current || saving.current || conflicts.length || needsConfirmation) return
     saving.current = true
     setBusy(true)
     fail('')
@@ -150,6 +221,19 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
       setBusy(false)
     }
   }
+
+  if (rows)
+    return (
+      <FileSelection
+        rows={rows}
+        forProject
+        close={() => list(undefined)}
+        attach={(picked) => {
+          changeFiles([...files, ...picked.map((p) => ({ source: asSource(p), include: false, keep: true }))])
+          list(undefined)
+        }}
+      />
+    )
 
   const location = (
     <div className="ws-field">
@@ -198,13 +282,10 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
             <p>
               {leave === 'close'
                 ? 'Discard this brief and all draft versions?'
-                : 'Return to manual creation? Only the name, question and folder will be kept.'}
+                : 'Return to manual creation? Keep the name, question, folder and files marked Keep in project. Discard the rest of the brief and versions.'}
             </p>
             <div className="ws-actions">
-              <button
-                className="ws-btn"
-                onClick={() => (leave === 'close' ? close() : manual({ title, question, folder }))}
-              >
+              <button className="ws-btn" onClick={() => (leave === 'close' ? close() : manual(manualFields))}>
                 {leave === 'close' ? 'Discard all' : 'Continue manually'}
               </button>
               <button className="ws-btn primary" onClick={() => setLeave(undefined)}>
@@ -222,9 +303,13 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
                       className="ws-btn"
                       aria-pressed="false"
                       onClick={() =>
-                        contribution || constraints || excerpts.length || versions.length
+                        contribution ||
+                        constraints ||
+                        excerpts.length ||
+                        versions.length ||
+                        files.some((f) => !f.keep || f.include)
                           ? setLeave('manual')
-                          : manual({ title, question, folder })
+                          : manual(manualFields)
                       }
                     >
                       Manual
@@ -270,7 +355,9 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
                   </label>
                 </div>
                 <div className="ws-row">
-                  <strong>Supporting excerpts · {sources.length} included</strong>
+                  <strong>
+                    Supporting excerpts · {sources.length + files.filter((f) => f.include).length} included
+                  </strong>
                   <button
                     className="ws-btn"
                     onClick={() =>
@@ -299,6 +386,7 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
                         <button
                           className="ws-icon"
                           aria-label={'Remove excerpt ' + (i + 1)}
+                          title={'Remove excerpt ' + (i + 1)}
                           onClick={() => setExcerpts(excerpts.filter((e) => e.id !== s.id))}
                         >
                           <X />
@@ -333,6 +421,7 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
                     </div>
                   )
                 })}
+                <BriefFiles files={files} change={changeFiles} pick={pick} disabled={busy || !!leave} />
                 <div className="sim-editor">
                   <span>Draft model · {chosen ? 'Selected' : 'Personal default'}</span>
                   {chosen && (
@@ -390,6 +479,7 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
                   Initialization request
                   <textarea readOnly rows={15} value={preview.text} />
                 </label>
+                <FileSummary files={files} />
               </>
             )}
             {view !== 'edit' && !!omitted.length && (
@@ -425,16 +515,57 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
                     </label>
                   )}
                 </div>
+                <details>
+                  <summary>Original request for this version</summary>
+                  <textarea
+                    rows={8}
+                    readOnly
+                    aria-label="Original initialization request"
+                    value={current.request}
+                  />
+                </details>
+                <FileSummary files={current.files} outline={current.outline} />
+                <small>
+                  Proposed claims and hypotheses are unverified. Check the evidence and edit the outline
+                  before approving.
+                </small>
+                {!!conflicts.length && (
+                  <div role="alert">
+                    The outline links to {conflicts.length} file excerpt(s) excluded from the project. Remove
+                    these links or regenerate with different file choices.
+                    <button
+                      className="ws-btn"
+                      onClick={() =>
+                        revise({
+                          sections: current.outline.sections.map((s) => ({
+                            ...s,
+                            sourceIds: s.sourceIds.filter((id) => !conflicts.includes(id)),
+                          })),
+                        })
+                      }
+                    >
+                      Remove excluded links
+                    </button>
+                  </div>
+                )}
                 <DraftEditor
                   key={current.id}
                   sources={current.sources}
                   outline={current.outline}
-                  change={(outline) => {
-                    setVersions(versions.map((v, i) => (i === index ? { ...v, outline } : v)))
-                    fail('')
-                  }}
+                  change={revise}
                 />
                 {location}
+                {!!current.files.length && (
+                  <label className="ws-choice">
+                    <input
+                      type="checkbox"
+                      checked={confirmed === current}
+                      disabled={!!conflicts.length}
+                      onChange={(e) => confirm(e.target.checked ? current : undefined)}
+                    />
+                    I reviewed the outline and which file notes will be saved
+                  </label>
+                )}
               </fieldset>
             )}
             {error && <p role="alert">{error}</p>}
@@ -482,7 +613,11 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
                       >
                         Discard draft
                       </button>
-                      <button className="ws-btn primary" disabled={busy || !folder.trim()} onClick={approve}>
+                      <button
+                        className="ws-btn primary"
+                        disabled={busy || !folder.trim() || !!needsConfirmation || !!conflicts.length}
+                        onClick={approve}
+                      >
                         Approve project
                       </button>
                     </>

@@ -64,7 +64,9 @@ const CLAUDE_RESTRICTIONS: &[&str] = &[
 const CLAUDE_OUTPUT: &[&str] = &["--output-format", "json", "--json-schema"];
 
 fn locate(provider: &str) -> Option<PathBuf> {
-    if !matches!(provider, "codex" | "claude") {
+    // Unit tests pass fixture paths explicitly. Even capability discovery
+    // must not launch an installed CLI from the developer's PATH.
+    if cfg!(test) || !matches!(provider, "codex" | "claude") {
         return None;
     }
     let file = format!("{provider}{}", env::consts::EXE_SUFFIX);

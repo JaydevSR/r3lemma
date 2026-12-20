@@ -1,20 +1,20 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef, useSyncExternalStore } from 'react'
+import { VisitLog, availableVisit, type Visit } from './desktop/history'
+import { Recents } from './desktop/Recents'
 import {
-  Check,
-  FolderClosed,
   FolderOpen,
   Archive,
   FileDown,
   FolderInput,
   RotateCcw,
   SlidersHorizontal,
+  Settings,
   HardDrive,
   LoaderCircle,
   Menu,
-  Moon,
+  MessageSquarePlus,
   PanelLeft,
   Plus,
-  Sun,
 } from 'lucide-react'
 import { Modal } from './Dialogs'
 import { ProjectFiles, type FileAction } from './ProjectFiles'
@@ -22,14 +22,60 @@ import { AssistedProject } from './AssistedProject'
 import { ProviderSettings } from './ProviderSettings'
 import { isSimulated } from './model-picker/choices'
 import { ProjectViews } from './ProjectViews'
+import { ProjectSearch } from './ProjectSearch'
+import { commandChoices, type ActionChoice, type SettingsPage } from './desktop/menus'
+import { WorkspaceSettings, readingStyle } from './desktop/Settings'
+import { sendMode } from './desktop/reading'
+import { useDisplay, type Secondary } from './desktop/layout'
+import type { Activity } from './Simulation'
 import type { Project as Document, Update } from './model'
 import { amend } from './workspace'
-import { logo, mark } from './brand'
-import { desktop, type Location, type Project, type Simulation } from './platform/desktop'
+import { logo } from './brand'
+import { Conversation } from './conversation/Conversation'
+import { FreshComparison } from './conversation/FreshComparison'
+import { ConversationMemory, type ComparisonDraft, type ResumeTarget } from './conversation/types'
+import {
+  desktop,
+  type Location,
+  type Project,
+  type Simulation,
+  type ProviderStatus,
+} from './platform/desktop'
+import {
+  bindings,
+  commandIds,
+  keyHint,
+  labelOf,
+  shortcut,
+  settingsIndex,
+  modifier,
+  useCommands,
+} from './desktop/menus'
+import { useAppearance, useProjectsPane } from './desktop/Preferences'
+import { useDismissal } from './desktop/Dismissal'
+import { StatusBar } from './desktop/StatusBar'
+import { useDesktopFileDrop } from './desktop/fileDrop'
+import { useWorkspaceFocus } from './desktop/focus'
+import { ProjectList } from './desktop/ProjectList'
+import { useRunAlerts } from './desktop/Alerts'
+import { PresentationHost } from './desktop/Presentation'
+import { eventText } from './desktop/runEvents'
+import { FileSelection } from './conversation/BringWork'
+import { ProjectSources, inspectFolder, asSource } from './ProjectSources'
+import type { ProjectSource } from './platform/desktop'
+import type { Candidate } from './conversation/types'
 import './desktop.css'
 
 type Draft =
-  | { action: 'create'; title: string; question: string; folder: string; assisted?: boolean }
+  | {
+      action: 'create'
+      title: string
+      question: string
+      folder: string
+      assisted?: boolean
+      sources?: ProjectSource[]
+      candidates?: Candidate[]
+    }
   | { action: 'edit'; project: Project; question: string; reviewed?: boolean; folder?: string }
   | { action: 'locate'; location: Location; folder: string }
 
@@ -37,27 +83,54 @@ const titles = { create: 'New project', edit: 'Edit question', locate: 'Locate p
 const submissions = { create: 'Create project', edit: 'Save changes', locate: 'Locate project' }
 
 export function Desktop() {
+  useDesktopFileDrop()
+  const focusMessage = useWorkspaceFocus()
   const [projects, setProjects] = useState<Location[]>([])
+  const [memory] = useState(() => new ConversationMemory())
+  const [visits] = useState(() => new VisitLog())
+  useSyncExternalStore(visits.subscribe, visits.snapshot)
+  const [recent, showRecent] = useState(false)
+  const [unavailable, explainVisit] = useState('')
+  const [resume, go] = useState<ResumeTarget>()
+  const [, refreshDrafts] = useState(0)
+  const [chatBusy, lockChat] = useState(false)
+  // The composer may remount when its first question creates a project.
+  const [comparison, compare] = useState<ComparisonDraft>()
   const [active, setActive] = useState<Project>()
   const [files, setFiles] = useState<FileAction>()
   const [providersOpen, setProvidersOpen] = useState(false)
+  const [providerSection, setProviderSection] = useState<ProviderStatus['provider']>()
+  const [settings, changeSettings] = useState<SettingsPage>()
+  const displayOptions = useDisplay()
+  const enter = sendMode.useValue()
+  bindings.useValue()
   const [edits, setEdits] = useState<Document>()
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [latest, setLatest] = useState<Simulation>()
+  const liveRun = useRef(latest)
+  liveRun.current = latest
+  const stoppingRun = useRef(false)
   const [readyAttempt, setReadyAttempt] = useState<string>()
   const [deliveryError, setDeliveryError] = useState('')
   const [stopping, setStopping] = useState(false)
   const [settling, settle] = useState(false)
   const [draft, setDraft] = useState<Draft>()
-  const [discard, setDiscard] = useState(false)
+  const { request, dialog: confirmation } = useDismissal()
+  const [help, showHelp] = useState(false)
+  const [actions, showActions] = useState<ActionChoice[]>()
+  function findActions() {
+    showActions(commandChoices())
+  }
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
-  const [sidebar, expand] = useState(() => window.innerWidth > 860)
-  const [theme, setTheme] = useState(() => localStorage.getItem('research-theme') || 'dark')
+  const [preferenceWarning, reportPreference] = useState('')
+  const pane = useProjectsPane(reportPreference)
+  const { expanded: sidebar, expand } = pane
+  const { theme, control: appearance } = useAppearance(reportPreference)
   const dirty =
     draft?.action === 'create'
-      ? !!(draft.title || draft.question || draft.folder)
+      ? !!(draft.title || draft.question || draft.folder || draft.sources?.length)
       : draft?.action === 'edit' && draft.question !== draft.project.question
 
   async function run(operation: () => Promise<void>) {
@@ -75,21 +148,6 @@ export function Desktop() {
     void run(async () => setProjects(await desktop.list()))
   }
   useEffect(load, [])
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    localStorage.setItem('research-theme', theme)
-  }, [theme])
-  useEffect(() => {
-    if (draft || files || providersOpen) return
-    function keys(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
-        e.preventDefault()
-        expand((open) => !open)
-      } else if (e.key === 'Escape' && window.innerWidth <= 860) expand(false)
-    }
-    window.addEventListener('keydown', keys)
-    return () => window.removeEventListener('keydown', keys)
-  }, [draft, files, providersOpen])
 
   // An edit arriving during a save builds on the visible draft. Send it only
   // after the preceding revision is acknowledged by the project database.
@@ -108,7 +166,50 @@ export function Desktop() {
       .catch((e) => setSaveError(String(e)))
       .finally(() => setSaving(false))
   }, [active, edits, saving, saveError])
-  const locked = busy || !!edits || !!error || settling
+  const locked = busy || !!edits || !!error || settling || chatBusy
+  const activity: Activity = {
+    latest,
+    stop,
+    stopping,
+    started: setLatest,
+    promoted: ({ project, run }) => {
+      display(project)
+      if (run.id === latest?.id) setLatest(run)
+    },
+    error: deliveryError,
+    retry: () => setDeliveryError(''),
+  }
+  const alert = useRunAlerts(
+    activity,
+    returnTo,
+    locked || pane.overlay || !!draft || !!providersOpen || !!settings || !!files || !!comparison,
+  )
+  const owner = projects.find((p) => p.id === latest?.projectId)
+  const session = {
+    memory,
+    compare,
+    visits,
+    resume,
+    arrived: () => go(undefined),
+    draftsChanged: () => refreshDrafts((n) => n + 1),
+    activity,
+    runOwner: owner
+      ? owner.title +
+        (projects.some((p) => p.id !== owner.id && p.title === owner.title) ? ' · ' + owner.folder : '')
+      : 'another project',
+    showRun: () => {
+      if (latest && latest.id === liveRun.current?.id && latest.projectId === liveRun.current.projectId)
+        returnTo({ project: latest.projectId, run: latest.id })
+    },
+    display,
+    lock: lockChat,
+    connect: (provider?: ProviderStatus['provider']) => {
+      setProviderSection(provider)
+      setProvidersOpen(true)
+    },
+    settingsOpen: providersOpen || !!settings,
+    theme,
+  }
 
   // Mixed batches can switch between simulated and external models at each
   // step. Subscribe once per live call, independently of open editors and saves.
@@ -152,7 +253,11 @@ export function Desktop() {
           return
         }
         const { project, run } = progress
-        if (project.id === active?.id && project.revision !== active.revision) display(project)
+        if (
+          project.id === active?.id &&
+          (project.revision !== active.revision || project.journal.revision !== active.journal.revision)
+        )
+          display(project)
         setLatest((current) => (current === attempt ? run : current))
       } catch (reason) {
         setDeliveryError(String(reason))
@@ -168,54 +273,134 @@ export function Desktop() {
   }, [latest, active, locked, deliveryError, stopping, draft, files, externalAttempt, readyAttempt])
 
   async function stop(attempt: Simulation) {
-    if (attempt !== latest || attempt.state !== 'Working') return
+    const current = liveRun.current
+    if (
+      stoppingRun.current ||
+      current?.state !== 'Working' ||
+      current.id !== attempt.id ||
+      current.projectId !== attempt.projectId ||
+      current.calls !== attempt.calls
+    )
+      return
+    stoppingRun.current = true
     setStopping(true)
     setDeliveryError('')
     try {
       const stopped = await desktop.stop(attempt.projectId, attempt.id)
-      setLatest(stopped)
+      setLatest((previous) =>
+        previous?.id === stopped.id && previous.projectId === stopped.projectId ? stopped : previous,
+      )
       setStopping(false)
     } catch (reason) {
       setDeliveryError('Work paused. Could not save the stop. ' + String(reason))
+    } finally {
+      stoppingRun.current = false
     }
   }
   const menu = !sidebar && (
-    <button className="ws-icon" title="Show projects" onClick={() => expand(true)}>
+    <button
+      className="ws-icon show-projects"
+      ref={pane.toggle}
+      {...keyHint('sidebar', 'Show projects')}
+      aria-label="Show projects"
+      onClick={() => expand(true)}
+    >
       <Menu />
     </button>
-  )
-  const status = (
-    <span className="saved" role="status">
-      {saveError ? (
-        'Unsaved changes'
-      ) : edits || (busy && draft) ? (
-        <>
-          <LoaderCircle className="spin" /> Saving
-        </>
-      ) : dirty ? (
-        'Unsaved changes'
-      ) : (
-        <>
-          <Check /> Saved locally
-        </>
-      )}
-    </span>
   )
 
   function create() {
     setDraft({ action: 'create', title: '', question: '', folder: '' })
   }
+  function newConversation() {
+    setActive(undefined)
+    pane.closeOverlay()
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.question-input')?.focus())
+  }
+  async function travel(dest: Visit, step = 0) {
+    if (locked || document.querySelector('[data-unsaved=true]')) return
+    showRecent(false)
+    setBusy(true)
+    try {
+      let next: Visit | undefined = dest
+      while (next) {
+        const target: Visit = next
+        let project = active?.id === target.project ? active : undefined
+        if (!project && projects.some((p) => p.id === target.project)) {
+          try {
+            project = await desktop.open(target.project)
+          } catch {
+            /* skip an unavailable folder */
+          }
+        }
+        if (!project || !availableVisit(project, target)) {
+          visits.forget(target)
+          explainVisit('Skipped an unavailable discussion or item.')
+          next = step ? visits.peek(step) : undefined
+          continue
+        }
+        if (step) visits.restore(target)
+        else visits.visit({ ...target })
+        if (target.thread) memory.selected.set(project.id, target.thread)
+        pane.closeOverlay()
+        if (active?.id !== project.id) display(project)
+        go({ project: project.id, visit: target })
+        break
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+  const previousVisit = visits.peek(-1),
+    nextVisit = visits.peek(1)
+  useCommands({
+    recent: { run: locked || !visits.recent.length ? undefined : () => showRecent(true) },
+    back: {
+      run: !locked && previousVisit ? () => void travel(previousVisit, -1) : undefined,
+      target: String(visits.snapshot()),
+      title: previousVisit?.label,
+    },
+    forward: {
+      run: !locked && nextVisit ? () => void travel(nextVisit, 1) : undefined,
+      target: String(visits.snapshot()),
+      title: nextVisit?.label,
+    },
+    ...Object.fromEntries(
+      (Object.keys(settingsIndex) as SettingsPage[]).map((id) => [
+        id,
+        { run: locked ? undefined : () => changeSettings(id) },
+      ]),
+    ),
+    ...(!active ? { search: { run: locked ? undefined : findActions } } : {}),
+    conversation: { run: locked ? undefined : newConversation },
+    create: { run: locked ? undefined : create },
+    import: { run: locked ? undefined : () => setFiles('import') },
+    restore: { run: locked ? undefined : () => setFiles('restore') },
+    backup: { run: locked || !active ? undefined : () => setFiles('backup') },
+    export: { run: locked || !active ? undefined : () => setFiles('export') },
+    settings: { run: locked ? undefined : () => setProvidersOpen(true) },
+    sidebar: { run: () => expand(!sidebar), checked: sidebar },
+    help: { run: () => showHelp(true) },
+  })
   function edit() {
     if (active && !busy) setDraft({ action: 'edit', project: active, question: active.question })
   }
   function dismiss() {
-    setDiscard(false)
     setError('')
     setDraft(undefined)
   }
   function close() {
     if (busy) return
-    if (dirty) setDiscard(!discard)
+    if (dirty)
+      request({
+        title: 'Discard changes?',
+        detail:
+          draft?.action === 'create'
+            ? 'The new project details will be lost.'
+            : 'The saved question will be kept and your edits will be lost.',
+        action: 'Discard draft',
+        accept: dismiss,
+      })
     else dismiss()
   }
   function display(project: Project) {
@@ -226,24 +411,35 @@ export function Desktop() {
         ? list.map((p) => (p.id === id ? { id, title, folder } : p))
         : [...list, { id, title, folder }],
     )
-    if (window.innerWidth <= 860) expand(false)
   }
   function showTree(project: Project) {
+    pane.closeOverlay()
     display(project)
     setFiles(undefined)
     dismiss()
     requestAnimationFrame(() => document.querySelector<HTMLElement>('.tree-map')?.focus())
   }
-  function open(location: Location) {
+  function open(location: Location, target?: ResumeTarget) {
     void run(async () => {
       try {
         showTree(await desktop.open(location.id))
+        go(target)
       } catch (e) {
         if (active?.id === location.id) setActive(undefined)
         setDraft({ action: 'locate', location, folder: location.folder })
         throw e
       }
     })
+  }
+  function returnTo(target: ResumeTarget) {
+    if (locked) return
+    if (target.project && target.project !== active?.id) {
+      const location = projects.find((p) => p.id === target.project)
+      if (location) open(location, target)
+    } else {
+      if (!target.project) newConversation()
+      go(target)
+    }
   }
   // Only an explicit review or relocation can advance the draft's base revision.
   function review() {
@@ -262,119 +458,182 @@ export function Desktop() {
     if (draft.action === 'edit' && draft.folder !== undefined) return review()
     void run(async () => {
       if (draft.action === 'create')
-        showTree(await desktop.create(draft.folder.trim(), draft.title.trim(), draft.question.trim()))
+        showTree(
+          await desktop.create(draft.folder.trim(), draft.title.trim(), draft.question.trim(), draft.sources),
+        )
       else if (draft.action === 'locate')
         showTree(await desktop.locate(draft.location.id, draft.folder.trim()))
       else showTree(await desktop.save(draft.project.id, draft.project.revision, draft.question.trim()))
     })
   }
 
+  const secondaryButton = (id: Secondary) => {
+    const Icon = { create: Plus, import: FolderInput, restore: RotateCcw, backup: Archive, export: FileDown }[
+      id
+    ]
+    return (
+      <button
+        key={id}
+        {...keyHint(id)}
+        className="side-action"
+        disabled={locked}
+        onClick={() => (id === 'create' ? create() : setFiles(id))}
+      >
+        <Icon /> {labelOf(id)}
+      </button>
+    )
+  }
+  const moved = (id: Secondary) => displayOptions.more.includes(id)
+  const above: Secondary[] = ['create', 'import', 'restore']
+  const below: Secondary[] = active ? ['backup', 'export'] : []
+  const more = [...above, ...below].filter(moved)
   return (
-    <div
-      className={'desktop shell ' + (sidebar ? 'expanded' : '')}
-      inert={settling}
-      data-unsaved={dirty || !!edits}
-      data-busy={saving || (!!draft && busy) || settling}
-    >
-      <div className="sidebar-shade" onClick={() => expand(false)} />
-      <aside className="sidebar" inert={!sidebar}>
-        <div className="brand">
-          <img src={logo(theme)} height="27" alt="r3lemma" />
-          <button className="ws-icon" title="Collapse sidebar (Ctrl+B)" onClick={() => expand(false)}>
-            <PanelLeft />
-          </button>
-        </div>
-        <button className="side-action" disabled={locked} onClick={create}>
-          <Plus /> New project
-        </button>
-        <button className="side-action" disabled={locked} onClick={() => setFiles('import')}>
-          <FolderInput /> Import project
-        </button>
-        <button className="side-action" disabled={locked} onClick={() => setFiles('restore')}>
-          <RotateCcw /> Restore backup
-        </button>
-        <div className="side-label">
-          Projects <span>{projects.length}</span>
-        </div>
-        <div className="project-list">
-          {projects.map((p) => {
-            const selected = active?.id === p.id
-            const Icon = selected ? FolderOpen : FolderClosed
-            return (
-              <button
-                key={p.id}
-                className={'project' + (selected ? ' is-active' : '')}
-                aria-current={selected || undefined}
-                disabled={locked}
-                title={p.title + '\n' + p.folder}
-                onClick={() => open(p)}
-              >
-                <Icon size={16} />
-                <span>
-                  {p.title}
-                  <small>
-                    <bdi dir="ltr">{p.folder}</bdi>
-                  </small>
-                </span>
-              </button>
-            )
-          })}
-        </div>
-        {active && (
-          <div className="desktop-files">
-            <button className="side-action" disabled={locked} onClick={() => setFiles('backup')}>
-              <Archive /> Back up project
-            </button>
-            <button className="side-action" disabled={locked} onClick={() => setFiles('export')}>
-              <FileDown /> Export JSON
+    <PresentationHost>
+      <div
+        className={
+          'desktop shell' +
+          (sidebar ? ' expanded' : '') +
+          (pane.narrow ? ' use-overlay' : '') +
+          (pane.overlay ? ' overlay-open' : '') +
+          (pane.resizing ? ' resizing' : '')
+        }
+        style={{ ...pane.style, ...readingStyle(displayOptions) }}
+        data-contrast={displayOptions.contrast}
+        data-unsaved={dirty || !!edits}
+        data-unsubmitted={memory.dirty}
+        data-busy={saving || (!!draft && busy) || settling || chatBusy}
+      >
+        {pane.metric}
+        <div className="sidebar-shade" onClick={() => expand(false)} />
+        <span className="workspace-sr" role="status">
+          {focusMessage}
+        </span>
+        <span className="workspace-sr" role="status" aria-atomic="true" data-run-alert>
+          {alert && <span key={alert.project + alert.run + alert.kind}>{eventText[alert.kind]}</span>}
+        </span>
+        <aside id="projects-pane" aria-label="Projects" className="sidebar" inert={!sidebar}>
+          <div className="brand">
+            <img src={logo(theme)} height="27" alt="r3lemma" />
+            <button
+              className="ws-icon"
+              ref={pane.collapse}
+              {...keyHint('sidebar', 'Collapse sidebar')}
+              onClick={() => expand(false)}
+            >
+              <PanelLeft />
             </button>
           </div>
-        )}
-        <button className="side-action" disabled={locked} onClick={() => setProvidersOpen(true)}>
-          <SlidersHorizontal /> Provider settings
-        </button>
-        <div className="side-foot ws-row">
-          <span className="desktop-storage">
-            <HardDrive size={15} /> This computer
-          </span>
           <button
-            className="ws-icon"
-            title="Switch theme"
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            {...keyHint('conversation')}
+            className="side-action new-conversation"
+            disabled={locked}
+            onClick={newConversation}
           >
-            {theme === 'dark' ? <Sun /> : <Moon />}
+            <MessageSquarePlus /> New conversation
           </button>
-        </div>
-      </aside>
-      <main className="workspace">
-        {active ? (
-          <ProjectViews
-            key={active.id}
-            activity={{
-              latest,
-              stop,
-              stopping,
-              started: setLatest,
-              promoted: ({ project, run }) => {
-                display(project)
-                if (run.id === latest?.id) setLatest(run)
-              },
-              error: deliveryError,
-              retry: () => setDeliveryError(''),
-            }}
-            project={edits ?? active.document}
-            revision={active.revision}
-            update={update}
-            menu={menu}
-            status={status}
-            blocked={!!draft || !!files || providersOpen || busy || !!saveError}
-            pending={!!edits || busy}
-            editQuestion={edit}
+          {above.filter((id) => !moved(id)).map(secondaryButton)}
+          {!!more.length && (
+            <details className="more-commands">
+              <summary>More commands</summary>
+              {more.map(secondaryButton)}
+            </details>
+          )}
+          <ProjectList projects={projects} active={active?.id} locked={locked} open={open} />
+          {below.some((id) => !moved(id)) && (
+            <div className="desktop-files">{below.filter((id) => !moved(id)).map(secondaryButton)}</div>
+          )}
+          <div className="workspace-options">
+            <button
+              {...keyHint('settings')}
+              className="side-action"
+              disabled={locked}
+              onClick={() => setProvidersOpen(true)}
+            >
+              <SlidersHorizontal /> Provider settings
+            </button>
+            <button
+              className="ws-icon"
+              disabled={locked}
+              aria-label="Settings"
+              title="Settings"
+              onClick={() => changeSettings('preferences')}
+            >
+              <Settings />
+            </button>
+          </div>
+          <div className="side-foot ws-row">
+            <span className="desktop-storage">
+              <HardDrive size={15} /> This computer
+            </span>
+            {appearance}
+          </div>
+        </aside>
+        {pane.separator}
+        {recent && (
+          <Recents
+            entries={visits.recent}
+            projects={projects}
+            close={() => showRecent(false)}
+            go={(v) => void travel(v)}
           />
-        ) : (
-          <>
-            <header className="appbar">{menu} Local projects</header>
-            <div className="desktop-welcome">
+        )}
+        {unavailable && (
+          <Modal title="Navigation" close={() => explainVisit('')}>
+            <p>{unavailable}</p>
+          </Modal>
+        )}
+        {settings && (
+          <WorkspaceSettings
+            project={active}
+            initial={settings}
+            close={() => changeSettings(undefined)}
+            providers={() => {
+              changeSettings(undefined)
+              setProvidersOpen(true)
+            }}
+          />
+        )}
+        <main className="workspace" data-project={active?.id ?? ''} inert={pane.overlay}>
+          {active ? (
+            <ProjectViews
+              key={active.id}
+              snapshot={active}
+              session={session}
+              activity={activity}
+              project={edits ?? active.document}
+              revision={active.revision}
+              update={update}
+              menu={menu}
+              blocked={pane.overlay || !!draft || !!files || providersOpen || busy || !!saveError || chatBusy}
+              pending={!!edits || busy || settling}
+              editQuestion={edit}
+              askDiscard={(accept) =>
+                request({
+                  title: 'Discard inspector edits?',
+                  detail: 'Unsaved changes in this editor will be lost. Other drafts will be kept.',
+                  action: 'Discard edits',
+                  accept,
+                })
+              }
+            />
+          ) : (
+            <>
+              <header className="appbar conversation-header">
+                {menu} New conversation
+                <button className="ws-btn" disabled={locked} onClick={findActions}>
+                  Find actions
+                </button>
+              </header>
+              {actions && (
+                <Modal title="Find actions" close={() => showActions(undefined)}>
+                  <ProjectSearch
+                    id=""
+                    open={() => {}}
+                    actions={actions}
+                    close={() => showActions(undefined)}
+                  />
+                </Modal>
+              )}
               {busy && !draft ? (
                 <LoaderCircle className="spin" />
               ) : error && !draft ? (
@@ -386,108 +645,130 @@ export function Desktop() {
                   </button>
                 </>
               ) : (
-                <>
-                  <img src={mark(theme)} width="42" height="42" alt="" />
-                  <h1>{projects.length ? 'Open a project' : 'Start with a research question'}</h1>
-                  <p>
-                    {projects.length
-                      ? 'Choose a project from the sidebar to return to its tree.'
-                      : 'Name your project and choose a local folder.'}
-                  </p>
-                  {projects.length && !sidebar ? (
-                    <button className="ws-btn primary" onClick={() => expand(true)}>
-                      <FolderOpen /> View projects
-                    </button>
-                  ) : (
-                    <button className="ws-btn primary" onClick={create}>
-                      <Plus /> Create a project
-                    </button>
-                  )}
-                </>
+                <Conversation
+                  session={session}
+                  blocked={pane.overlay || locked || !!draft || !!files || providersOpen}
+                  create={create}
+                />
               )}
+            </>
+          )}
+          {preferenceWarning && (
+            <div className="preference-warning">
+              <span role="alert">{preferenceWarning}</span>
+              <button className="ws-btn" onClick={() => reportPreference('')}>
+                Dismiss
+              </button>
             </div>
-          </>
+          )}
+          <StatusBar
+            memory={memory}
+            active={active?.id}
+            projects={projects}
+            activity={activity}
+            locked={locked}
+            saving={!!edits || saving || (!!draft && busy) || chatBusy || settling}
+            failed={!!saveError}
+            open={returnTo}
+          />
+        </main>
+        {comparison && (
+          <FreshComparison
+            draft={comparison}
+            project={active}
+            session={session}
+            close={() => compare(undefined)}
+          />
         )}
-      </main>
-      {providersOpen && (
-        <ProviderSettings
-          project={active}
-          running={latest?.state === 'Working'}
-          close={() => setProvidersOpen(false)}
-        />
-      )}
-      {files && (
-        <ProjectFiles mode={files} active={active} opened={showTree} close={() => setFiles(undefined)} />
-      )}
-      {saveError && active && (
-        <Modal title="Unsaved project changes">
-          <div className="dialog-stack">
-            <p role="alert">{saveError}</p>
-            <p>
-              Your edits are still in memory. Retry after fixing the problem, or copy your draft before
-              reloading.
-            </p>
-            <details>
-              <summary>View unsaved draft</summary>
-              <textarea
-                aria-label="Unsaved draft"
-                rows={8}
-                readOnly
-                value={JSON.stringify(edits, null, 2)}
-                onFocus={(e) => e.target.select()}
-              />
-            </details>
-            <div className="ws-actions">
-              <button
-                className="ws-btn"
-                disabled={busy}
-                onClick={async () => {
-                  if (!window.confirm('Discard your unsaved edits and reload the project from disk?')) return
-                  setBusy(true)
-                  try {
-                    const loaded = await desktop.open(active.id)
-                    setEdits(undefined)
-                    setSaveError('')
-                    showTree(loaded)
-                  } catch (e) {
-                    setSaveError(String(e))
-                  } finally {
-                    setBusy(false)
+        {providersOpen && (
+          <ProviderSettings
+            initial={providerSection}
+            project={active}
+            running={latest?.state === 'Working'}
+            close={() => {
+              setProvidersOpen(false)
+              setProviderSection(undefined)
+            }}
+          />
+        )}
+        {files && (
+          <ProjectFiles mode={files} active={active} opened={showTree} close={() => setFiles(undefined)} />
+        )}
+        {saveError && active && (
+          <Modal title="Unsaved project changes">
+            <div className="dialog-stack">
+              <p role="alert">{saveError}</p>
+              <p>
+                Your edits are still in memory. Retry after fixing the problem, or copy your draft before
+                reloading.
+              </p>
+              <details>
+                <summary>View unsaved draft</summary>
+                <textarea
+                  aria-label="Unsaved draft"
+                  rows={8}
+                  readOnly
+                  value={JSON.stringify(edits, null, 2)}
+                  onFocus={(e) => e.target.select()}
+                />
+              </details>
+              <div className="ws-actions">
+                <button
+                  className="ws-btn"
+                  disabled={busy}
+                  onClick={() =>
+                    request({
+                      title: 'Reload this project?',
+                      detail: 'Reloading from disk will discard the unsaved project changes shown here.',
+                      action: 'Discard and reload',
+                      accept: async () => {
+                        setBusy(true)
+                        try {
+                          const loaded = await desktop.open(active.id)
+                          setEdits(undefined)
+                          setSaveError('')
+                          showTree(loaded)
+                        } catch (e) {
+                          setSaveError(String(e))
+                        } finally {
+                          setBusy(false)
+                        }
+                      },
+                    })
                   }
-                }}
-              >
-                Discard and reload
-              </button>
-              <button className="ws-btn primary" disabled={busy} onClick={() => setSaveError('')}>
-                Retry save
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
-      {draft?.action === 'create' && draft.assisted ? (
-        <AssistedProject
-          initial={draft}
-          close={dismiss}
-          opened={showTree}
-          manual={(fields) => setDraft({ action: 'create', ...fields })}
-        />
-      ) : (
-        draft && (
-          <Modal title={titles[draft.action]} close={close}>
-            {discard ? (
-              <div className="dialog-stack">
-                <p>Discard your unsaved changes?</p>
-                <div className="ws-actions">
-                  <button className="ws-btn" onClick={dismiss}>
-                    Discard draft
-                  </button>
-                  <button autoFocus className="ws-btn primary" onClick={() => setDiscard(false)}>
-                    Keep editing
-                  </button>
-                </div>
+                >
+                  Discard and reload
+                </button>
+                <button className="ws-btn primary" disabled={busy} onClick={() => setSaveError('')}>
+                  Retry save
+                </button>
               </div>
-            ) : (
+            </div>
+          </Modal>
+        )}
+        {draft?.action === 'create' && draft.candidates ? (
+          <FileSelection
+            rows={draft.candidates}
+            forProject
+            attach={(picked) =>
+              setDraft({
+                ...draft,
+                sources: [...(draft.sources ?? []), ...picked.map(asSource)],
+                candidates: undefined,
+              })
+            }
+            close={() => setDraft({ ...draft, candidates: undefined })}
+          />
+        ) : draft?.action === 'create' && draft.assisted ? (
+          <AssistedProject
+            initial={draft}
+            close={dismiss}
+            opened={showTree}
+            manual={(fields) => setDraft({ action: 'create', ...fields })}
+          />
+        ) : (
+          draft && (
+            <Modal title={titles[draft.action]} close={close}>
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
@@ -556,6 +837,22 @@ export function Desktop() {
                       />
                     </div>
                   )}
+                  {draft.action === 'create' && (
+                    <ProjectSources
+                      sources={draft.sources ?? []}
+                      disabled={busy}
+                      change={(sources) => {
+                        setError('')
+                        setDraft({ ...draft, sources })
+                      }}
+                      pick={(paths) =>
+                        run(async () => {
+                          const candidates = await inspectFolder(paths)
+                          if (candidates) setDraft({ ...draft, candidates })
+                        })
+                      }
+                    />
+                  )}
                   {draft.folder !== undefined && (
                     <div className="ws-field">
                       <label htmlFor="project-folder">Project folder</label>
@@ -581,7 +878,11 @@ export function Desktop() {
                         </button>
                       </div>
                       {draft.action === 'create' && (
-                        <small>Choose an existing folder for this project.</small>
+                        <small>
+                          {draft.sources?.length
+                            ? 'Choose a separate existing folder outside the source folder.'
+                            : 'Choose an existing folder for this project.'}
+                        </small>
                       )}
                     </div>
                   )}
@@ -629,10 +930,41 @@ export function Desktop() {
                   </div>
                 </fieldset>
               </form>
-            )}
+            </Modal>
+          )
+        )}
+        {help && (
+          <Modal title="Keyboard shortcuts" close={() => showHelp(false)}>
+            <dl className="shortcuts">
+              {[
+                ...commandIds.filter((id) => shortcut(id)).map((id) => [labelOf(id), shortcut(id)]),
+                ['Switch views outside editors', '1 – 4'],
+                ['Move in tree or graph', '← ↑ ↓ →'],
+                ['Open selected item', 'Enter'],
+                ['Context menu', 'Shift+F10'],
+                [
+                  'Send question',
+                  enter === 'modifier'
+                    ? modifier + 'Enter'
+                    : enter === 'multiline'
+                      ? 'Enter · multiline ' + modifier + 'Enter'
+                      : 'Enter',
+                ],
+                ['New line in question', 'Shift+Enter'],
+                ['Close the top panel or stop a live conversation', 'Esc'],
+              ].map(([label, keys]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>
+                    <kbd>{keys}</kbd>
+                  </dd>
+                </div>
+              ))}
+            </dl>
           </Modal>
-        )
-      )}
-    </div>
+        )}
+        {confirmation}
+      </div>
+    </PresentationHost>
   )
 }

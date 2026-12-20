@@ -45,13 +45,15 @@ pub struct Excerpt {
     pub title: String,
     pub text: String,
     pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locator: Option<String>,
 }
 
 fn uid() -> String {
     Uuid::new_v4().to_string()
 }
 
-fn item(id: &str, title: &str, kind: &str, updated: &str) -> Item {
+pub(super) fn item(id: &str, title: &str, kind: &str, updated: &str) -> Item {
     Item {
         id: id.into(),
         title: title.into(),
@@ -200,7 +202,7 @@ pub fn document(outline: &Outline, sources: &[Excerpt]) -> Result<Document, Stri
                     "Uses"
                 }
                 .into(),
-                locator: None,
+                locator: source.locator.clone(),
             });
         }
     }

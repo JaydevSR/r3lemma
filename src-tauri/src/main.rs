@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod placement;
 mod providers;
 mod storage;
 
@@ -89,8 +90,11 @@ async fn preview_draft(
 }
 
 #[tauri::command]
-async fn generate_draft(app: AppHandle, id: String) -> Result<storage::Outline, String> {
-    run(app, move |store| store.generate_draft(id)).await
+async fn generate_draft(
+    app: AppHandle,
+    id: String,
+) -> Result<storage::Outline, storage::DraftFailure> {
+    run(app, move |store| Ok(store.generate_draft(id))).await?
 }
 
 #[tauri::command]
@@ -109,6 +113,175 @@ async fn approve_draft(
 }
 
 #[tauri::command]
+async fn save_conversation(app: AppHandle, input: storage::Submission) -> Result<Project, String> {
+    run(app, move |store| store.save_conversation(input)).await
+}
+
+#[tauri::command]
+async fn list_device_drafts(
+    app: AppHandle,
+    project_id: String,
+    thread_id: String,
+) -> Result<storage::DraftIndex, String> {
+    run(app, move |s| s.list_device_drafts(project_id, thread_id)).await
+}
+#[tauri::command]
+async fn keep_device_draft(app: AppHandle, draft: storage::DeviceDraft) -> Result<(), String> {
+    run(app, move |s| s.keep_device_draft(draft)).await
+}
+#[tauri::command]
+async fn read_device_draft(
+    app: AppHandle,
+    id: String,
+    project_id: String,
+    thread_id: String,
+) -> Result<storage::DeviceDraft, String> {
+    run(app, move |s| s.read_device_draft(id, project_id, thread_id)).await
+}
+#[tauri::command]
+async fn delete_device_drafts(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
+    run(app, move |s| s.delete_device_drafts(ids)).await
+}
+#[tauri::command]
+async fn inspect_display_preset(
+    app: AppHandle,
+    source: String,
+) -> Result<storage::preset::Preset, String> {
+    run(app, move |_| storage::preset::read(source)).await
+}
+#[tauri::command]
+async fn export_display_preset(
+    app: AppHandle,
+    destination: String,
+    preset: storage::preset::Preset,
+) -> Result<(), String> {
+    run(app, move |_| storage::preset::write(destination, preset)).await
+}
+#[tauri::command]
+async fn select_pdf(app: AppHandle, path: String) -> Result<storage::SelectedPdf, String> {
+    run(app, move |s| s.select_pdf(path)).await
+}
+#[tauri::command]
+async fn read_pdf(app: AppHandle, token: String) -> Result<tauri::ipc::Response, String> {
+    run(app, move |s| s.read_pdf(&token))
+        .await
+        .map(tauri::ipc::Response::new)
+}
+#[tauri::command]
+async fn check_pdf(app: AppHandle, token: String) -> Result<(), String> {
+    run(app, move |s| s.read_pdf(&token).map(drop)).await
+}
+#[tauri::command]
+async fn display_pdf_page(
+    app: AppHandle,
+    token: String,
+    page: storage::PdfPage,
+) -> Result<(), String> {
+    run(app, move |s| s.display_pdf_page(&token, page)).await
+}
+#[tauri::command]
+async fn attach_pdf_passage(
+    app: AppHandle,
+    token: String,
+    choice: storage::PassageReview,
+) -> Result<storage::PdfAttachment, String> {
+    run(app, move |s| s.attach_pdf_passage(&token, choice)).await
+}
+#[tauri::command]
+async fn check_pdf_passage(
+    app: AppHandle,
+    binding: storage::PassageBinding,
+    excerpt: storage::ConversationExcerpt,
+) -> Result<(), String> {
+    run(app, move |s| s.check_pdf_passage(&binding, &excerpt)).await
+}
+#[tauri::command]
+async fn close_pdf(app: AppHandle, token: String) -> Result<(), String> {
+    run(app, move |s| s.close_pdf(&token)).await
+}
+#[tauri::command]
+async fn list_text_files(
+    app: AppHandle,
+    paths: Vec<String>,
+) -> Result<Vec<storage::Candidate>, String> {
+    run(app, move |s| s.list_text_files(paths)).await
+}
+
+#[tauri::command]
+async fn read_text_file(app: AppHandle, token: String) -> Result<storage::SelectedText, String> {
+    run(app, move |s| s.read_text_file(token)).await
+}
+
+#[tauri::command]
+async fn discussion_position(
+    app: AppHandle,
+    id: String,
+    position: Option<(String, u32)>,
+) -> Result<Option<(String, u32)>, String> {
+    run(app, move |s| s.discussion_position(id, position)).await
+}
+
+#[tauri::command]
+async fn edit_conversation(
+    app: AppHandle,
+    edit: storage::ConversationEdit,
+) -> Result<Project, String> {
+    run(app, move |s| s.edit_conversation(edit)).await
+}
+
+#[tauri::command]
+async fn preview_turn(
+    app: AppHandle,
+    request: storage::ChatRequest,
+) -> Result<storage::ChatPreview, String> {
+    run(app, move |store| store.preview_turn(request)).await
+}
+
+#[tauri::command]
+async fn send_turn(
+    app: AppHandle,
+    request: storage::ChatRequest,
+    digest: String,
+) -> Result<storage::Progress, String> {
+    run(app, move |store| store.send_turn(request, digest)).await
+}
+
+#[tauri::command]
+async fn prepare_comparison(
+    app: AppHandle,
+    request: storage::ChatRequest,
+    digest: String,
+    second_model: String,
+) -> Result<storage::ComparisonPreview, String> {
+    run(app, move |s| {
+        s.prepare_comparison(request, digest, second_model)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn review_second(
+    app: AppHandle,
+    comparison_id: String,
+) -> Result<storage::ComparisonPreview, String> {
+    run(app, move |s| s.review_second(comparison_id)).await
+}
+
+#[tauri::command]
+async fn approve_comparison(
+    app: AppHandle,
+    comparison_id: String,
+    approval: String,
+) -> Result<storage::Progress, String> {
+    run(app, move |s| s.approve_comparison(comparison_id, approval)).await
+}
+
+#[tauri::command]
+async fn cancel_comparison(app: AppHandle, comparison_id: String) -> Result<(), String> {
+    run(app, move |s| s.cancel_comparison(comparison_id)).await
+}
+
+#[tauri::command]
 async fn list_projects(app: AppHandle) -> Result<Vec<Location>, String> {
     run(app, Storage::list).await
 }
@@ -119,8 +292,12 @@ async fn create_project(
     folder: String,
     title: String,
     question: String,
+    sources: Option<Vec<storage::ProjectSource>>,
 ) -> Result<Project, String> {
-    run(app, move |store| store.create(folder, title, question)).await
+    run(app, move |store| {
+        store.create_selected(folder, title, question, sources.unwrap_or_default())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -301,6 +478,16 @@ async fn finding_handoff(
     run(app, move |s| s.handoff(record, destination, approved)).await
 }
 #[tauri::command]
+async fn reveal_location(
+    app: AppHandle,
+    id: String,
+    path: String,
+    kind: storage::LocationKind,
+) -> Result<(), String> {
+    run(app, move |store| store.reveal(&id, &path, kind)).await
+}
+
+#[tauri::command]
 async fn export_project(app: AppHandle, id: String, destination: String) -> Result<(), String> {
     run(app, move |store| store.export(id, destination)).await
 }
@@ -337,6 +524,16 @@ async fn check_inputs(
     run(app, move |store| store.check_inputs(id, paths)).await
 }
 
+struct WindowPreference(std::path::PathBuf);
+
+#[tauri::command]
+fn show_workspace(
+    window: tauri::WebviewWindow,
+    path: tauri::State<'_, WindowPreference>,
+) -> Result<(), String> {
+    placement::show(&window, path.0.clone()).map_err(|error| error.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -345,11 +542,37 @@ fn main() {
                 Some(path) if !path.is_empty() => path.into(),
                 _ => app.path().app_local_data_dir()?,
             };
+            app.manage(WindowPreference(directory.join("window.json")));
             app.manage(Storage::new(directory));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            show_workspace,
             list_projects,
+            save_conversation,
+            list_text_files,
+            select_pdf,
+            read_pdf,
+            check_pdf,
+            close_pdf,
+            display_pdf_page,
+            attach_pdf_passage,
+            check_pdf_passage,
+            inspect_display_preset,
+            export_display_preset,
+            list_device_drafts,
+            keep_device_draft,
+            read_device_draft,
+            delete_device_drafts,
+            read_text_file,
+            discussion_position,
+            edit_conversation,
+            preview_turn,
+            send_turn,
+            prepare_comparison,
+            review_second,
+            approve_comparison,
+            cancel_comparison,
             role_defaults,
             set_role,
             codex_quota,
@@ -382,6 +605,7 @@ fn main() {
             import_project,
             finding_handoff,
             export_project,
+            reveal_location,
             backup_project,
             restore_project,
             record_input,

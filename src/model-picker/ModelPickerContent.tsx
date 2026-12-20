@@ -15,7 +15,8 @@ const LEGACY_TOGGLE = 'legacy-toggle'
 
 function catalog(providers: ProviderStatus[] | undefined, simulated: string[], value: string) {
   const { provider, model, base } = parse(value)
-  const items: Item[] = simulated.map((id) => ({ key: id, id, name: id, provider: 'sim' }))
+  const simulatedItems = simulated.map((id): Item => ({ key: id, id, name: id, provider: 'sim' }))
+  const items: Item[] = value ? simulatedItems : []
   for (const p of providers ?? []) {
     if (!p.capable) continue
     const prefix = p.provider === 'local' ? 'local:' + p.port + ':' : p.provider + ':'
@@ -27,7 +28,7 @@ function catalog(providers: ProviderStatus[] | undefined, simulated: string[], v
       items.push({ key: base, id: model, name: info?.name ?? model, provider, info })
     }
   }
-  return items
+  return value ? items : [...items, ...simulatedItems]
 }
 
 function ModelListRow({
@@ -339,6 +340,7 @@ export function ModelPickerContent({
                   <button
                     type="button"
                     aria-label="Clear search"
+                    title="Clear search"
                     onClick={() => {
                       search('')
                       focusSearch()

@@ -9,7 +9,12 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
+mod chat;
 mod evidence;
+pub(super) use chat::{
+    branch_dismissal, check_decision, check_parent, validate_origins, Comparison,
+};
+pub use chat::{ChatPreview, ChatRequest, ComparisonPreview};
 pub use evidence::EvidenceReview;
 
 #[cfg(test)]
@@ -19,13 +24,15 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS work_runs (
     id TEXT PRIMARY KEY, record TEXT NOT NULL, pending TEXT NOT NULL
 ) STRICT;";
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
     id: String,
     project_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     delegated_from: Option<DelegatedFrom>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chat: Option<chat::Record>,
     started: String,
     state: String,
     skill: String,
@@ -40,16 +47,19 @@ pub struct Run {
     writes: HashMap<String, (String, String)>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DelegatedFrom {
     run_id: String,
     task_id: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Attempt {
+    // The first call uses Run.started. Older worker records have no launch time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    launched_at: Option<String>,
     request: Message,
     title: String,
     depth: Option<String>,
@@ -118,12 +128,19 @@ pub(super) fn check_providers(
         _ => &["Sim Planner", "Sim Coordinator"][..],
     };
     let manual = settings.mode == AssignmentMode::Manual
-        && matches!(scope, WorkScope::Batch | WorkScope::Retry { .. });
+        && matches!(
+            scope,
+            WorkScope::Batch | WorkScope::Selected { .. } | WorkScope::Retry { .. }
+        );
     if !settings.local_only.is_empty() && !manual && !local(&settings.model) {
         return Err("Local-only tasks require a local planner or Manual assignment.".into());
     }
     for message in messages.iter().filter(|m| {
-        m.role == "worker" && matches!(scope, WorkScope::Batch | WorkScope::Retry { .. })
+        m.role == "worker"
+            && matches!(
+                scope,
+                WorkScope::Batch | WorkScope::Selected { .. } | WorkScope::Retry { .. }
+            )
     }) {
         let id = message.task_id.as_deref().ok_or("Missing task.")?;
         if !settings
@@ -217,11 +234,11 @@ pub(super) fn delegation_source(
     task_id: &str,
 ) -> Result<(Message, String), String> {
     let (mut parent, _) = read(db, run_id)?;
-    let invalid = "Choose a completed worker answer from this project.";
+    let invalid = "Choose a completed answer from this project.";
     if parent.id != run_id || parent.project_id != project {
         return Err(invalid.into());
     }
-    let index = parent.completed_worker(task_id).ok_or(invalid)?;
+    let index = parent.completed_answer(task_id).ok_or(invalid)?;
     let attempt = parent.attempts.swap_remove(index);
     let Value::String(answer) = attempt.response else {
         return Err(invalid.into());
@@ -287,7 +304,7 @@ fn validate_settings(scope: &WorkScope, settings: &Settings, count: usize) -> Re
                     "normal" | "partial" | "noop" | "malformed" | "delayed"
                 )
         }
-        WorkScope::Batch | WorkScope::Retry { .. } => {
+        WorkScope::Batch | WorkScope::Selected { .. } | WorkScope::Retry { .. } => {
             if count < 2 {
                 return Err("Mark at least one unfinished task.".into());
             }
@@ -437,10 +454,17 @@ impl Run {
             })
     }
 
-    // History can also come from a backup. A task ID must identify exactly
-    // one dispatched worker, even when the rest of the batch was interrupted.
-    fn completed_worker(&self, task_id: &str) -> Option<usize> {
-        if !self.is_batch() || task_id.is_empty() || self.calls > self.attempts.len() {
+    // History can also come from a backup. Each task or turn ID must
+    // identify exactly one original answer, including in an interrupted batch.
+    fn completed_answer(&self, task_id: &str) -> Option<usize> {
+        let conversation = self.chat.is_some()
+            && self.state == "Completed"
+            && self.delegated_from.is_none()
+            && self.attempts.len() == 1;
+        if (!self.is_batch() && !conversation)
+            || task_id.is_empty()
+            || self.calls > self.attempts.len()
+        {
             return None;
         }
         let mut matches = self
@@ -451,7 +475,12 @@ impl Run {
         let (index, attempt) = matches.next()?;
         (matches.next().is_none()
             && index < self.calls
-            && attempt.request.role == "worker"
+            && attempt.request.role
+                == if conversation {
+                    "conversation"
+                } else {
+                    "worker"
+                }
             && attempt.state == "Completed"
             && !attempt.request.text.trim().is_empty()
             && attempt
@@ -477,7 +506,9 @@ impl Run {
         let settings = preview.settings;
         validate_settings(scope, &settings, preview.messages.len())?;
         let delegated_from = match scope {
-            WorkScope::Delegate { run_id, task_id } => Some(DelegatedFrom {
+            WorkScope::Delegate {
+                run_id, task_id, ..
+            } => Some(DelegatedFrom {
                 run_id: run_id.clone(),
                 task_id: task_id.clone(),
             }),
@@ -500,6 +531,7 @@ impl Run {
             };
             let first = attempts.is_empty();
             attempts.push(Attempt {
+                launched_at: None,
                 request,
                 title,
                 depth,
@@ -538,7 +570,7 @@ impl Run {
                     Value::Null
                 }
             }
-            WorkScope::Batch | WorkScope::Retry { .. } => {
+            WorkScope::Batch | WorkScope::Selected { .. } | WorkScope::Retry { .. } => {
                 if settings.mode == AssignmentMode::Manual {
                     attempts.remove(0);
                     for a in &mut attempts {
@@ -567,6 +599,7 @@ impl Run {
                 id: uid(),
                 project_id: doc.id.clone(),
                 delegated_from,
+                chat: None,
                 started: now(),
                 state: "Working".into(),
                 skill: context::SKILL.into(),
@@ -619,6 +652,10 @@ impl Run {
     }
 
     fn apply(&mut self, doc: &mut Document, index: usize) -> Result<bool, String> {
+        if let Some(record) = &mut self.chat {
+            record.accept(&mut self.attempts[index], doc)?;
+            return Ok(false);
+        }
         let call = &self.attempts[index];
         if self.delegated_from.is_some() {
             // A review uses the worker response schema but never owns a task.
@@ -771,6 +808,7 @@ impl Run {
             return (Value::Null, changed);
         }
         if let Some(next) = self.attempts.get_mut(self.calls) {
+            next.launched_at = Some(now());
             next.state = "Working".into();
             self.calls += 1;
             return (
@@ -885,6 +923,7 @@ impl Storage {
                     a.model = model.clone();
                 }
                 run.calls = 2;
+                run.attempts[1].launched_at = Some(now());
                 run.state = "Working".into();
                 run.attempts[1].state = "Working".into();
                 if simulated(&run.attempts[1].model) {
@@ -984,6 +1023,9 @@ impl Storage {
                     Some(outcome) => outcome.clone(),
                     None => return Ok((run, false)),
                 },
+                None if run.chat.is_some() => Ok(json!({
+                    "answer": "Simulation only. This demonstrates saving a reply. No model evaluated your question or evidence."
+                })),
                 None => Ok(pending),
             };
             run.attempts[attempt - 1].usage = live
@@ -998,6 +1040,9 @@ impl Storage {
                     (Value::Null, false)
                 }
             };
+            if let Some(record) = &run.chat {
+                record.deliver(&run, &mut p.journal, db)?;
+            }
             save(db, &run, &pending)?;
             Ok((run, changed))
         })?;
@@ -1046,13 +1091,13 @@ impl Storage {
                 return Err("Wait for this project’s run to finish.".into());
             }
             let index = run
-                .completed_worker(&task_id)
-                .ok_or("Select a completed worker result.")?;
+                .completed_answer(&task_id)
+                .ok_or("Select a completed answer.")?;
             let attempt = &mut run.attempts[index];
             if attempt.finding_id.is_some() {
                 return Ok((run, false));
             }
-            let review = attempt.compare_evidence(&p.document, &run_id)?;
+            let review = attempt.compare_evidence(&p.document, &run_id, run.chat.as_ref())?;
             if let Some(reason) = review.blocked {
                 return Err(reason);
             }
@@ -1078,6 +1123,12 @@ impl Attempt {
             .as_ref()
             .ok_or("This result has no source.")?;
         let evidence = &self.request.evidence_ids;
+        let conversation = self.request.role == "conversation";
+        let title = if conversation {
+            "Finding from conversation".to_owned()
+        } else {
+            self.title.clone()
+        };
         let finding_id = uid();
         let stamp = now();
         let origin = json!({
@@ -1086,7 +1137,7 @@ impl Attempt {
         doc.items.push(Item {
             id: finding_id.clone(),
             kind: "Result".into(),
-            title: self.title.clone(),
+            title: title.clone(),
             status: "In review".into(),
             parent_id: None,
             objective: String::new(),
@@ -1095,10 +1146,17 @@ impl Attempt {
             updated: stamp.clone(),
             tasks: vec![],
             comments: vec![],
-            history: vec![entry(format!(
-                "Promoted for review from “{}” · {} · run {run_id} · task {task_id}",
-                self.title, self.model
-            ))],
+            history: vec![entry(if conversation {
+                format!(
+                    "Promoted for review from a conversation · {} · run {run_id} · turn {task_id}",
+                    self.model
+                )
+            } else {
+                format!(
+                    "Promoted for review from “{}” · {} · run {run_id} · task {task_id}",
+                    self.title, self.model
+                )
+            })],
             context_ids: Some(evidence.clone()),
             extra: [("origin".into(), origin)].into_iter().collect(),
         });
@@ -1107,7 +1165,7 @@ impl Attempt {
             from: source.clone(),
             to: finding_id.clone(),
             label: "Reports".into(),
-            locator: Some(self.title.clone()),
+            locator: Some(title),
         });
         for id in evidence {
             doc.links.push(Link {
@@ -1165,9 +1223,9 @@ pub(super) fn read_history(
         let Some(origin) = &run.delegated_from else {
             continue;
         };
-        let invalid = "Invalid run history. Check the original worker answer.";
+        let invalid = "Invalid run history. Check the original answer.";
         let parent = runs.get(&origin.run_id).ok_or(invalid)?;
-        let index = parent.completed_worker(&origin.task_id).ok_or(invalid)?;
+        let index = parent.completed_answer(&origin.task_id).ok_or(invalid)?;
         let source = &parent.attempts[index].request;
         let [review] = run.attempts.as_slice() else {
             return Err(invalid.into());

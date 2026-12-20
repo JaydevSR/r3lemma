@@ -1,10 +1,14 @@
-//! Compare the evidence in a completed worker's request, independently of
+//! Compare the evidence in a completed answer's request, independently of
 //! what is marked or selected for a future batch.
 use super::*;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EvidenceReview {
+    // Populated only for the explicit comparison. Never part of reminder
+    // identities, promotion approval or the scientific document.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    inspection: Option<Value>,
     pub(super) blocked: Option<String>,
     pub(super) digest: Option<String>,
     changes: Vec<Change>,
@@ -27,6 +31,7 @@ impl Attempt {
         &self,
         doc: &Document,
         run_id: &str,
+        chat: Option<&chat::Record>,
     ) -> Result<EvidenceReview, String> {
         let request = &self.request;
         let unavailable =
@@ -51,13 +56,46 @@ impl Attempt {
         let items: HashMap<_, _> = doc.items.iter().map(|i| (i.id.as_str(), i)).collect();
         let links: HashMap<_, _> = doc.links.iter().map(|l| (l.id.as_str(), l)).collect();
         let mut blocked = None;
-        if !items
-            .get(target)
-            .is_some_and(|item| item.tasks.iter().any(|t| t.id == task))
+        if chat.is_some() && !items.contains_key(target) {
+            blocked = Some(
+                "The destination section is missing. This answer remains in the conversation."
+                    .into(),
+            );
+        } else if chat.is_none()
+            && !items
+                .get(target)
+                .is_some_and(|item| item.tasks.iter().any(|t| t.id == task))
         {
             blocked = Some("The original task is missing. The answer remains in Runs.".into());
         }
         let mut changes = vec![];
+        if let Some(record) = chat {
+            for (id, title, body, locator) in record.excerpts() {
+                if let Some(source) = doc.items.iter().find(|i| {
+                    i.extra
+                        .get("excerptOrigin")
+                        .is_some_and(|o| o["turnId"] == task && o["excerptId"] == id)
+                }) {
+                    let current = source
+                        .extra
+                        .get("locator")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    if body != source.summary || locator != current || title != source.title {
+                        changes.push(Change {
+                            name: source.title.clone(),
+                            item_id: Some(source.id.clone()),
+                            recorded: Some(format!("{title} · {locator}\n{body}")),
+                            current: Some(format!(
+                                "{} · {current}\n{}",
+                                source.title, source.summary
+                            )),
+                            current_revision: Some(source.updated.clone()),
+                        });
+                    }
+                }
+            }
+        }
         for (index, source) in inputs.iter().enumerate() {
             let recorded = request.evidence_excerpts.get(index);
             let id = source.id.as_str();
@@ -66,11 +104,30 @@ impl Attempt {
                     return Err(unavailable.into());
                 }
                 let item = items.get(id);
-                let current = item.map(|i| context::item_text(i));
+                let mut current = item.map(|i| context::item_text(i));
+                let mut recorded_text = recorded.cloned();
                 // A timestamp also changes for comments, task status and run
                 // bookkeeping. Prefer the actual text that reached the worker.
                 if let Some(item) = item {
-                    if recorded.map_or(item.updated == source.revision, |old| {
+                    if let Some(chat) = chat {
+                        let before = chat.project_locator(id).ok_or(unavailable)?;
+                        let now = item
+                            .extra
+                            .get("locator")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
+                        if item.updated == source.revision
+                            && before == now
+                            && recorded == current.as_ref()
+                        {
+                            continue;
+                        }
+                        let display = |revision: &str, locator: &str, text: &str| {
+                            format!("Revision {revision} · {locator}\n{text}")
+                        };
+                        recorded_text = recorded.map(|s| display(&source.revision, before, s));
+                        current = current.map(|s| display(&item.updated, now, &s));
+                    } else if recorded.map_or(item.updated == source.revision, |old| {
                         Some(old) == current.as_ref()
                     }) {
                         continue;
@@ -86,7 +143,7 @@ impl Attempt {
                         .or_else(|| recorded.and_then(|t| t.lines().next()).map(String::from))
                         .unwrap_or_else(|| format!("Missing item · {id}")),
                     item_id: item.map(|i| i.id.clone()),
-                    recorded: recorded.cloned(),
+                    recorded: recorded_text,
                     current,
                     current_revision: item.map(|i| i.updated.clone()),
                 }
@@ -121,6 +178,7 @@ impl Attempt {
             )
         });
         Ok(EvidenceReview {
+            inspection: None,
             blocked,
             digest,
             original_request: (legacy && !changes.is_empty()).then(|| request.text.clone()),
@@ -141,7 +199,8 @@ impl Storage {
         let mut db = open_database(&location.folder, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         let tx = db.transaction().map_err(error)?;
         let project = read_project(&tx, location)?;
-        let missing = "The original worker request is unavailable in this project. JSON exports omit run history.";
+        let missing =
+            "The original request is unavailable in this project. JSON exports omit run history.";
         if !tx.table_exists(None, "work_runs").map_err(error)? {
             return Err(missing.into());
         }
@@ -149,11 +208,28 @@ impl Storage {
         if run.project_id != id || run.id != run_id {
             return Err(missing.into());
         }
-        let attempt = &run.attempts[run.completed_worker(&task_id).ok_or(missing)?];
+        let attempt = &run.attempts[run.completed_answer(&task_id).ok_or(missing)?];
         if finding_id.is_some() && finding_id != attempt.finding_id {
             return Err(missing.into());
         }
-        attempt.compare_evidence(&project.document, &run_id)
+        let mut review = attempt.compare_evidence(&project.document, &run_id, run.chat.as_ref())?;
+        if !review.changes.is_empty() {
+            let revisions: HashMap<_, _> = attempt
+                .request
+                .sources
+                .iter()
+                .map(|s| (&s.id, &s.revision))
+                .collect();
+            let answer = attempt
+                .response
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| attempt.response.to_string());
+            review.inspection = Some(
+                json!({"title":attempt.title,"request":attempt.request.text,"answer":answer,"revisions":revisions}),
+            );
+        }
+        Ok(review)
     }
 }
 
@@ -174,10 +250,10 @@ impl Storage {
                 let Some(task) = a.request.task_id.as_deref() else {
                     continue;
                 };
-                if run.completed_worker(task).is_none() {
+                if run.completed_answer(task).is_none() {
                     continue;
                 }
-                let Ok(review) = a.compare_evidence(&p.document, &run.id) else {
+                let Ok(review) = a.compare_evidence(&p.document, &run.id, None) else {
                     continue;
                 };
                 if review.changes.is_empty() && review.blocked.is_none() {

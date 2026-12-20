@@ -72,7 +72,7 @@ function SearchBox({
         }}
       />
       {value && (
-        <button aria-label="Clear search" onClick={() => change('')}>
+        <button aria-label="Clear search" title="Clear search" onClick={() => change('')}>
           <X size={14} />
         </button>
       )}
@@ -308,10 +308,20 @@ export function Knowledge({ project, selected, onSelect, onOpen, onAdd, onLink }
     }
   }
   function arrow(event: KeyboardEvent) {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented || !active) return
-    const targetElement = event.target as HTMLElement
     if (
-      document.querySelector('[role=dialog],dialog[open]') ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.defaultPrevented ||
+      !active
+    )
+      return
+    const targetElement = event.target as HTMLElement
+    if(targetElement.closest('.desktop') && !targetElement.closest('.kg-root')) return
+    if (
+      document.querySelector('[role=dialog],dialog[open],.desktop.overlay-open') ||
       targetElement.closest('input,textarea,select,[contenteditable=true]')
     )
       return
@@ -554,16 +564,16 @@ export function Knowledge({ project, selected, onSelect, onOpen, onAdd, onLink }
           </div>
         )}
         <div className="kg-zoom">
-          <button aria-label="Zoom out" onClick={() => zoom(0.8)}>
+          <button aria-label="Zoom out" title="Zoom out (-)" onClick={() => zoom(0.8)}>
             <Minus size={16} />
           </button>
           <button title="Actual size" onClick={() => zoom(1 / camera.scale)}>
             {Math.round(camera.scale * 100)}%
           </button>
-          <button aria-label="Zoom in" onClick={() => zoom(1.25)}>
+          <button aria-label="Zoom in" title="Zoom in (+)" onClick={() => zoom(1.25)}>
             <Plus size={16} />
           </button>
-          <button aria-label="Fit graph" title="Fit graph" onClick={() => setCamera(fit)}>
+          <button aria-label="Fit graph" title="Fit graph (0)" onClick={() => setCamera(fit)}>
             <Maximize size={15} />
           </button>
         </div>
@@ -691,6 +701,7 @@ export function References({ project, onOpen, onAdd, onLink, onSelect, selected 
                         className="kg-book"
                         onClick={() => toggle(ref.id, 'Links')}
                         aria-label={'Show usage for ' + ref.title}
+                        title={'Show usage for ' + ref.title}
                         aria-expanded={expanded}
                       >
                         <BookOpen size={18} />
@@ -758,7 +769,7 @@ export function References({ project, onOpen, onAdd, onLink, onSelect, selected 
                             }[open.group]
                           }
                         </b>
-                        <button aria-label="Close usage" onClick={() => setOpen(null)}>
+                        <button aria-label="Close usage" title="Close usage" onClick={() => setOpen(null)}>
                           <X size={15} />
                         </button>
                       </div>

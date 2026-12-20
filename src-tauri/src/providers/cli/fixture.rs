@@ -176,7 +176,15 @@ fn main() {
           {"slug":"private","visibility":"hide"},
           {"slug":"--flag","visibility":"list"}
         ]}"#;
-        println!("{metadata}");
+        if bin.join("pair-small-window").exists() {
+            println!("{}", metadata.replacen(
+                r#""models":["#,
+                r#""models":[{"slug":"ui-pair-capacity","display_name":"Limited","visibility":"list","context_window":5000},"#,
+                1,
+            ));
+        } else {
+            println!("{metadata}");
+        }
         return;
     }
     if args == ["features", "list"] {
@@ -274,6 +282,14 @@ fn main() {
         .unwrap();
     }
     match model.as_str() {
+        "ui-presentation" => {
+            for _ in 0..400 {
+                if bin.join("presentation-release").exists() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
         "ui-slow" | "stalled" => std::thread::sleep(Duration::from_secs(30)),
         "malformed" => return println!("private diagnostic"),
         "quota" => {
@@ -285,7 +301,11 @@ fn main() {
         _ => {}
     }
     let response = fs::read_to_string(bin.join(format!("{model}.json"))).unwrap();
-    if claude {
+    if claude && model == "ui-pair-b" {
+        println!(
+            r#"{{"is_error":false,"usage":{{"input_tokens":231,"output_tokens":46}},"structured_output":{response}}}"#
+        );
+    } else if claude {
         println!(r#"{{"is_error":false,"structured_output":{response}}}"#);
     } else {
         println!("{response}");

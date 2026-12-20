@@ -4,7 +4,7 @@ The [desktop workflow](../.github/workflows/desktop.yml) builds on Windows, macO
 
 ## Package a local build
 
-Follow the [build instructions](../README.md#build-from-source) on the target operating system. Run the command for that platform after `npm run desktop:build`. The [installer configuration](../src-tauri/installer.conf.json) supplies the display name, icons and notices. Bundling keeps the application identifier and project storage unchanged.
+Follow the [build instructions](../README.md#build-from-source) on the target operating system. To reproduce the workflow, use Node.js 22 (22.13 or newer), Rust 1.100.1, `npm ci` and `npm run desktop:build -- -- --locked`. On macOS, set `MACOSX_DEPLOYMENT_TARGET=12.3` before building. Run the command for that platform below. The [installer configuration](../src-tauri/installer.conf.json) supplies the display name, icons and notices. Bundling keeps the application identifier and project storage unchanged.
 
 | Target | Command |
 | --- | --- |
@@ -13,6 +13,10 @@ Follow the [build instructions](../README.md#build-from-source) on the target op
 | Linux | `npm run desktop:bundle -- --bundles deb,rpm` |
 
 Look in `src-tauri/target/release/bundle/`. Windows Setup installs for the current user, creates a Start menu entry and checks for WebView2. Keep the loader DLL with the portable Windows executable when the build produces one. The Mac disk image contains an application for the build machine's architecture. Linux packages use the system WebKitGTK 4.1 libraries.
+
+### Windows portable ZIP
+
+For the Windows portable archive, run `./scripts/portable.ps1 -Destination artifacts` with an existing destination after the release build. The archive is created once and the script refuses to overwrite an existing ZIP. It includes the executable, loader DLL, notices and a fixed list of resources. Check the installed and portable copies of `docs/guide.md`, the example table in `experiments/finite-size` and both files in `skills/r3lemma-handoff`. Developer walkthroughs, local tickets, recordings, profiles and feedback must stay outside the package.
 
 ## Sign for Windows
 
@@ -32,6 +36,26 @@ The workflow uses an ad hoc signature. For a verified release outside the App St
 
 ## Check the release
 
+- On Windows, point `R3LEMMA_EXE` at the extracted executable and run `npm.cmd run test:desktop` and `npm.cmd run test:branding`. To repeat just the [desktop interaction checks](../tests/desktop-experience.mjs), run `node tests/desktop.mjs --experience-only`. The harness uses temporary projects and a separate WebView2 profile.
+- Add `--file-manager` to the interaction checks to open the temporary destinations in Explorer and verify the selected JSON file. Add `--hold-save` on Node 22.13 or later to exercise window close while a second SQLite connection holds a write lock.
+- Check a physical file drop, monitor changes, OS contrast settings and keyboard menus on the target platform. Synthetic drag events, emulated display metrics and webview screenshots only cover part of these workflows.
 - Check the package versions in npm, Cargo and Tauri against the tag. When dependency versions or target platforms change, update the [JavaScript notices](../THIRD_PARTY_NOTICES.md) and [native notices](../src-tauri/notices/RUST-NOTICES.txt).
 - Test installation and launch with an isolated registry. Verify the app can create, close and reopen a project. Check removal on a disposable account.
-- Generate SHA-256 checksums **after** signing and packaging. Upload the installers and checksum file to the release, then check the downloaded files against the hashes.
+- To check the comparison separately, run `node tests/desktop.mjs --workspace-only --suite=paired,pairRecovery,pairChanges,pairInFlight,pairPassage`. These checks use stand-ins. They verify two distinct approvals, matching request text, stale inputs, partial results and recovery.
+- To test the upgrade from v0.2.0, point `R3LEMMA_V020_EXE` at the older extracted executable as well and run `node tests/desktop.mjs --upgrade-only`. The test uses disposable data.
+
+## Publish a release
+
+1. Run **Build desktop installers** for the release revision with the optional tag field empty. Check the commit SHA. Wait for all five platform jobs, including native tests after the uploads. The workflow mounts and checks both Mac images, starts each extracted Linux DEB and tests Windows installation, startup and removal.
+2. Download the five artifacts from that run. Use the architecture in the job name to name the packages below. Keep the eight packages in a dedicated directory. Review their contents and test the extracted Windows build before publishing.
+3. Generate `SHA256SUMS.txt` **after** final signing, packaging and naming. Include one lowercase SHA-256 digest, two spaces and the exact filename per line. Include only the eight packages. Check that the README links match the files.
+4. Tag the tested commit, prepare a draft GitHub release with [release notes](releases/v0.3.0.md), upload all nine files and verify their names, sizes and digests. After publishing, download the public files and verify them against both the manifest and the originals.
+5. To repeat the Windows installer check, run the workflow on the tag and put the same tag in `check_windows_tag`. This job downloads the published Setup executable and runs the installer test on a fresh Windows runner.
+
+| Workflow artifact | v0.3.0 release files |
+| --- | --- |
+| `r3lemma-windows-x64` | `r3lemma-v0.3.0-windows-x64-setup.exe`, `r3lemma-v0.3.0-windows-x64.zip` |
+| `r3lemma-macos-arm64` | `r3lemma-v0.3.0-macos-arm64.dmg` |
+| `r3lemma-macos-x64` | `r3lemma-v0.3.0-macos-x64.dmg` |
+| `r3lemma-linux-arm64` | `r3lemma-v0.3.0-linux-arm64.deb`, `r3lemma-v0.3.0-linux-arm64.rpm` |
+| `r3lemma-linux-x64` | `r3lemma-v0.3.0-linux-x64.deb`, `r3lemma-v0.3.0-linux-x64.rpm` |

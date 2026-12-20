@@ -123,6 +123,11 @@ impl Storage {
             .map_err(|e| format!("Cannot export this project. {e}"))?;
         file.persist_noclobber(path)
             .map_err(|e| format!("Choose an unused file name for the export. {e}"))?;
+        self.last_output.remember(
+            &project.location.id,
+            &destination,
+            super::LocationKind::Export,
+        );
         Ok(())
     }
 }

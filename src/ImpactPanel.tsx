@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { desktop } from './platform/desktop'
 import { Decisions } from './DecisionPanel'
 import { progress } from './decisions'
-import { readable, concerns, graph, locateQuote, pathsByTarget, type Concern, type Files } from './impact'
+import { concerns, graph, locateQuote, pathsByTarget, type Concern, type Files } from './impact'
+import { CompareConcern } from './EvidenceComparison'
 import type { Project } from './model'
 import type { ReviewProps } from './Assessment'
 
@@ -48,25 +49,25 @@ export function useImpact(project: Project) {
   const list = useMemo(() => concerns(project, files), [project, files])
   return { list, files, refresh: () => refresh((n) => n + 1) }
 }
-type Props = Pick<ReviewProps, 'project' | 'open'>
-export function Routes({ project, open, concern: c }: Props & { concern: Concern }) {
+type Props = Pick<ReviewProps, 'project' | 'open' | 'update' | 'pending'>
+export function Routes({
+  project,
+  open,
+  concern: c,
+  update,
+  pending,
+  initialCompare = false,
+}: Props & { concern: Concern; initialCompare?: boolean }) {
+  const [comparing, compare] = useState(initialCompare)
   const find = (id: string) => project.items.find((i) => i.id === id)
   return (
     <>
       <strong>
         {c.name} · {c.reason}
       </strong>
-      <details>
+      <details open={comparing} onToggle={(e) => compare(e.currentTarget.open)}>
         <summary>Compare revisions</summary>
-        {[
-          ['Recorded', c.before],
-          ['Current', c.after],
-        ].map(([label, value]) => (
-          <div key={label}>
-            <small>{label}</small>
-            <div className="evidence-text">{readable(value)}</div>
-          </div>
-        ))}
+        {comparing && <CompareConcern project={project} concern={c} update={update} pending={pending} />}
       </details>
       {[...pathsByTarget(c, project)].map(([key, paths]) => (
         <div className="review-note" key={key}>
@@ -126,7 +127,7 @@ export function Impact({ project, item, open, list, update, pending }: ReviewPro
             {progress(project, c).resolved ? 'Signed off · ' : ''}
             {c.name} · {c.reason}
           </summary>
-          <Routes project={project} open={open} concern={c} />
+          <Routes project={project} open={open} concern={c} update={update} pending={pending} />
           <Decisions project={project} update={update} pending={pending} concern={c} />
         </details>
       ))}

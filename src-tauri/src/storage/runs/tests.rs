@@ -139,6 +139,7 @@ fn delegation_uses_only_the_approved_worker_exchange_and_stays_in_history() {
     let recurse = WorkScope::Delegate {
         run_id: run.id,
         task_id: "t".into(),
+        quote: None,
     };
     assert!(store
         .work_preview(id.clone(), project.revision, recurse, None, None)
@@ -487,7 +488,7 @@ fn evidence_check(store: &Storage, batch: &Run, finding_id: Option<String>) -> E
 fn promotion_requires_the_exact_comparison_and_preserves_earlier_evidence() {
     let (tmp, store, id) = fixture();
     let (batch, _) = delegation_fixture(&store, &id);
-    let worker = &batch.attempts[batch.completed_worker("t").unwrap()];
+    let worker = &batch.attempts[batch.completed_answer("t").unwrap()];
     let promote = |digest| store.promote_result(id.clone(), batch.id.clone(), "t".into(), digest);
     assert_eq!(worker.request.evidence_excerpts.len(), 2);
     assert!(worker
@@ -907,7 +908,7 @@ fn manual_skips_planning_and_protects_local_tasks() {
         .unwrap();
     let done = step(&store, &step(&store, &run).run).run;
     assert_eq!(done.calls, 2);
-    assert_eq!(done.completed_worker("t"), Some(0));
+    assert_eq!(done.completed_answer("t"), Some(0));
     s.workers.push("codex:hosted".into());
     s.pins.insert("t".into(), "codex:hosted".into());
     assert!(!allowed(&s, "t", "codex:hosted"));

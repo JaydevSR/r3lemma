@@ -273,8 +273,38 @@ fn validated(choice: &str) -> Result<Target<'_>, String> {
     Ok(target)
 }
 
+// A backup can refer to a destination that isn't installed on this device.
+pub fn valid_conversation_model(choice: &str) -> bool {
+    choice == "Sim Analyst" || parse(choice).is_ok()
+}
+
 pub fn check(choice: &str) -> Result<(), String> {
     validated(choice).map(|_| ())
+}
+
+pub fn conversation_model<'a>(
+    choice: &str,
+    catalog: &'a [Status],
+) -> Result<Option<&'a ModelInfo>, String> {
+    let (provider, id) = match validated(choice)? {
+        Target::Cli {
+            provider, model, ..
+        } => (provider, model),
+        Target::Local(port, model) => {
+            if !catalog
+                .iter()
+                .any(|s| s.provider == "local" && s.port == Some(port))
+            {
+                return Err("The local endpoint changed. Choose the saved port and review the request again.".into());
+            }
+            ("local", model)
+        }
+    };
+    Ok(catalog
+        .iter()
+        .find(|s| s.provider == provider)
+        .and_then(|s| s.models.iter().find(|m| m.info.matches(id)))
+        .map(|m| &m.info))
 }
 
 pub fn object(properties: Value) -> Value {
@@ -286,6 +316,13 @@ pub fn work_schema(role: &str) -> Value {
     let text = json!({"type":"string"});
     let optional = json!({"type":["string","null"]});
     match role {
+        "conversation" => object(json!({
+            "answer":text, "title":optional, "topic":optional,
+            "citations":{"type":"array","items":object(json!({"id":text,"locator":text}))},
+            "suggestions":{"type":"array","items":object(json!({
+                "kind":text,"targetId":text,"revision":text,"quote":text,"text":text
+            }))}
+        })),
         "rework" => object(json!({
             "title":optional, "summary":text, "objective":optional, "guidance":optional,
             "reviewNote":optional, "addressedCommentIds":{"type":"array","items":text},
@@ -344,6 +381,13 @@ fn unwrap_work(role: &str, value: Value) -> Result<Value, String> {
     let invalid = "The provider returned an invalid response. Check structured output support.";
     let fields = value.as_object().ok_or(invalid)?;
     match role {
+        "conversation"
+            if value["answer"]
+                .as_str()
+                .is_some_and(|s| !s.trim().is_empty() && s.len() <= 100_000) =>
+        {
+            Ok(value)
+        }
         "orchestrator" if fields.len() == 1 && value["assignments"].is_array() => {
             Ok(value["assignments"].clone())
         }

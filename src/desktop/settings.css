@@ -1,0 +1,157 @@
+.desktop .workspace-options {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.workspace-options .side-action {
+  flex: 1;
+}
+.settings-layout {
+  display: grid;
+  grid-template-columns: minmax(9rem, 27%) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.settings-layout nav {
+  display: grid;
+  gap: 4px;
+  max-height: 53dvh;
+  overflow: auto;
+}
+.settings-layout nav button {
+  justify-content: start;
+  white-space: normal;
+}
+.settings-layout nav button[aria-current] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.setting-content {
+  min-width: 0;
+  max-height: 55dvh;
+  overflow: auto;
+  padding: 3px 6px;
+}
+.setting-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.setting-fields label {
+  flex: 1;
+  min-width: 120px;
+}
+.setting-content select {
+  max-width: 100%;
+}
+.reading-preview {
+  padding: 14px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  line-height: 1.55;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  border-radius: var(--radius);
+}
+.reading-preview pre {
+  overflow: auto;
+  margin: 6px 0;
+}
+.reading-preview p {
+  margin: 8px 0;
+}
+.desktop .discussion-log .conversation-width {
+  width: min(100%, var(--reading-width, 720px));
+}
+.desktop .turn .answer,
+.desktop .evidence-text,
+.desktop .ws-quote {
+  font-size: var(--reading-size, 15px);
+}
+.desktop .send-key {
+  font-size: 11px;
+  opacity: 0.9;
+}
+.desktop .origin {
+  margin-left: 5px;
+}
+@media (forced-colors: none) {
+  .desktop[data-contrast='true'],
+  .reading-preview[data-contrast='true'] {
+    --text: #fff;
+    --border: #9ca6b7;
+    --muted: #e4e9f4;
+    --faint: #d7dfef;
+    --accent: #b7d2ff;
+    --panel: #101317;
+    --bg: #060a0e;
+    color: var(--text);
+  }
+  :root[data-theme='light'] :is(.desktop, .reading-preview)[data-contrast='true'] {
+    --text: #090e18;
+    --border: #4e5e78;
+    --muted: #202d42;
+    --faint: #263850;
+    --accent: #122784;
+    --panel: #fff;
+    --bg: #fff;
+  }
+  .desktop[data-contrast='true'] :focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+@media (max-width: 760px) {
+  .settings-layout {
+    gap: 10px;
+    grid-template-columns: minmax(8rem, 28%) minmax(0, 1fr);
+  }
+  .desktop .send-key {
+    font-size: 10px;
+  }
+}
+.key-choice {
+  display: grid;
+  gap: 5px;
+  border-top: 1px solid var(--border);
+  padding-block: 9px;
+}
+.key-choice .ws-actions {
+  justify-content: start;
+  flex-wrap: wrap;
+}
+.key-choice [data-capturing] {
+  outline: 2px solid var(--accent);
+}
+.display-diff {
+  font-size: 13px;
+  margin: 0;
+}
+.display-diff div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.display-diff dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.display-diff dt {
+  color: var(--muted);
+}
+.setting-content .ws-actions {
+  flex-wrap: wrap;
+}
+.setting-content :is(input:not([type='checkbox']), select) {
+  max-width: 100%;
+  min-width: 0;
+}
+.setting-content :is(button, small, strong) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

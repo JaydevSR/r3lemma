@@ -186,6 +186,7 @@ impl Document {
             }
             super::versions::validate(item)?;
             super::review::validate(item)?;
+            super::conversation::validate_item(item)?;
             for task in &item.tasks {
                 unique(&mut tasks, &task.id, "task")?;
                 if !matches!(
@@ -376,6 +377,7 @@ pub(super) fn write_snapshot(
     doc: &Document,
     revision: i64,
     history: Vec<super::Run>,
+    journal: &super::Journal,
 ) -> Result<(), String> {
     doc.validate()?;
     let save_error = |error| format!("Cannot create the project database. {error}");
@@ -386,5 +388,6 @@ pub(super) fn write_snapshot(
         .map_err(save_error)?;
     replace_records(&tx, doc, revision).map_err(save_error)?;
     super::runs::write_history(&tx, &doc.id, history)?;
+    journal.write(&tx)?;
     tx.commit().map_err(save_error)
 }

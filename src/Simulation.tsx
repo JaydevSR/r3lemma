@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
-import { ArrowUpRight, Check, ListChecks, Plus, X } from 'lucide-react'
+import { ArrowUpRight, Check, History, Plus, X } from 'lucide-react'
 import { Usage } from './Usage'
+import { ProjectUsage } from './ProjectUsage'
+import { initialUsage } from './usageReport'
 import { AssignmentReview } from './Assignments'
 import { ResultEvidence } from './ResultEvidence'
 import { Modal } from './Dialogs'
@@ -228,6 +230,7 @@ export function RunOptions({
                 type="button"
                 className="ws-icon"
                 aria-label={'Remove worker ' + (row + 1)}
+                title={'Remove worker ' + (row + 1)}
                 onClick={() => update({ workers: s.workers.filter((_, i) => i !== index) })}
               >
                 <X />
@@ -274,7 +277,11 @@ export type Activity = {
 }
 
 export function RunHistory({
+  compare,
+  pasted,
+  usage,
   project,
+  go,
   activity,
   runId,
   taskId,
@@ -283,8 +290,12 @@ export function RunHistory({
   open,
   close,
 }: {
+  pasted: number
+  compare: () => void
+  usage?: boolean
   project: Project
   activity: Activity
+  go: (id: string) => void
   runId?: string
   taskId?: string
   pending: boolean
@@ -293,6 +304,10 @@ export function RunHistory({
   close: () => void
 }) {
   const [history, setHistory] = useState<Simulation[]>([])
+  const [report, showReport] = useState(!!usage)
+  const [filters, setFilters] = useState(initialUsage)
+  const [position, setPosition] = useState<number>()
+  const [historyError, setHistoryError] = useState('')
   const [selected, select] = useState(runId)
   const [task, choose] = useState(taskId)
   const [error, fail] = useState('')
@@ -306,10 +321,13 @@ export function RunHistory({
       .history(project.id)
       .then(
         (result) => {
-          if (active) setHistory(result)
+          if (active) {
+            setHistory(result)
+            setHistoryError('')
+          }
         },
         (reason) => {
-          if (active) fail(String(reason))
+          if (active) setHistoryError(String(reason))
         },
       )
       .finally(() => {
@@ -321,9 +339,13 @@ export function RunHistory({
   }, [project.id, latest])
   const runs = latest ? [latest, ...history.filter((r) => r.id !== latest.id)] : history
   const run = selected ? runs.find((r) => r.id === selected) : runs[0]
-  const attempt = run?.attempts.find((a) => (a.request.taskId ?? undefined) === task) ?? run?.attempts[0]
+  const attempt =
+    position != null
+      ? run?.attempts[position]
+      : (run?.attempts.find((a) => (a.request.taskId ?? undefined) === task) ?? run?.attempts[0])
   const working = activity.latest?.state === 'Working'
   function viewRun(id: string, taskId?: string) {
+    setPosition(undefined)
     select(id)
     choose(taskId)
     setChosen([])
@@ -361,231 +383,290 @@ export function RunHistory({
     }
   }
   return (
-    <Modal title="Run history" close={saving ? undefined : close}>
+    <Modal title={report ? 'Project usage' : 'Run history'} close={saving ? undefined : close}>
       <div className="dialog-stack sim-history" data-busy={saving}>
-        {error && <p role="alert">{error}</p>}
-        {activity.error && run?.id === latest?.id && (
-          <div role="alert">
-            {activity.error}
-            {!activity.stopping && (
-              <button className="ws-btn" onClick={activity.retry}>
-                Retry saving reply
-              </button>
-            )}
-          </div>
-        )}
-        {!!runs.length && (
-          <label className="ws-field">
-            {run && simulatedRun(run.settings) ? 'Simulation' : 'Run'}
-            <select value={run?.id ?? ''} onChange={(e) => viewRun(e.target.value)}>
-              {!run && <option value="">Select a saved run</option>}
-              {runs.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.delegatedFrom
-                    ? 'Review · ' + destination(r.settings.model)
-                    : r.attempts[0].request.role === 'rework'
-                      ? 'Rework · ' + r.attempts[0].title
-                      : 'Batch · ' +
-                        r.attempts.filter((a) => a.request.role === 'worker').length +
-                        ' tasks'}{' '}
-                  · {new Date(r.started).toLocaleString()} · {r.id.slice(0, 6)}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {!run || !attempt ? (
-          <p>
-            {loading
-              ? 'Reading history…'
-              : selected
-                ? 'The source run is unavailable in this project.'
-                : 'No runs yet. Save a rework or batch preview to begin.'}
-          </p>
+        <div className="ws-row">
+          <button type="button" className="ws-btn" disabled={saving} onClick={() => showReport(!report)}>
+            {report ? 'Run history' : 'Project usage'}
+          </button>
+          {!report && (
+            <button className="ws-btn" disabled={saving} onClick={compare}>
+              Compare saved answers
+            </button>
+          )}
+        </div>
+        {historyError && <p role="alert">{historyError}</p>}
+        {report ? (
+          loading ? (
+            <p>Reading history…</p>
+          ) : (
+            !historyError && (
+              <ProjectUsage
+                project={project.id}
+                runs={runs}
+                pasted={pasted}
+                filters={filters}
+                setFilters={setFilters}
+                open={(id, index) => {
+                  viewRun(id)
+                  setPosition(index)
+                  showReport(false)
+                }}
+              />
+            )
+          )
         ) : (
           <>
-            <div className="ws-row sim-progress" aria-live="polite">
-              <strong data-state={run.state}>{run.state}</strong>
-              <span>
-                {run.calls} {run.calls === 1 ? 'call' : 'calls'}
-              </span>
-              <small>
-                {run.settings.limit} maximum · {run.skill}
-              </small>
-              {run.state === 'Working' && run.id === latest?.id && (
-                <button
-                  className="ws-btn"
-                  disabled={saving}
-                  onClick={async () => {
-                    save(true)
-                    try {
-                      await activity.stop(run)
-                    } finally {
-                      save(false)
-                    }
-                  }}
-                >
-                  {activity.stopping && activity.error ? 'Retry stop' : 'Stop run'}
-                </button>
-              )}
-            </div>
-            {run.state === 'Interrupted' && (
-              <p role="status">
-                A call may have finished before the app closed. Check its outcome before retrying. Nothing
-                resumed.
-              </p>
-            )}
-            <Usage run={run} />
-            {run.state === 'Awaiting approval' && (
-              <AssignmentReview
-                key={run.id}
-                run={run}
-                started={activity.started}
-                disabled={pending || working || saving}
-              />
-            )}
-            {!!retryable.length && !working && (
-              <div className="sim-retry">
-                <strong>Choose unfinished tasks to retry</strong>
-                {retryable.map(({ request, title }) => {
-                  const id = request.taskId!
-                  return (
-                    <label className="ws-choice" key={id}>
-                      <input
-                        type="checkbox"
-                        aria-label={'Retry ' + title}
-                        checked={chosen.includes(id)}
-                        onChange={(e) =>
-                          setChosen(e.target.checked ? [...chosen, id] : chosen.filter((t) => t !== id))
-                        }
-                      />
-                      {title}
-                    </label>
-                  )
-                })}
-                <button
-                  className="ws-btn"
-                  disabled={pending || saving || !chosen.length}
-                  onClick={() => review({ kind: 'retry', runId: run.id, taskIds: chosen })}
-                >
-                  Review retry
-                </button>
-              </div>
-            )}
-            <div className="sim-grid">
-              <div className="sim-entries">
-                {run.attempts.map((a) => (
-                  <button
-                    key={a.request.taskId ?? 'lead'}
-                    aria-pressed={a === attempt}
-                    onClick={() => choose(a.request.taskId ?? undefined)}
-                  >
-                    <small>{a.model ? destination(a.model) : 'Awaiting assignment'}</small>
-                    <strong>{a.title}</strong>
-                    <span data-state={a.state}>{a.state}</span>
+            {error && <p role="alert">{error}</p>}
+            {activity.error && run?.id === latest?.id && (
+              <div role="alert">
+                {activity.error}
+                {!activity.stopping && (
+                  <button className="ws-btn" onClick={activity.retry}>
+                    Retry saving reply
                   </button>
-                ))}
+                )}
               </div>
-              <div className="dialog-stack sim-output" key={run.id + ':' + (attempt.request.taskId ?? '')}>
-                <div className="ws-row">
-                  <strong>{attempt.title}</strong>
-                  {attempt.request.itemId && (
-                    <button className="ws-btn" onClick={() => open(attempt.request.itemId!)}>
-                      View item <ArrowUpRight />
+            )}
+            {!!runs.length && (
+              <label className="ws-field">
+                {run && simulatedRun(run.settings) ? 'Simulation' : 'Run'}
+                <select value={run?.id ?? ''} onChange={(e) => viewRun(e.target.value)}>
+                  {!run && <option value="">Select a saved run</option>}
+                  {runs.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.delegatedFrom
+                        ? 'Review · ' + destination(r.settings.model)
+                        : r.chat
+                          ? 'Conversation · ' + r.attempts[0].title
+                          : r.attempts[0].request.role === 'rework'
+                            ? 'Rework · ' + r.attempts[0].title
+                            : 'Batch · ' +
+                              r.attempts.filter((a) => a.request.role === 'worker').length +
+                              ' tasks'}{' '}
+                      · {new Date(r.started).toLocaleString()} · {r.id.slice(0, 6)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {!run || !attempt ? (
+              <p>
+                {loading
+                  ? 'Reading history…'
+                  : selected
+                    ? 'The source run is unavailable in this project.'
+                    : 'No runs yet. Save a rework or batch preview to begin.'}
+              </p>
+            ) : (
+              <>
+                <div className="ws-row sim-progress" aria-live="polite">
+                  <strong data-state={run.state}>{run.state}</strong>
+                  <span>
+                    {run.calls} {run.calls === 1 ? 'call' : 'calls'}
+                  </span>
+                  <small>
+                    {run.settings.limit} maximum · {run.skill}
+                  </small>
+                  {run.state === 'Working' && run.id === latest?.id && (
+                    <button
+                      className="ws-btn"
+                      disabled={saving}
+                      onClick={async () => {
+                        save(true)
+                        try {
+                          await activity.stop(run)
+                        } finally {
+                          save(false)
+                        }
+                      }}
+                    >
+                      {activity.stopping && activity.error ? 'Retry stop' : 'Stop run'}
                     </button>
                   )}
                 </div>
-                <small>
-                  {[attempt.model && destination(attempt.model), attempt.depth].filter(Boolean).join(' · ')}
-                </small>
-                {attempt.note && <p className="sim-note">{attempt.note}</p>}
-                {typeof attempt.response === 'string' && <div className="sim-result">{attempt.response}</div>}
-                {attempt.response != null && attempt.request.role === 'rework' && (
-                  <details open={attempt.state === 'Needs review'}>
-                    <summary>
-                      {attempt.state === 'Needs review'
-                        ? 'Unapplied suggestion'
-                        : isSimulated(attempt.model)
-                          ? 'Simulated reply'
-                          : 'Provider reply'}
-                    </summary>
-                    <pre>{JSON.stringify(attempt.response, null, 2)}</pre>
-                  </details>
+                {run.state === 'Interrupted' && (
+                  <p role="status">
+                    A call may have finished before the app closed. Check its outcome before retrying. Nothing
+                    resumed.
+                  </p>
                 )}
-                {parent && (
-                  <button className="ws-btn" onClick={() => viewRun(parent.runId, parent.taskId)}>
-                    View original result <ArrowUpRight />
-                  </button>
+                <Usage run={run} />
+                {run.state === 'Awaiting approval' && (
+                  <AssignmentReview
+                    key={run.id}
+                    run={run}
+                    started={activity.started}
+                    disabled={pending || working || saving}
+                  />
                 )}
-                {!parent &&
-                  attempt.request.role === 'worker' &&
-                  attempt.request.taskId &&
-                  attempt.state === 'Completed' &&
-                  typeof attempt.response === 'string' && (
-                    <div className="sim-result-actions">
+                {!!retryable.length && !working && (
+                  <div className="sim-retry">
+                    <strong>Choose unfinished tasks to retry</strong>
+                    {retryable.map(({ request, title }) => {
+                      const id = request.taskId!
+                      return (
+                        <label className="ws-choice" key={id}>
+                          <input
+                            type="checkbox"
+                            aria-label={'Retry ' + title}
+                            checked={chosen.includes(id)}
+                            onChange={(e) =>
+                              setChosen(e.target.checked ? [...chosen, id] : chosen.filter((t) => t !== id))
+                            }
+                          />
+                          {title}
+                        </label>
+                      )
+                    })}
+                    <button
+                      className="ws-btn"
+                      disabled={pending || saving || !chosen.length}
+                      onClick={() => review({ kind: 'retry', runId: run.id, taskIds: chosen })}
+                    >
+                      Review retry
+                    </button>
+                  </div>
+                )}
+                <div className="sim-grid">
+                  <div className="sim-entries">
+                    {run.attempts.map((a) => (
                       <button
-                        className="ws-btn"
-                        disabled={saving || pending || working}
-                        onClick={() =>
-                          review({ kind: 'delegate', runId: run.id, taskId: attempt.request.taskId! })
-                        }
+                        key={a.request.taskId ?? 'lead'}
+                        aria-pressed={a === attempt}
+                        onClick={() => viewRun(run.id, a.request.taskId ?? undefined)}
                       >
-                        <ArrowUpRight /> Delegate review
+                        <small>{a.model ? destination(a.model) : 'Awaiting assignment'}</small>
+                        <strong>{a.title}</strong>
+                        <span data-state={a.state}>{a.state}</span>
                       </button>
-                      {attempt.findingId && (
-                        <button className="ws-btn" onClick={() => open(attempt.findingId!)}>
-                          <Check /> Open linked finding
+                    ))}
+                  </div>
+                  <div
+                    className="dialog-stack sim-output"
+                    key={run.id + ':' + (attempt.request.taskId ?? '')}
+                  >
+                    <div className="ws-row">
+                      <strong>{attempt.title}</strong>
+                      {attempt.request.itemId && (
+                        <button className="ws-btn" onClick={() => open(attempt.request.itemId!)}>
+                          View item <ArrowUpRight />
                         </button>
                       )}
-                      <ResultEvidence
-                        key={project.updated + ':' + pending}
-                        projectId={project.id}
-                        runId={run.id}
-                        taskId={attempt.request.taskId}
-                        findingId={attempt.findingId ?? undefined}
-                        open={open}
-                        disabled={saving || pending || working}
-                        promote={attempt.findingId ? undefined : promote}
-                      />
-                      {reviews.map((child) => (
-                        <button
-                          key={child.id}
-                          className="ws-btn"
-                          onClick={() => viewRun(child.id)}
-                          aria-label={reviews.length === 1 ? 'View review' : undefined}
-                          title={new Date(child.started).toLocaleString()}
-                        >
-                          View review · {destination(child.settings.model)} · {child.state}
-                        </button>
-                      ))}
                     </div>
-                  )}
-                <label className="ws-field">
-                  Recorded request
-                  {attempt.state === 'Not started' || attempt.state === 'Waiting' ? (
-                    <small>This call has not started.</small>
-                  ) : (
-                    <textarea aria-label="Recorded request" rows={6} readOnly value={attempt.request.text} />
-                  )}
-                </label>
-                {!!attempt.request.sources.length && (
-                  <details>
-                    <summary>Input revisions · {attempt.request.sources.length}</summary>
-                    {attempt.request.sources.map((s, i) => (
-                      <div className="sim-source" key={i}>
-                        <b>{titleOf(s.id)}</b> <code>{s.revision}</code>
-                      </div>
-                    ))}
-                  </details>
-                )}
-                {attempt.request.role === 'orchestrator' && attempt.response != null && (
-                  <details>
-                    <summary>Returned schedule</summary>
-                    <pre>{JSON.stringify(attempt.response, null, 2)}</pre>
-                  </details>
-                )}
-              </div>
-            </div>
+                    <small>
+                      {[attempt.model && destination(attempt.model), attempt.depth]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </small>
+                    {attempt.note && <p className="sim-note">{attempt.note}</p>}
+                    {typeof attempt.response === 'string' && (
+                      <div className="sim-result">{attempt.response}</div>
+                    )}
+                    {attempt.response != null && attempt.request.role === 'rework' && (
+                      <details open={attempt.state === 'Needs review'}>
+                        <summary>
+                          {attempt.state === 'Needs review'
+                            ? 'Unapplied suggestion'
+                            : isSimulated(attempt.model)
+                              ? 'Simulated reply'
+                              : 'Provider reply'}
+                        </summary>
+                        <pre>{JSON.stringify(attempt.response, null, 2)}</pre>
+                      </details>
+                    )}
+                    {parent && runs.some((r) => r.id === parent.runId && r.chat) && (
+                      <button className="ws-btn" onClick={() => go(parent.taskId)}>
+                        Return to answer
+                      </button>
+                    )}
+                    {run.chat && attempt.request.taskId && (
+                      <button className="ws-btn" onClick={() => go(attempt.request.taskId!)}>
+                        Open conversation
+                      </button>
+                    )}
+                    {parent && (
+                      <button className="ws-btn" onClick={() => viewRun(parent.runId, parent.taskId)}>
+                        View original result <ArrowUpRight />
+                      </button>
+                    )}
+                    {!parent &&
+                      (attempt.request.role === 'worker' || attempt.request.role === 'conversation') &&
+                      attempt.request.taskId &&
+                      attempt.state === 'Completed' &&
+                      typeof attempt.response === 'string' && (
+                        <div className="sim-result-actions">
+                          <button
+                            className="ws-btn"
+                            disabled={saving || pending || working}
+                            onClick={() =>
+                              review({ kind: 'delegate', runId: run.id, taskId: attempt.request.taskId! })
+                            }
+                          >
+                            <ArrowUpRight /> Delegate review
+                          </button>
+                          {attempt.findingId && (
+                            <button className="ws-btn" onClick={() => open(attempt.findingId!)}>
+                              <Check /> Open linked finding
+                            </button>
+                          )}
+                          <ResultEvidence
+                            conversation={!!run.chat}
+                            key={project.updated + ':' + pending}
+                            projectId={project.id}
+                            runId={run.id}
+                            taskId={attempt.request.taskId}
+                            findingId={attempt.findingId ?? undefined}
+                            open={open}
+                            disabled={saving || pending || working}
+                            promote={attempt.findingId ? undefined : promote}
+                          />
+                          {reviews.map((child) => (
+                            <button
+                              key={child.id}
+                              className="ws-btn"
+                              onClick={() => viewRun(child.id)}
+                              aria-label={reviews.length === 1 ? 'View review' : undefined}
+                              title={new Date(child.started).toLocaleString()}
+                            >
+                              View review · {destination(child.settings.model)} · {child.state}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    <label className="ws-field">
+                      Recorded request
+                      {attempt.state === 'Not started' || attempt.state === 'Waiting' ? (
+                        <small>This call has not started.</small>
+                      ) : (
+                        <textarea
+                          aria-label="Recorded request"
+                          rows={6}
+                          readOnly
+                          value={attempt.request.text}
+                        />
+                      )}
+                    </label>
+                    {!!attempt.request.sources.length && (
+                      <details>
+                        <summary>Input revisions · {attempt.request.sources.length}</summary>
+                        {attempt.request.sources.map((s, i) => (
+                          <div className="sim-source" key={i}>
+                            <b>{titleOf(s.id)}</b> <code>{s.revision}</code>
+                          </div>
+                        ))}
+                      </details>
+                    )}
+                    {attempt.request.role === 'orchestrator' && attempt.response != null && (
+                      <details>
+                        <summary>Returned schedule</summary>
+                        <pre>{JSON.stringify(attempt.response, null, 2)}</pre>
+                      </details>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
           </>
         )}
       </div>
@@ -610,10 +691,8 @@ export function HistoryButton({
       data-alert={!!alert}
       onClick={open}
     >
-      <ListChecks />
-      <span role="status">
-        {alert || (latest?.state === 'Working' ? 'Running · ' + latest.calls : 'Runs')}
-      </span>
+      <History />
+      <span>{alert || (latest?.state === 'Working' ? 'Running · ' + latest.calls : 'Runs')}</span>
     </button>
   )
 }

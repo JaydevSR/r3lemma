@@ -6,7 +6,7 @@
     "publisher": "Jaydev Singh Rao",
     "homepage": "https://github.com/JaydevSR/r3lemma",
     "category": "Productivity",
-    "shortDescription": "Plan papers, trace evidence and review research tasks locally.",
+    "shortDescription": "Ask research questions, keep passages and review changes to evidence.",
     "icon": [
       "icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png",
       "icons/icon.icns", "icons/icon.ico", "icons/icon.png"
@@ -15,6 +15,12 @@
       "../LICENSE": "LICENSE",
       "../BRANDING.md": "BRANDING.md",
       "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "../docs/guide.md": "docs/guide.md",
+      "../experiments/finite-size/brief.md": "experiments/finite-size/brief.md",
+      "../experiments/finite-size/measurements.csv": "experiments/finite-size/measurements.csv",
+      "../skills/initialize-research-project/SKILL.md": "skills/initialize-research-project/SKILL.md",
+      "../skills/r3lemma-handoff/SKILL.md": "skills/r3lemma-handoff/SKILL.md",
+      "../skills/r3lemma-handoff/example.md": "skills/r3lemma-handoff/example.md",
       "notices/RUST-NOTICES.txt": "RUST-NOTICES.txt"
     },
     "macOS": { "minimumSystemVersion": "12.3" },

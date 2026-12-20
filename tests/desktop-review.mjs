@@ -157,6 +157,13 @@ export async function testReview(page, directory) {
     assert.equal(await stored.count(), 0)
     await page.getByLabel('Depth for ' + task).selectOption('Quick assessment')
     await page.getByRole('dialog', { name: 'Unsaved project changes' }).waitFor()
+    await page.locator('.workspace-status .saved').filter({ hasText: 'Save failed' }).waitFor()
+    await click('Discard and reload')
+    const warning = page.getByRole('dialog', { name: 'Reload this project?' })
+    await warning.getByRole('button', { name: 'Keep editing' }).waitFor()
+    await escape()
+    await warning.waitFor({ state: 'hidden' })
+    await page.getByRole('dialog', { name: 'Unsaved project changes' }).waitFor()
     assert.equal(await modal.locator('textarea').count(), 0)
     assert.equal(await modal.locator('button').filter({ hasText: 'Save preview' }).count(), 0)
   } finally {

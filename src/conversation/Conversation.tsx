@@ -1,0 +1,1825 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useFileTarget } from '../desktop/fileDrop'
+import { Paperclip } from 'lucide-react'
+import { BringWork, FileSelection } from './BringWork'
+import type { Candidate } from './types'
+import { ArrowUp, ChevronDown, FolderOpen, MessageSquarePlus, Pencil, Plus, Save, X } from 'lucide-react'
+import { mark } from '../brand'
+import { Modal } from '../Dialogs'
+import { composingText, modalOpen, useCommands, mac, keyHint } from '../desktop/menus'
+import { sendMode } from '../desktop/reading'
+import { sendKey, sendsOnEnter } from './sendKeys'
+import { RevealLocation } from '../ProjectFiles'
+import { ProviderChoice, destination, isSimulated } from '../ProviderChoice'
+import { ProviderIcon } from '../ProviderIcon'
+import { FirstAnswer } from './FirstAnswer'
+import { PdfReader } from './PdfReader'
+import { asManual, checkedCopies, isSavedPdf, releasePassages } from './pdfPassages'
+import { names } from '../model-picker/choices'
+import { useDestination } from './useDestination'
+import { ExternalExchange } from './ExternalExchange'
+import { Example } from './Example'
+import { uid } from '../model'
+import { desktop, type Project, type Simulation } from '../platform/desktop'
+import { Request, usePreview } from './Request'
+import { SourcePicker, mentions, sourceOptions, changedSources, withSource } from './Sources'
+import { useCompletions } from './Completions'
+import type { Trigger } from './completion'
+import { TurnAnswer } from './TurnAnswer'
+import { CompareAnswers } from './CompareAnswers'
+import { AnswerActions } from './AnswerActions'
+import { AskQuote, PriorQuotes } from './AskQuote'
+import { useRecall } from './Recall'
+import { Prompts, type PromptSelection } from './Prompts'
+import { promptList, templates, slashEnabled } from './templates'
+import { ParkedDrafts } from './ParkedDrafts'
+import { useDeviceDrafts } from './deviceDrafts'
+import {
+  PasteChoice,
+  bytes,
+  pasteThreshold,
+  pastedText,
+  excerptProblem,
+  selectionForPaste,
+  type Paste,
+} from './Paste'
+import { hasDraft } from './types'
+import { Changes } from './Corrections'
+import type { Navigation, Fork } from './types'
+import { discussionPath } from './Topics'
+import { Resume } from './Resume'
+import { locatePassage, selectRange, uniqueStart } from './quote'
+import { QuoteReview } from './QuoteReview'
+import { Search } from 'lucide-react'
+import { DiscussionFind, discussionOrigin } from './DiscussionFind'
+import { Outline } from './Outline'
+import { initialView } from '../desktop/layout'
+import { root, amend } from '../workspace'
+import { blank, type Draft, type Excerpt, type Session, type Submission } from './types'
+import './conversation.css'
+
+type Props = {
+  project?: Project
+  session: Session
+  history?: Simulation[]
+  navigation?: Navigation
+  blocked: boolean
+  create?: () => void
+}
+
+export function Conversation({ project, session, history = [], navigation, blocked, create }: Props) {
+  const { memory, display, lock, activity } = session
+  const pid = project?.id ?? ''
+  const threads = project?.journal.threads ?? []
+  const [thread, select] = useState(() => {
+    const saved = project && initialView(project)
+    return (
+      memory.selected.get(pid) ??
+      (saved?.tab === 3 ? saved.target : undefined) ??
+      project?.journal.turns.at(-1)?.threadId ??
+      ''
+    )
+  })
+  const turns = project?.journal.turns.filter((t) => t.threadId === thread) ?? []
+  const key = pid + '/' + thread
+  const [, refresh] = useState(0)
+  const [retrying, retry] = useState<Draft>()
+  const draft = retrying ?? memory.drafts.get(key) ?? blank()
+  const discussion = threads.find((t) => t.id === thread)
+  const fork = draft.fork ?? discussion?.fork
+  const org = project?.journal.organization
+  const path = project ? discussionPath(project.journal, thread, draft.fork) : []
+  const branches = [...memory.drafts.entries()].filter(([id, d]) => id.startsWith(pid + '/') && d.fork)
+  if (!memory.drafts.has(key)) memory.drafts.set(key, draft)
+  const choice = useDestination(session, pid, key)
+  const enter = sendMode.useValue()
+  const shortcut = sendKey(enter, draft.question, mac)
+  const [dialog, show] = useState<
+    | 'excerpt'
+    | 'folder'
+    | 'rename'
+    | 'copy'
+    | 'paste'
+    | 'example'
+    | 'first'
+    | 'pdf'
+    | 'import'
+    | 'attachments'
+    | 'sources'
+    | 'parked'
+    | 'prompts'
+    | 'large'
+    | 'files'
+    | 'readonly'
+    | 'undo'
+  >()
+  const [candidates, list] = useState<Candidate[]>([])
+  const [initial, importText] = useState('')
+  const [editing, edit] = useState<Excerpt>()
+  const [paste, setPaste] = useState<Paste>()
+  const [reversible, rememberPaste] = useState<{ paste: Paste; id: string }>()
+  const [includeExcerpt, include] = useState(true)
+  const excerptError = editing && dialog === 'excerpt' ? excerptProblem(editing, draft.excerpts) : ''
+  const [quote, stageQuote] = useState<Fork>()
+  const [prompt, selectPrompt] = useState<PromptSelection>()
+  const passage = useRef<{ key: string; text: string }>(undefined)
+  const prompts = promptList(templates.useValue())
+  const slash = slashEnabled.useValue()
+  const [parkedFocus, focusParked] = useState<string>()
+  const alternatives = [...memory.parked.values()].filter((d) => d.key === key)
+  const parentThread = draft.fork && project?.journal.turns.find((t) => t.id === draft.fork?.turnId)?.threadId
+  const device = useDeviceDrafts(pid, parentThread ?? thread)
+  const hasSaved = !!device.index?.here.length
+  const canManageDrafts =
+    hasDraft(draft) ||
+    !!alternatives.length ||
+    hasSaved ||
+    !!device.error ||
+    (!pid && !!device.index?.ids.length)
+  function showParked() {
+    device.reload()
+    focusParked(undefined)
+    show('parked')
+  }
+  const originalExcerpt = useRef<Excerpt>(undefined)
+  const [error, warn] = useState('')
+  const [saving, setSaving] = useState(false)
+  const submitting = useRef(false)
+  const composer = useRef<HTMLTextAreaElement>(null)
+  const area = useRef<HTMLDivElement>(null)
+  const [finder, find] = useState<{ key: string; restore: () => void }>()
+  const [outline, showOutline] = useState(false)
+  const [reading, read] = useState(false)
+  const [expanded, expand] = useState<string[]>([])
+  const [position, returnHere] = useState<{ restore: () => void }>()
+  const readingOrigin = useRef<() => void>(undefined)
+  function openOutline() {
+    if (!area.current) return
+    readingOrigin.current = discussionOrigin(area.current)
+    showOutline(true)
+  }
+  function startFind() {
+    if (finder?.key === key) {
+      document.querySelector<HTMLInputElement>('.discussion-find input')?.select()
+    } else if (area.current) find({ key, restore: discussionOrigin(area.current) })
+  }
+  const [restored, restore] = useState(!pid || memory.selected.has(pid) || !threads.length)
+  useEffect(() => {
+    if (restored || !pid) return
+    let active = true
+    desktop
+      .position(pid)
+      .then((position) => {
+        if (!active || !position || memory.selected.has(pid) || !threads.some((t) => t.id === position[0]))
+          return
+        memory.scroll.set(pid + '/' + position[0], position[1])
+        changeThread(position[0])
+      })
+      .catch((e) => warn(String(e)))
+      .finally(() => {
+        if (active) restore(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [pid, restored])
+  useEffect(() => {
+    if (
+      !restored ||
+      !project ||
+      !turns.length ||
+      !area.current ||
+      (!history.length && turns.some((t) => t.runs.length) && !activity.latest)
+    )
+      return
+    const list = area.current
+    const offset = memory.scroll.get(key)
+    if (!navigation?.jump && offset !== undefined) list.scrollTop = offset
+    else if (!navigation?.jump && offset === undefined) list.scrollTop = list.scrollHeight
+    let timer: number
+    let dirty = false
+    const persist = () => {
+      dirty = false
+      void desktop
+        .position(pid, [thread, Math.max(0, Math.round(memory.scroll.get(key) ?? list.scrollTop))])
+        .catch((e) => warn(String(e)))
+    }
+    const moved = () => {
+      dirty = true
+      memory.scroll.set(key, list.scrollTop)
+      window.clearTimeout(timer)
+      timer = window.setTimeout(persist, 180)
+    }
+    moved()
+    list.addEventListener('scroll', moved)
+    return () => {
+      window.clearTimeout(timer)
+      list.removeEventListener('scroll', moved)
+      if (dirty) persist()
+    }
+  }, [key, restored, history])
+  const ready = !blocked && !saving
+  const [notice, announce] = useState('')
+  const [previous, compare] = useState<string>()
+  const [pair, viewPair] = useState<string>()
+  const needsFiles = draft.excerpts.some(
+    (e) =>
+      draft.needsFiles?.includes(e.id) &&
+      (!retrying || (!draft.onlyQuestion && !draft.excluded?.includes(e.id))),
+  )
+  const request = {
+    input: input(),
+    model: choice.model,
+    inherit: choice.inherit,
+    excluded: draft.excluded,
+    onlyQuestion: draft.onlyQuestion,
+    projectSources: draft.projectSources,
+    retryRun: draft.retryRun,
+    section: navigation?.section,
+    files: draft.files,
+    pdfs: draft.pdfs,
+  }
+  const {
+    preview,
+    problem,
+    pending,
+    refresh: refreshPreview,
+  } = usePreview(request, project, !session.settingsOpen && !choice.error && !needsFiles)
+  const staleSources = changedSources(project, draft, preview)
+  const mustReview = !draft.onlyQuestion && !!staleSources.length
+  const suggest = mentions.useValue()
+  const recall = useRecall(draft, turns, ready && !retrying, (question) => patch({ question }))
+  function chooseSource(id: string, token?: Trigger) {
+    const item = project?.document.items.find((i) => i.id === id)
+    if (!item || !ready || retrying || (token && token.text !== draft.question)) return
+    const question = token
+      ? draft.question.slice(0, token.start) + draft.question.slice(token.end)
+      : draft.question
+    patch({ ...withSource(draft, id, item), question })
+    show(undefined)
+    requestAnimationFrame(() => {
+      composer.current?.focus({ preventScroll: true })
+      if (token) composer.current?.setSelectionRange(token.start, token.start)
+    })
+  }
+  function openPrompt(id?: string, token?: Trigger) {
+    const field = composer.current
+    if (!field || !ready || retrying) return
+    selectPrompt({
+      id,
+      draft: draft.id,
+      question: draft.question,
+      start: token?.start ?? field.selectionStart,
+      end: token?.end ?? field.selectionEnd,
+      quote: passage.current?.key === key ? passage.current.text : undefined,
+    })
+    show('prompts')
+  }
+  const completion = useCompletions(
+    draft.question,
+    suggest && !!project && !retrying && ready,
+    (token) =>
+      token.kind === 'source'
+        ? project
+          ? sourceOptions(project, token.query)
+          : []
+        : prompts
+            .filter(
+              (p) =>
+                p.slug.startsWith(token.query.toLowerCase()) ||
+                p.name.toLowerCase().startsWith(token.query.toLowerCase()),
+            )
+            .map((p) => ({ id: p.id, label: p.name, detail: '/' + p.slug })),
+    (id, token) => (token.kind === 'source' ? chooseSource(id, token) : openPrompt(id, token)),
+    slash && !retrying && ready,
+  )
+  const working = activity.latest?.state === 'Working'
+  const canCompare = ready && (!!preview || pending) && !working && !retrying && !mustReview && !needsFiles
+  const eligible = turns
+    .flatMap((turn) =>
+      turn.runs
+        .map((id) => (activity.latest?.id === id ? activity.latest : history.find((r) => r.id === id)))
+        .filter((run): run is Simulation => !!run?.chat && run.state === 'Completed' && !run.delegatedFrom)
+        .map((run) => ({ turn, run })),
+    )
+    .at(-1)
+  useCommands({
+    freshComparison: {
+      run: canCompare ? startComparison : undefined,
+      target: key + '/' + draft.id + '/' + choice.model,
+      reason: working ? 'Finish the current run first.' : 'Enter a new question and choose a model first.',
+    },
+    parkDraft: {
+      run: ready && !retrying && canManageDrafts ? showParked : undefined,
+      target: key,
+      aliases: 'saved device drafts',
+    },
+    prompts: {
+      run: ready && !retrying ? () => openPrompt() : undefined,
+      target: key + '/' + draft.id,
+      aliases: 'manage templates reusable prompts',
+      entries: prompts.map((p) => ({
+        id: 'prompt/' + p.id,
+        label: 'Insert prompt · ' + p.name,
+        aliases: 'template /' + p.slug,
+        run: () => openPrompt(p.id),
+      })),
+    },
+  })
+  useCommands(
+    navigation
+      ? {
+          addSource: { run: ready && !retrying ? () => show('sources') : undefined, target: key },
+          findDiscussion: { run: ready && turns.length ? startFind : undefined, target: key },
+          outline: {
+            run: ready && turns.length ? openOutline : undefined,
+            target: key,
+            aliases: 'jump question long discussion unanswered kept',
+          },
+          readingView: { run: ready && turns.length ? () => read(!reading) : undefined, target: key },
+          challenge: {
+            title: eligible?.turn.question.slice(0, 80),
+            target: eligible?.run.id,
+            reason: working
+              ? 'Finish the current run first.'
+              : 'Open a discussion with a completed model answer.',
+            run:
+              eligible && ready && !working
+                ? () =>
+                    navigation.review({
+                      kind: 'delegate',
+                      runId: eligible.run.id,
+                      taskId: eligible.turn.id,
+                      quote: String(eligible.run.attempts[0].response),
+                    })
+                : undefined,
+          },
+        }
+      : {},
+  )
+  const waitingElsewhere = working && !turns.some((t) => t.runs.includes(activity.latest!.id))
+  const inspection = useRef(0)
+  useLayoutEffect(
+    () => () => {
+      inspection.current++
+    },
+    [key, dialog, ready],
+  )
+  const failedHere =
+    activity.latest?.state === 'Failed' && turns.some((t) => t.runs.at(-1) === activity.latest?.id)
+  async function inspectFiles(paths: string[]) {
+    if (!paths.length) return
+    const request = ++inspection.current
+    try {
+      const candidates = await desktop.listTexts(paths)
+      if (request !== inspection.current) return
+      list(candidates)
+      show('files')
+    } catch (error) {
+      if (request !== inspection.current) return
+      show(undefined)
+      warn(String(error))
+    }
+  }
+  async function chooseFiles(folder = false) {
+    try {
+      const selected = await (folder ? desktop.chooseResearch() : desktop.chooseTexts())
+      if (selected) await inspectFiles(typeof selected === 'string' ? [selected] : selected)
+    } catch (error) {
+      show(undefined)
+      warn(String(error))
+    }
+  }
+  const drop = useFileTarget(
+    key,
+    !ready || retrying
+      ? undefined
+      : !dialog
+        ? 'question'
+        : dialog === 'attachments'
+          ? 'attachments'
+          : undefined,
+    inspectFiles,
+  )
+  const activeTurn =
+    activity.latest?.projectId === pid && activity.latest?.chat
+      ? activity.latest.attempts[0].request.taskId
+      : undefined
+  const sent = useRef<string | null>(null)
+  useEffect(() => {
+    if (activeTurn && working && turns.some((t) => t.id === activeTurn)) sent.current = activeTurn
+    if (activeTurn && !working && sent.current === activeTurn) {
+      sent.current = null
+      const target = project?.journal.turns.find((t) => t.id === activeTurn)
+      const parent = threads.find((t) => t.id === target?.threadId)?.fork?.turnId
+      if (
+        target &&
+        target.threadId !== thread &&
+        turns.some((t) => t.id === parent) &&
+        !draft.question &&
+        !draft.excerpts.length &&
+        !dialog &&
+        !modalOpen() &&
+        (document.activeElement === composer.current || document.activeElement === document.body) &&
+        !window.getSelection()?.toString()
+      ) {
+        if (!choice.inherit) memory.models.set(pid + '/' + target.threadId, choice.model)
+        changeThread(target.threadId)
+      }
+    }
+  }, [activeTurn, working, project])
+  useEffect(() => {
+    if (!working || !turns.some((t) => t.runs.includes(activity.latest!.id))) return
+    const stop = (event: KeyboardEvent) => {
+      if (
+        event.key === 'Escape' &&
+        !event.defaultPrevented &&
+        !event.repeat &&
+        !modalOpen() &&
+        !blocked &&
+        !composingText(event) &&
+        !document.querySelector('.desktop.overlay-open') &&
+        !activity.stopping
+      ) {
+        event.preventDefault()
+        void activity.stop(activity.latest!)
+      }
+    }
+    window.addEventListener('keydown', stop)
+    return () => window.removeEventListener('keydown', stop)
+  }, [activity, working, turns, blocked])
+  const unsaved = hasDraft(draft)
+  useLayoutEffect(() => {
+    session.draftsChanged()
+  }, [key, unsaved])
+  useEffect(() => {
+    const target = session.resume
+    if (!target || target.project !== pid || !('thread' in target)) return
+    changeThread(target.thread)
+    if (target.parked) {
+      focusParked(target.parked)
+      show('parked')
+    }
+    session.arrived()
+    composer.current?.focus({ preventScroll: true })
+  }, [session.resume, pid])
+  function patch(changes: Partial<Draft>) {
+    if (pid && !restored) memory.selected.set(pid, thread)
+    if (retrying) retry({ ...draft, ...changes })
+    else memory.drafts.set(key, { ...draft, ...changes })
+    refresh((n) => n + 1)
+    warn('')
+    announce('')
+  }
+  function changeThread(id: string) {
+    passage.current = undefined
+    setPaste(undefined)
+    rememberPaste(undefined)
+    recall.leave()
+    recall.show(undefined)
+    stageQuote(undefined)
+    showOutline(false)
+    returnHere(undefined)
+    expand([])
+    find(undefined)
+    retry(undefined)
+    compare(undefined)
+    select(id)
+    memory.selected.set(pid, id)
+    warn('')
+  }
+  function prepare(next: Partial<Draft>) {
+    if (retrying) {
+      announce('Cancel the retry before preparing a follow-up.')
+      return
+    }
+    patch({
+      ...next,
+      question: [draft.question, next.question].filter(Boolean).join('\n\n'),
+      excerpts: [...draft.excerpts, ...(next.excerpts ?? [])],
+      projectSources: [...new Set([...(draft.projectSources ?? []), ...(next.projectSources ?? [])])],
+    })
+    requestAnimationFrame(() => composer.current?.focus())
+  }
+  function explore(parent: Fork, question = '') {
+    session.visits.capture({ ...parent, thread, offset: area.current?.scrollTop })
+    const side = { ...blank(), fork: parent, question }
+    memory.drafts.set(pid + '/' + side.id, side)
+    if (!choice.inherit) memory.models.set(pid + '/' + side.id, choice.model)
+    changeThread(side.id)
+  }
+  useLayoutEffect(() => {
+    const list = area.current
+    if (list) list.scrollTop = memory.scroll.get(key) ?? list.scrollHeight
+    const selection = memory.carets.get(key)
+    if (selection) composer.current?.setSelectionRange(...selection)
+    composer.current?.focus({ preventScroll: true })
+  }, [key])
+  const [reviewQuote, checkQuote] = useState<{ quote: string; answer?: HTMLElement }>()
+  const jump = navigation?.jump
+  useEffect(() => {
+    if (
+      !project ||
+      !restored ||
+      session.resume ||
+      jump ||
+      !discussion ||
+      document.querySelector('.ins-modal')
+    )
+      return
+    session.visits.visit({ project: pid, view: 3, thread, label: org?.names[thread] ?? discussion.title })
+  }, [pid, thread, restored, discussion?.title, org?.names[thread], session.resume, jump])
+  useEffect(() => {
+    if (!jump || !navigation) return
+    if (jump.thread !== undefined && thread !== jump.thread) {
+      changeThread(jump.thread)
+      return
+    }
+    if (jump.offset !== undefined && area.current) area.current.scrollTop = jump.offset
+    const turn = project?.journal.turns.find((t) => t.id === jump.turnId)
+    if (!turn) {
+      navigation.arrived()
+      return
+    }
+    if (turn.threadId !== thread) {
+      changeThread(turn.threadId)
+      return
+    }
+    const article = area.current?.querySelector<HTMLElement>('[data-turn="' + turn.id + '"]')
+    if (!article) return
+    const answer = Array.from(article.querySelectorAll<HTMLElement>('.answer')).find(
+      (node) => !jump.anchor || (node.dataset.run || null) === jump.anchor.run,
+    )
+    if (!answer && turn.runs.length && !history.length && activity.latest?.id !== turn.runs.at(-1)) return
+    const target =
+      (jump.question ? article.querySelector<HTMLElement>('.question-bubble') : answer) ?? article
+    if (discussion)
+      session.visits.visit({
+        project: pid,
+        view: 3,
+        thread,
+        label: org?.names[thread] ?? discussion.title,
+        jump,
+      })
+    if (jump.offset === undefined) target.scrollIntoView({ block: 'center' })
+    target.focus({ preventScroll: true })
+    if (jump.quote) {
+      const text = answer?.textContent ?? ''
+      const start =
+        jump.anchor === undefined
+          ? uniqueStart(text, jump.quote)
+          : locatePassage(text, answer?.dataset.run || null, jump.quote, jump.anchor)
+      if (
+        (!answer || !selectRange(answer, start, jump.quote)) &&
+        (jump.anchor !== undefined || text.includes(jump.quote))
+      ) {
+        window.getSelection()?.removeAllRanges()
+        checkQuote({ quote: jump.quote, answer })
+      }
+    }
+    navigation.arrived()
+  }, [jump, thread, history, navigation])
+  useEffect(() => {
+    const field = composer.current
+    if (!field) return
+    field.style.height = 'auto'
+    field.style.height = Math.min(180, field.scrollHeight + 2) + 'px'
+  }, [draft.question, key])
+  async function commit(operation: () => Promise<void>) {
+    if (submitting.current || !ready) return
+    submitting.current = true
+    setSaving(true)
+    lock(true)
+    warn('')
+    try {
+      await operation()
+    } catch (e) {
+      warn(String(e))
+    } finally {
+      lock(false)
+      submitting.current = false
+      setSaving(false)
+    }
+  }
+  function input(): Submission {
+    return {
+      id: draft.id,
+      projectId: project?.id,
+      threadId: draft.fork ? undefined : thread || undefined,
+      fork: draft.fork,
+      question: draft.question,
+      excerpts: draft.excerpts,
+    }
+  }
+  function saved(next: Project, turnId: string, action: 'clear' | 'keep' | 'compare' = 'clear') {
+    // A comparison keeps the original grants until the second review ends.
+    if (action === 'clear' && !retrying) releasePassages(draft.pdfs)
+    const target = next.journal.turns.find((t) => t.id === turnId)!.threadId
+    for (const entry of alternatives) {
+      if (entry.key !== next.id + '/' + target)
+        memory.parked.set(entry.id, {
+          ...entry,
+          key: next.id + '/' + target,
+          discussion: next.journal.threads.find((t) => t.id === target)?.title ?? entry.discussion,
+          draft: { ...entry.draft, fork: undefined },
+        })
+    }
+    if (!retrying) memory.drafts.delete(key)
+    if (!retrying) memory.carets.delete(key)
+    if (action === 'keep') memory.drafts.set(next.id + '/' + target, { ...draft, id: uid(), fork: undefined })
+    retry(undefined)
+    announce('')
+    compare(undefined)
+    memory.copied.delete(key)
+    if (!choice.inherit) memory.models.set(next.id + '/' + target, choice.model)
+    if (!thread) memory.models.delete(key)
+    memory.selected.set(next.id, target)
+    memory.scroll.delete(next.id + '/' + target)
+    select(target)
+    display(next)
+    show(undefined)
+    requestAnimationFrame(() => {
+      if (area.current) area.current.scrollTop = area.current.scrollHeight
+      composer.current?.focus()
+    })
+  }
+  function save() {
+    if (!draft.question.trim() || needsFiles) return
+    const submission = input()
+    void commit(async () => {
+      await checkedCopies(draft, submission.excerpts)
+      saved(await desktop.saveConversation(submission), submission.id)
+    })
+  }
+  function startComparison() {
+    if (!canCompare) return
+    void commit(async () => {
+      // The action menu can open during the composer's preview debounce.
+      const reviewed = preview ?? (await desktop.previewTurn(request))
+      if (!draft.onlyQuestion && changedSources(project, draft, reviewed).length)
+        throw new Error('Review the changed or missing project source first.')
+      session.compare({
+        request,
+        digest: reviewed.digest,
+        saved: (next) => saved(next, draft.id, 'compare'),
+        refresh: refreshPreview,
+      })
+    })
+  }
+  function send() {
+    if (!ready || !draft.question.trim() || working || needsFiles) return
+    if (!choice.model) {
+      announce('Choose a model to send, or save your question locally.')
+      return
+    }
+    if (mustReview) {
+      warn('Review the changed or missing project source first.')
+      return
+    }
+    if (!preview) {
+      announce(
+        pending ? 'Review the refreshed request, then press Send.' : 'Check your destination and context.',
+      )
+      return
+    }
+    void commit(async () => {
+      try {
+        const progress = await desktop.sendTurn(request, preview.digest)
+        saved(progress.project, draft.id)
+        activity.started(progress.run)
+      } catch (e) {
+        compare(preview.text)
+        refreshPreview()
+        throw e
+      }
+    })
+  }
+  function editExcerpt(e?: Excerpt) {
+    include(!draft.onlyQuestion && (!e || !draft.excluded?.includes(e.id)))
+    originalExcerpt.current = e ?? {
+      id: uid(),
+      title: 'Excerpt ' + (draft.excerpts.length + 1),
+      text: '',
+      locator: '',
+    }
+    edit(originalExcerpt.current)
+    show('excerpt')
+  }
+  function finishPaste(p: Paste, inline = false, remove?: string) {
+    const field = composer.current
+    show(undefined)
+    setPaste(undefined)
+    requestAnimationFrame(() => {
+      if (
+        !field ||
+        field !== composer.current ||
+        !field.isConnected ||
+        field.readOnly ||
+        field.disabled ||
+        field.dataset.draft !== p.draft ||
+        field.value !== p.question
+      )
+        return
+      field.focus({ preventScroll: true })
+      field.setSelectionRange(p.start, p.end, p.direction)
+      if (!inline) return
+      const question = pastedText(p)
+      // Use the native editing command so Ctrl+Z can undo the insertion in WebView2.
+      if (!document.execCommand('insertText', false, p.text) || field.value !== question || remove) {
+        patch({
+          question,
+          ...(remove
+            ? {
+                excerpts: draft.excerpts.filter((x) => x.id !== remove),
+                excluded: draft.excluded?.filter((id) => id !== remove),
+              }
+            : {}),
+        })
+      }
+      rememberPaste(undefined)
+    })
+  }
+  const fresh = !turns.length
+  const canRejoin =
+    discussion?.automatic &&
+    turns.length === 1 &&
+    !draft.question &&
+    !draft.excerpts.length &&
+    !org?.kept[thread] &&
+    !org?.names[thread] &&
+    !org?.hidden.includes(thread) &&
+    !org?.notes.some((n) => n.turnId === thread && n.scope === 'branch') &&
+    !threads.some((t) => t.fork?.turnId === thread) &&
+    !branches.some(([, d]) => d.fork?.turnId === thread)
+  return (
+    <section className={'conversation' + (fresh ? ' fresh' : '')} data-busy={saving}>
+      {pair && project && navigation && (
+        <CompareAnswers
+          firstRun={pair}
+          project={project}
+          runs={activity.latest?.projectId === project.id ? [...history, activity.latest] : history}
+          close={() => viewPair(undefined)}
+          open={(id, task) => {
+            viewPair(undefined)
+            navigation.runs(id, task)
+          }}
+        />
+      )}
+      {project && (
+        <div className="discussion-controls">
+          {navigation?.back && (
+            <button className="ws-btn" onClick={navigation.back}>
+              Back
+            </button>
+          )}
+          <label className="thread-picker">
+            <select
+              aria-label="Discussion"
+              value={thread}
+              disabled={!ready}
+              onChange={(e) => changeThread(e.target.value)}
+            >
+              <option value="">New question here</option>
+              {threads
+                .filter((t) => thread === t.id || !org?.hidden.includes(t.id))
+                .map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.fork ? '↳ ' : ''}
+                    {org?.names[t.id] ?? t.title}
+                  </option>
+                ))}
+              {branches.map(([, d]) => (
+                <option key={d.id} value={d.id}>
+                  ↳ Draft · {d.question.slice(0, 40) || 'Side question'}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={14} />
+          </label>
+          {!!turns.length && (
+            <button
+              className="ws-icon"
+              aria-label="Find in discussion"
+              {...keyHint('findDiscussion')}
+              disabled={!ready}
+              onClick={startFind}
+            >
+              <Search />
+            </button>
+          )}
+          {position && (
+            <button
+              className="ws-btn"
+              onClick={() => {
+                position.restore()
+                returnHere(undefined)
+              }}
+            >
+              Back to reading position
+            </button>
+          )}
+          {reading && (
+            <button className="ws-btn" onClick={() => read(false)}>
+              Exit reading view
+            </button>
+          )}
+          <button className="ws-btn" disabled={!ready} onClick={() => changeThread('')}>
+            <MessageSquarePlus />
+            New question here
+          </button>
+          <button
+            className="ws-icon"
+            aria-label="Rename project"
+            title="Rename project"
+            disabled={!ready}
+            onClick={() => show('rename')}
+          >
+            <Pencil />
+          </button>
+          <button
+            className="ws-icon"
+            aria-label="Show folder"
+            title="Show folder"
+            onClick={() => show('folder')}
+          >
+            <FolderOpen />
+          </button>
+          {navigation && threads.length > 0 && (
+            <Resume
+              project={project}
+              history={history}
+              navigation={navigation}
+              outline={turns.length ? openOutline : undefined}
+              reading={reading}
+              toggleReading={() => read(!reading)}
+            />
+          )}
+        </div>
+      )}
+      {outline && project && navigation && (
+        <Outline
+          turns={turns}
+          history={history}
+          project={project}
+          heading={
+            (discussion?.fork ? 'Branch · ' : '') +
+            (org?.names[thread] ?? discussion?.title ?? 'Current discussion')
+          }
+          navigation={navigation}
+          close={() => showOutline(false)}
+          choose={(id) => {
+            showOutline(false)
+            if (readingOrigin.current) returnHere({ restore: readingOrigin.current })
+            navigation.go(id, '', undefined, true)
+          }}
+        />
+      )}
+      {finder?.key === key && (
+        <DiscussionFind
+          area={area}
+          revision={history}
+          close={() => {
+            find(undefined)
+            requestAnimationFrame(finder.restore)
+          }}
+        />
+      )}
+      {reviewQuote && <QuoteReview {...reviewQuote} close={() => checkQuote(undefined)} />}
+      {fork && navigation && (
+        <div className="branch-context">
+          <button
+            className="ws-btn"
+            disabled={!ready}
+            onClick={() => navigation.go(fork.turnId, fork.quote, fork.anchor ?? null)}
+          >
+            ← Return to parent
+          </button>
+          <details>
+            <summary>
+              {fork.alternative ? 'What if?' : 'Exploring'} · {fork.quote.slice(0, 82)}
+            </summary>
+            <p>{fork.quote}</p>
+            {fork.alternative && <p>Only here · {fork.alternative}</p>}
+          </details>
+          {draft.fork && (
+            <button
+              className="ws-icon"
+              aria-label="Discard side question"
+              title="Discard side question"
+              onClick={() => {
+                memory.drafts.delete(key)
+                memory.models.delete(key)
+                navigation.go(fork.turnId, fork.quote, fork.anchor ?? null)
+              }}
+            >
+              <X />
+            </button>
+          )}
+          {canRejoin && (
+            <button className="ws-btn" disabled={!ready || working} onClick={() => show('undo')}>
+              Undo branch
+            </button>
+          )}
+        </div>
+      )}
+      {dialog === 'undo' && project && fork && (
+        <Modal title="Undo automatic branch" close={saving ? undefined : () => show(undefined)}>
+          <div className="dialog-stack">
+            <p>
+              Return this exchange to its original discussion. Future follow-ups there may include it. Its
+              recorded request and answer stay unchanged.
+            </p>
+            <div className="ws-quote">{turns[0].question}</div>
+            {error && <p role="alert">{error}</p>}
+            <button
+              className="ws-btn primary"
+              disabled={!canRejoin || saving}
+              onClick={() =>
+                void commit(async () => {
+                  const next = await desktop.undoBranch(project, thread)
+                  const parent = next.journal.turns.find((t) => t.id === thread)!.threadId
+                  memory.drafts.delete(key)
+                  memory.models.delete(key)
+                  memory.copied.delete(key)
+                  display(next)
+                  changeThread(parent)
+                  show(undefined)
+                })
+              }
+            >
+              Move exchange back
+            </button>
+          </div>
+        </Modal>
+      )}
+      {!fresh && (
+        <div className="discussion-log" ref={area} tabIndex={0} aria-label="Conversation history">
+          <div className="conversation-width">
+            {turns.map((t) => (
+              <article
+                key={t.id}
+                data-turn={t.id}
+                className={'turn' + (reading && !expanded.includes(t.id) ? ' reading-turn' : '')}
+                tabIndex={-1}
+              >
+                <div className="question-bubble" tabIndex={-1}>
+                  <p>{t.question}</p>
+                  {!retrying && (
+                    <button
+                      className="ins-text recall-question"
+                      disabled={!ready}
+                      onClick={() => recall.show(t)}
+                    >
+                      Recall question
+                    </button>
+                  )}
+                  {t.excerpts.map((e) => (
+                    <details key={e.id}>
+                      <summary>
+                        {e.title} {e.locator}
+                      </summary>
+                      <p>{e.text}</p>
+                      <button
+                        className="ws-btn"
+                        disabled={!!retrying || draft.excerpts.some((x) => x.id === e.id)}
+                        onClick={() =>
+                          prepare({
+                            excerpts: [e],
+                            onlyQuestion: false,
+                            needsFiles: isSavedPdf(e)
+                              ? [...(draft.needsFiles ?? []), e.id]
+                              : draft.needsFiles,
+                          })
+                        }
+                      >
+                        Include in follow-up
+                      </button>
+                    </details>
+                  ))}
+                </div>
+                {reading && (
+                  <button
+                    className="ins-text"
+                    aria-expanded={expanded.includes(t.id)}
+                    onClick={() =>
+                      expand((ids) => (ids.includes(t.id) ? ids.filter((id) => id !== t.id) : [...ids, t.id]))
+                    }
+                  >
+                    {expanded.includes(t.id) ? 'Fold details' : 'Show details'}
+                  </button>
+                )}
+                <TurnAnswer
+                  turn={t}
+                  history={history}
+                  activity={activity}
+                  viewPair={viewPair}
+                  render={(answer, run) => (
+                    <AnswerActions
+                      onPassage={(text) => {
+                        passage.current = text ? { key, text } : undefined
+                      }}
+                      ask={(q) =>
+                        retrying ? announce('Cancel the retry before preparing a follow-up.') : stageQuote(q)
+                      }
+                      context={{
+                        answer,
+                        run,
+                        turn: t,
+                        project: project!,
+                        session,
+                        history,
+                        prepare,
+                        explore,
+                        navigation: navigation!,
+                      }}
+                    />
+                  )}
+                  retry={(turn, run) => {
+                    const included = run.chat?.materials ?? []
+                    retry({
+                      id: turn.id,
+                      question: turn.question,
+                      excerpts: turn.excerpts,
+                      retryRun: run.id,
+                      needsFiles: turn.excerpts.filter(isSavedPdf).map((e) => e.id),
+                      projectSources: included.filter((m) => m.revision).map((m) => m.id),
+                      excluded: [
+                        ...turn.excerpts.filter((e) => !included.some((m) => m.id === e.id)).map((e) => e.id),
+                        ...turns.filter((t) => !run.chat?.history.includes(t.id)).map((t) => t.id),
+                      ],
+                    })
+                    if (!choice.model) choice.select(run.settings.model)
+                    composer.current?.focus()
+                  }}
+                />
+              </article>
+            ))}
+            {project && navigation && <Changes c={{ project, navigation, prepare }} />}
+          </div>
+        </div>
+      )}
+      <div className="compose-region">
+        <div className="conversation-width">
+          {fresh && !fork && (
+            <div className="ask-heading">
+              <img src={mark(session.theme)} width="42" height="42" alt="" />
+              <h1>What are you working on?</h1>
+            </div>
+          )}
+          {error && !dialog && <p role="alert">{error}</p>}
+          {notice && (
+            <p className="conversation-note" role="status">
+              {notice}
+            </p>
+          )}
+          {retrying && (
+            <p className="conversation-note">
+              A previous attempt may have incurred charges. Send approves one new attempt.
+              <button className="ws-btn" onClick={() => retry(undefined)}>
+                Cancel retry
+              </button>
+            </p>
+          )}
+          <div className="ask-box" ref={drop.box}>
+            {!!draft.projectSources?.length && (
+              <div className="attachments">
+                {draft.projectSources.map((id) => {
+                  const item = project?.document.items.find((i) => i.id === id)
+                  return (
+                    <div key={id}>
+                      <button disabled={!!retrying} onClick={() => show('sources')} title={item?.locator}>
+                        {item?.title ?? 'Missing source'}
+                        {draft.onlyQuestion ? ' · Local only' : ''}
+                        {staleSources.includes(id) && ' · Review changes'}
+                      </button>
+                      <button
+                        aria-label={'Remove source ' + (item?.title ?? id)}
+                        onClick={() => patch(withSource(draft, id))}
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            {mustReview && (
+              <small role="alert">
+                A source changed or is unavailable. Reopen it in Add source to confirm its current revision or
+                remove it.
+              </small>
+            )}
+            {needsFiles && (
+              <small role="alert">
+                File access expired.{' '}
+                {retrying
+                  ? 'Exclude the stored passage from this retry or cancel the retry and reselect the file for a new question.'
+                  : 'Remove and reselect each file or open its excerpt to confirm a manual copy.'}
+              </small>
+            )}
+            {draft.excerpts.length > 0 && (
+              <div className="attachments">
+                {draft.excerpts.map((e) => (
+                  <div key={e.id}>
+                    <button
+                      type="button"
+                      disabled={!!retrying}
+                      onClick={() => {
+                        if (
+                          draft.files?.some((b) => b.id === e.id) ||
+                          draft.pdfs?.some((b) => b.id === e.id) ||
+                          draft.needsFiles?.includes(e.id)
+                        ) {
+                          edit(e)
+                          show('readonly')
+                        } else editExcerpt(e)
+                      }}
+                    >
+                      {e.title}
+                      {draft.needsFiles?.includes(e.id) && ' · Check file'}
+                      {draft.quotes?.[e.id] && draft.quotes[e.id].quote !== e.text ? ' · Edited' : ''}
+                      {draft.onlyQuestion || draft.excluded?.includes(e.id) ? ' · Local only' : ''}
+                    </button>
+                    {draft.quotes?.[e.id] && (
+                      <button
+                        className="ins-text"
+                        onClick={() => {
+                          const source = draft.quotes![e.id]
+                          if (!project?.journal.turns.some((t) => t.id === source.turnId))
+                            checkQuote({ quote: source.quote })
+                          else navigation?.go(source.turnId, source.quote, source.anchor)
+                        }}
+                      >
+                        Original passage
+                      </button>
+                    )}
+                    {!retrying &&
+                      reversible?.id === e.id &&
+                      reversible.paste.draft === draft.id &&
+                      reversible.paste.question === draft.question && (
+                        <button
+                          className="ins-text"
+                          onClick={() => finishPaste({ ...reversible.paste, text: e.text }, true, e.id)}
+                        >
+                          Move paste inline
+                        </button>
+                      )}
+                    {!retrying && (
+                      <button
+                        aria-label={'Remove ' + e.title}
+                        title={'Remove ' + e.title}
+                        onClick={() => {
+                          releasePassages(draft.pdfs?.filter((b) => b.id === e.id))
+                          patch({
+                            excerpts: draft.excerpts.filter((x) => x.id !== e.id),
+                            files: draft.files?.filter((b) => b.id !== e.id),
+                            pdfs: draft.pdfs?.filter((b) => b.id !== e.id),
+                            needsFiles: draft.needsFiles?.filter((id) => id !== e.id),
+                          })
+                        }}
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            {recall.active && (
+              <small role="status">Recalled question · Up or Down to browse · Escape to clear</small>
+            )}
+            {completion.menu}
+            <textarea
+              ref={composer}
+              data-draft={draft.id}
+              {...completion.attributes}
+              onPointerDown={completion.dismiss}
+              onCompositionStart={completion.dismiss}
+              rows={1}
+              className="question-input"
+              aria-label="Your question"
+              placeholder={fresh ? 'Ask a research question or paste your notes…' : 'Ask a follow-up…'}
+              disabled={saving}
+              value={draft.question}
+              onBlur={(event) => {
+                recall.leave()
+                completion.dismiss()
+                const el = event.currentTarget
+                if (!retrying)
+                  memory.carets.set(key, [el.selectionStart, el.selectionEnd, el.selectionDirection])
+              }}
+              readOnly={!!retrying}
+              onPaste={(e) => {
+                if (retrying || !ready) return
+                completion.dismiss()
+                const text = e.clipboardData.getData('text/plain')
+                if (text.trimStart().startsWith('# r3lemma handoff')) {
+                  e.preventDefault()
+                  importText(text)
+                  show('import')
+                } else if (bytes(text) >= pasteThreshold) {
+                  e.preventDefault()
+                  setPaste(selectionForPaste(e.currentTarget, draft.id, text))
+                  show('large')
+                }
+              }}
+              onChange={(e) => {
+                recall.leave()
+                completion.change(e.currentTarget, e.nativeEvent as InputEvent)
+                patch({ question: e.target.value })
+              }}
+              onKeyDown={(e) => {
+                if (completion.handle(e) || recall.handle(e)) return
+                if (
+                  e.key === 'Enter' &&
+                  sendsOnEnter(enter, draft.question, mac, e.nativeEvent) &&
+                  !e.defaultPrevented &&
+                  !composingText(e.nativeEvent)
+                ) {
+                  e.preventDefault()
+                  if (!e.repeat) send()
+                }
+              }}
+            />
+            <div className="ask-actions">
+              {!retrying && (
+                <button
+                  className="ws-icon"
+                  aria-label="Attach files or conversation"
+                  title="Attach files or conversation"
+                  disabled={!ready}
+                  onClick={() => show('attachments')}
+                >
+                  <Paperclip />
+                </button>
+              )}
+              {!retrying && (
+                <button type="button" className="ws-btn" disabled={!ready} onClick={() => editExcerpt()}>
+                  <Plus />
+                  Add excerpt
+                </button>
+              )}
+              {!retrying && project && (
+                <button type="button" className="ws-btn" disabled={!ready} onClick={() => show('sources')}>
+                  Add source
+                </button>
+              )}
+              <ProviderChoice
+                value={choice.model}
+                providers={choice.providers}
+                label="Conversation"
+                simulated={['Sim Analyst']}
+                onChange={choice.select}
+              />
+              {!retrying && (
+                <button
+                  type="button"
+                  className={'ws-btn submit-turn' + (!choice.model ? ' primary' : '')}
+                  disabled={!ready || !draft.question.trim() || needsFiles}
+                  onClick={save}
+                >
+                  <Save /> Save locally
+                </button>
+              )}
+              {choice.model && (
+                <button
+                  className="ws-btn primary"
+                  disabled={!ready || !preview || working || mustReview}
+                  aria-label="Send"
+                  title={'Send (' + shortcut + ')'}
+                  aria-description={'Send with ' + shortcut}
+                  aria-keyshortcuts={shortcut.replace('Ctrl', 'Control').replace('⌘', 'Meta')}
+                  aria-describedby={working ? 'send-busy' : 'send-details'}
+                  onClick={send}
+                >
+                  <ArrowUp />
+                  Send{' '}
+                  <kbd aria-hidden="true" className="send-key">
+                    {shortcut}
+                  </kbd>
+                </button>
+              )}
+            </div>
+          </div>
+          {working && (choice.model || waitingElsewhere) && (
+            <div className="conversation-note send-busy" id="send-busy">
+              <span>
+                {activity.error
+                  ? 'Work paused. Retry the save in Run history.'
+                  : activity.stopping
+                    ? 'Stopping the active run…'
+                    : waitingElsewhere
+                      ? 'Send is waiting for work in ' + session.runOwner + '.'
+                      : 'Wait for this reply or stop it before sending.'}
+              </span>
+              {(waitingElsewhere || activity.error) && (
+                <button className="ins-text" disabled={!ready} onClick={session.showRun}>
+                  Show run
+                </button>
+              )}
+            </div>
+          )}
+          {!choice.model && choice.origin && (
+            <p className="conversation-note">
+              Simulation preference · {choice.origin}. Choose a destination to send.
+            </p>
+          )}
+          {choice.model ? (
+            <div className="conversation-note" id="send-details">
+              {isSimulated(choice.model)
+                ? 'Simulation only · No real model response'
+                : destination(choice.model) + ' · 1 launch · Charges may apply'}
+              <span className="origin">· {choice.origin}</span>
+              {!choice.inherit && (
+                <button type="button" className="ins-text origin" onClick={choice.reset}>
+                  Use defaults
+                </button>
+              )}
+              {choice.error && <span role="alert"> · {choice.error}</span>}
+              {problem && <span role="alert"> · {problem}</span>}
+              {pending && <span> · Preparing preview…</span>}
+            </div>
+          ) : (
+            choice.choices.length > 0 && (
+              <div className="ask-options quick-models">
+                {choice.choices.map((c) => (
+                  <button
+                    key={c.value}
+                    title={c.name}
+                    onClick={() => {
+                      choice.select(c.value)
+                      composer.current?.focus()
+                    }}
+                  >
+                    <ProviderIcon provider={c.provider} />
+                    Use {names[c.provider]}
+                  </button>
+                ))}
+              </div>
+            )
+          )}
+          <PriorQuotes draft={draft} history={history} turns={path} preview={preview} />
+          {choice.model && (
+            <Request
+              key={draft.id}
+              draft={draft}
+              patch={patch}
+              project={project}
+              preview={preview}
+              turns={path}
+              inspect={navigation?.runs}
+              previous={previous}
+              pending={pending}
+              problem={problem}
+            />
+          )}
+          {!retrying && (
+            <div className="ask-options">
+              <button onClick={() => openPrompt()} disabled={!ready}>
+                Prompts
+              </button>
+              {choice.model && (
+                <button
+                  type="button"
+                  disabled={!canCompare}
+                  title="Review two independent requests with separate approvals"
+                  onClick={startComparison}
+                >
+                  Compare new answers
+                </button>
+              )}
+              <button disabled={!ready || !canManageDrafts} onClick={showParked}>
+                {alternatives.length
+                  ? 'Drafts · ' + alternatives.length + ' parked'
+                  : unsaved || !canManageDrafts
+                    ? 'Park draft'
+                    : hasSaved
+                      ? 'Drafts · ' + device.index?.here.length + ' saved'
+                      : 'Manage saved drafts'}
+              </button>
+              {(!choice.model || choice.error || problem || failedHere || isSimulated(choice.model)) && (
+                <button onClick={() => session.connect()}>Connect a model</button>
+              )}
+              <button disabled={!draft.question.trim() || needsFiles} onClick={() => show('copy')}>
+                Copy for my agent
+              </button>
+              <button disabled={needsFiles} onClick={() => show('paste')}>
+                Paste answer
+              </button>
+            </div>
+          )}
+          {fresh && !retrying && (
+            <div className="ask-options start-options">
+              <button onClick={() => show('example')}>Try an example</button>
+              {!project && <button onClick={() => show('first')}>Ways to start</button>}
+              {create && <button onClick={create}>Create a project</button>}
+            </div>
+          )}
+        </div>
+      </div>
+      {recall.dialog}
+      {dialog === 'prompts' && prompt && (
+        <Prompts
+          source={prompt}
+          close={() => show(undefined)}
+          insert={(text) => {
+            if (prompt.draft !== draft.id || prompt.question !== draft.question || retrying) return
+            patch({
+              question: draft.question.slice(0, prompt.start) + text + draft.question.slice(prompt.end),
+            })
+            show(undefined)
+            const caret = prompt.start + text.length
+            requestAnimationFrame(() => {
+              composer.current?.focus({ preventScroll: true })
+              composer.current?.setSelectionRange(caret, caret)
+            })
+          }}
+        />
+      )}
+      {dialog === 'parked' && (
+        <ParkedDrafts
+          session={session}
+          owner={key}
+          focus={parkedFocus}
+          draft={draft}
+          device={device}
+          record={project}
+          destination={choice.model ? destination(choice.model) : ''}
+          project={project?.title ?? 'New conversation'}
+          discussion={org?.names[thread] ?? discussion?.title ?? 'New question'}
+          close={() => show(undefined)}
+          replace={(next, fromDevice) => {
+            const target = fromDevice && next.fork ? pid + '/' + next.id : key
+            memory.drafts.set(target, next)
+            memory.carets.delete(target)
+            memory.copied.delete(target)
+            if (target !== key) {
+              if (!choice.inherit) memory.models.set(target, choice.model)
+              changeThread(next.id)
+            }
+            session.draftsChanged()
+            warn('')
+            compare(undefined)
+            announce(
+              fromDevice
+                ? 'Restored a copy. Check the current destination and request before sending.'
+                : next.files?.length
+                  ? 'Check file access. Remove and reselect any file that has changed.'
+                  : '',
+            )
+            refreshPreview()
+            show(undefined)
+            requestAnimationFrame(() => composer.current?.focus())
+          }}
+        />
+      )}
+      {quote && (
+        <AskQuote
+          quote={quote}
+          draft={draft}
+          close={() => stageQuote(undefined)}
+          apply={(next) => {
+            patch(next)
+            stageQuote(undefined)
+            requestAnimationFrame(() => composer.current?.focus())
+          }}
+        />
+      )}
+      {dialog === 'sources' && project && (
+        <SourcePicker project={project} draft={draft} choose={chooseSource} close={() => show(undefined)} />
+      )}
+      {dialog === 'example' && <Example close={() => show(undefined)} />}
+      {dialog === 'first' && (
+        <FirstAnswer
+          choice={choice}
+          hasQuestion={!!draft.question.trim()}
+          open={show}
+          close={() => {
+            show(undefined)
+            requestAnimationFrame(() => composer.current?.focus())
+          }}
+          setup={(provider) => {
+            show(undefined)
+            session.connect(provider)
+          }}
+        />
+      )}
+      {dialog === 'pdf' && (
+        <PdfReader
+          close={() => show(undefined)}
+          manual={editExcerpt}
+          attach={({ excerpt, binding }, include) => {
+            patch({
+              excerpts: [...draft.excerpts, excerpt],
+              pdfs: [...(draft.pdfs ?? []), binding],
+              excluded: include ? draft.excluded : [...(draft.excluded ?? []), excerpt.id],
+            })
+            show(undefined)
+            requestAnimationFrame(() => composer.current?.focus())
+          }}
+        />
+      )}
+      {dialog === 'attachments' && (
+        <Modal title="Bring existing work" close={() => show(undefined)}>
+          <div className="dialog-stack" ref={drop.attachments}>
+            <button className="ws-btn" onClick={() => void chooseFiles()}>
+              Choose text files
+            </button>
+            <button className="ws-btn" onClick={() => void chooseFiles(true)}>
+              Choose a research folder
+            </button>
+            <button className="ws-btn" onClick={() => show('pdf')}>
+              Read a PDF locally
+            </button>
+            <details>
+              <summary>Enter a file or folder path</summary>
+              <form
+                className="dialog-stack"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const path = String(new FormData(e.currentTarget).get('path')).trim()
+                  if (path) void inspectFiles([path])
+                }}
+              >
+                <label className="ws-field">
+                  Local path
+                  <input required name="path" />
+                </label>
+                <button type="submit" className="ws-btn">
+                  Inspect selection
+                </button>
+              </form>
+            </details>
+            <button
+              className="ws-btn"
+              onClick={() => {
+                importText('')
+                show('import')
+              }}
+            >
+              Paste conversation or handoff
+            </button>
+            <p>
+              You can also drop files or a folder here. Nothing is sent until you review the selection and
+              press Send.
+            </p>
+          </div>
+        </Modal>
+      )}
+      {dialog === 'files' && (
+        <FileSelection
+          rows={candidates}
+          manual={() => editExcerpt()}
+          close={() => show(undefined)}
+          attach={(picked) => {
+            patch({
+              excerpts: [...draft.excerpts, ...picked.map((p) => p.excerpt)],
+              files: [...(draft.files ?? []), ...picked.map((p) => p.binding)],
+              excluded: [
+                ...(draft.excluded ?? []),
+                ...picked.filter((p) => !p.share).map((p) => p.excerpt.id),
+              ],
+            })
+            show(undefined)
+          }}
+        />
+      )}
+      {dialog === 'readonly' && editing && (
+        <Modal title={editing.title} close={() => show(undefined)}>
+          <div className="dialog-stack">
+            <p>
+              {editing.locator} ·{' '}
+              {draft.needsFiles?.includes(editing.id)
+                ? 'File access expired'
+                : 'SHA-256 ' +
+                  (
+                    draft.files?.find((b) => b.id === editing.id) ??
+                    draft.pdfs?.find((b) => b.id === editing.id)
+                  )?.digest}
+            </p>
+            <div className="ws-quote">{editing.text}</div>
+            {(draft.needsFiles?.includes(editing.id) || draft.pdfs?.some((b) => b.id === editing.id)) && (
+              <>
+                <small>
+                  Confirm this as an unverified manual excerpt or remove it and select the original file
+                  again.
+                </small>
+                <button
+                  className="ws-btn"
+                  onClick={() => {
+                    releasePassages(draft.pdfs?.filter((b) => b.id === editing.id))
+                    patch({
+                      needsFiles: draft.needsFiles?.filter((id) => id !== editing.id),
+                      pdfs: draft.pdfs?.filter((b) => b.id !== editing.id),
+                      excerpts: draft.excerpts.map((e) => (e.id === editing.id ? asManual(e) : e)),
+                    })
+                    show(undefined)
+                  }}
+                >
+                  Use as manual excerpt
+                </button>
+              </>
+            )}
+          </div>
+        </Modal>
+      )}
+      {dialog === 'import' && (
+        <BringWork
+          initial={initial}
+          close={() => show(undefined)}
+          busy={saving}
+          error={error}
+          save={(selection) =>
+            void commit(async () => {
+              const submission = { ...input(), ...selection }
+              saved(
+                await desktop.saveConversation(submission),
+                selection.id,
+                draft.question || draft.excerpts.length ? 'keep' : 'clear',
+              )
+            })
+          }
+        />
+      )}
+      {(dialog === 'copy' || dialog === 'paste') && (
+        <ExternalExchange
+          mode={dialog}
+          copiedRequest={memory.copied.get(key)}
+          check={(excerpts) => checkedCopies(draft, excerpts)}
+          input={input()}
+          materials={preview?.record.materials ?? []}
+          excluded={draft.onlyQuestion ? draft.excerpts.map((e) => e.id) : draft.excluded}
+          close={() => show(undefined)}
+          busy={saving}
+          error={error}
+          copied={(snapshot) => {
+            memory.copied.set(key, snapshot)
+            show(undefined)
+            announce('Copied. Use Paste answer to keep the exchange here.')
+          }}
+          save={(submission) =>
+            void commit(async () =>
+              saved(
+                await desktop.saveConversation(submission),
+                submission.id,
+                (!!draft.question && draft.question !== submission.question) ||
+                  draft.excerpts.some(
+                    (e) =>
+                      !submission.excerpts.some(
+                        (s) =>
+                          s.id === e.id &&
+                          s.text === e.text &&
+                          s.title === e.title &&
+                          s.locator === e.locator,
+                      ),
+                  )
+                  ? 'keep'
+                  : 'clear',
+              ),
+            )
+          }
+        />
+      )}
+      {dialog === 'large' && paste && (
+        <PasteChoice
+          paste={paste}
+          cancel={() => finishPaste(paste)}
+          inline={() => finishPaste(paste, true)}
+          excerpt={() => editExcerpt({ id: uid(), title: 'Pasted excerpt', text: paste.text, locator: '' })}
+        />
+      )}
+      {dialog === 'excerpt' && editing && (
+        <Modal title="Paste an excerpt" close={() => (paste ? finishPaste(paste) : show(undefined))}>
+          <form
+            className="dialog-stack"
+            data-unsubmitted={
+              !!paste ||
+              editing.text !== originalExcerpt.current?.text ||
+              editing.title !== originalExcerpt.current?.title ||
+              editing.locator !== originalExcerpt.current?.locator
+            }
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (excerptError || (paste && paste.draft !== draft.id)) return
+              const excluded = (draft.excluded ?? []).filter((id) => id !== editing.id)
+              const label = 'Manual PDF transcription · Unverified'
+              const kept =
+                originalExcerpt.current?.locator.startsWith(label) && !editing.locator.startsWith(label)
+                  ? { ...editing, locator: label + (editing.locator ? ' · ' + editing.locator : '') }
+                  : editing
+              patch({
+                excluded: includeExcerpt ? excluded : [...excluded, editing.id],
+                excerpts: draft.excerpts.some((x) => x.id === editing.id)
+                  ? draft.excerpts.map((x) => (x.id === editing.id ? kept : x))
+                  : [...draft.excerpts, kept],
+              })
+              if (paste) {
+                rememberPaste({ id: editing.id, paste })
+                setPaste(undefined)
+              }
+              show(undefined)
+            }}
+          >
+            <label className="ws-field">
+              Excerpt name
+              <input
+                required
+                value={editing.title}
+                onChange={(e) => edit({ ...editing, title: e.target.value })}
+              />
+            </label>
+            <label className="ws-field">
+              Text
+              <textarea
+                rows={7}
+                data-focus
+                required
+                value={editing.text}
+                onChange={(e) => edit({ ...editing, text: e.target.value })}
+              />
+            </label>
+            <label className="ws-field">
+              Location (optional)
+              <input
+                placeholder="Page, equation or rows"
+                value={editing.locator}
+                onChange={(e) => edit({ ...editing, locator: e.target.value })}
+              />
+            </label>
+            {draft.onlyQuestion ? (
+              <small>Question alone is on. The excerpt will stay local.</small>
+            ) : (
+              <label className="ws-choice">
+                <input type="checkbox" checked={includeExcerpt} onChange={(e) => include(e.target.checked)} />
+                Include in this request
+              </label>
+            )}
+            {excerptError && <p role="alert">{excerptError}</p>}
+            <div className="ws-actions">
+              {paste && (
+                <button type="button" className="ws-btn" onClick={() => finishPaste(paste)}>
+                  Cancel paste
+                </button>
+              )}
+              <button
+                className="ws-btn primary"
+                disabled={!editing.title.trim() || !editing.text.trim() || !!excerptError}
+              >
+                Keep excerpt
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {dialog === 'folder' && project && (
+        <Modal title="Project folder" close={() => show(undefined)}>
+          <div className="dialog-stack">
+            <strong>{project.title}</strong>
+            <RevealLocation id={project.id} path={project.folder} kind="project" />
+          </div>
+        </Modal>
+      )}
+      {dialog === 'rename' && project && (
+        <Modal title="Rename project" close={() => show(undefined)}>
+          <form
+            className="dialog-stack"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const title = String(new FormData(e.currentTarget).get('name')).trim()
+              if (!title) return
+              void commit(async () => {
+                const doc = amend(project.document, (p) => {
+                  root(p).title = title
+                })
+                display(await desktop.saveDocument(pid, project.revision, doc))
+                show(undefined)
+              })
+            }}
+          >
+            <label className="ws-field">
+              Project name
+              <input
+                data-focus
+                required
+                maxLength={200}
+                name="name"
+                defaultValue={project.title}
+                onChange={(event) => {
+                  event.currentTarget.dataset.unsubmitted = String(
+                    event.currentTarget.value !== project.title,
+                  )
+                }}
+              />
+            </label>
+            {error && <p role="alert">{error}</p>}
+            <div className="ws-actions">
+              <button className="ws-btn primary" disabled={!ready}>
+                Rename
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </section>
+  )
+}

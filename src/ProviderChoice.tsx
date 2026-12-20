@@ -27,7 +27,7 @@ export function ProviderChoice({ label, value, onChange, simulated = [], provide
   const { provider, port, model, effort, priority } = parse(value)
   const entry = providers?.find((p) => p.provider === provider)
   const info = provider === 'local' && port !== String(entry?.port) ? undefined : modelForId(entry, model)
-  const title = destination(value)
+  const title = value ? destination(value) : 'Choose a destination for this discussion'
   const levels = info?.efforts.filter((level) => level !== 'max') ?? []
   const bars = levels.indexOf(effort) + 1
   const displayName =
@@ -44,7 +44,7 @@ export function ProviderChoice({ label, value, onChange, simulated = [], provide
         aria-description={title}
         title={title}
       >
-        <ProviderIcon provider={provider} size={16} />
+        {value && <ProviderIcon provider={provider} size={16} />}
         <span data-chat-provider-model-picker-label>{displayName}</span>
         {effort &&
           (bars && levels.length >= 2 ? (
@@ -55,7 +55,7 @@ export function ProviderChoice({ label, value, onChange, simulated = [], provide
         {priority && <Zap size={13} fill="currentColor" aria-hidden />}
         <ChevronDown size={13} aria-hidden />
       </Popover.Trigger>
-      <Popover.Portal container={trigger.current?.closest('dialog')}>
+      <Popover.Portal container={trigger.current?.closest('dialog') ?? undefined}>
         <Popover.Positioner
           positionMethod="fixed"
           side="top"
@@ -79,7 +79,10 @@ export function ProviderChoice({ label, value, onChange, simulated = [], provide
           >
             <ModelPickerContent
               value={value}
-              onChange={onChange}
+              onChange={(choice) => {
+                onChange(choice)
+                if (!value) setOpen(false)
+              }}
               simulated={simulated}
               providers={providers}
               searchInputRef={search}

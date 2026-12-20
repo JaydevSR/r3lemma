@@ -51,3 +51,64 @@
 .sim-output .result-evidence p {
   margin: 10px 0;
 }
+.evidence-diff {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  margin-block: 12px;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.evidence-diff .evidence-comparison {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.evidence-diff .evidence-comparison > * {
+  min-width: 0;
+}
+.difference-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.difference-side {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+}
+.difference-side pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+  font:
+    13px/1.5 ui-monospace,
+    monospace;
+}
+.difference-side .difference-context {
+  color: var(--muted);
+  max-height: 6em;
+  overflow: auto;
+}
+.changed-lines {
+  overflow: auto;
+  max-height: 22vh;
+}
+.difference-side :is(del, ins) {
+  font-weight: bold;
+  background: var(--accent-soft);
+  text-decoration-thickness: 2px;
+}
+.evidence-diff .ins-text {
+  white-space: normal;
+}
+@container (max-width:530px) {
+  .evidence-diff .evidence-comparison {
+    grid-template-columns: 1fr;
+  }
+}

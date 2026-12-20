@@ -59,8 +59,8 @@ export function record(
   evidence = '',
   correction = '',
   citation?: Citation,
+  id = uid(),
 ) {
-  const id = uid()
   const event: ReviewRecord = {
     id,
     created: now(),

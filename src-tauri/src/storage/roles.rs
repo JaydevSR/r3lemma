@@ -41,6 +41,11 @@ impl Defaults {
             backup::checksum(epochs.join("/").as_bytes())
         }
     }
+    pub(super) fn model_session(&self, model: &str) -> Option<&str> {
+        self.sessions
+            .get(model.split(':').next()?)
+            .map(String::as_str)
+    }
 }
 
 impl Storage {

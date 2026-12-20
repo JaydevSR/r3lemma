@@ -64,9 +64,10 @@ type Props = {
   onSelect: (id: string) => void
   onOpen: (id: string) => void
   onAdd?: (id: string) => void
+  onSectionMenu?: (event: React.MouseEvent, id: string) => void
   blocked: boolean
 }
-export function Tree({ project, selected, onSelect, onOpen, onAdd, blocked }: Props) {
+export function Tree({ project, selected, onSelect, onOpen, onAdd, onSectionMenu, blocked }: Props) {
   const [closed, setClosed] = useState<Set<string>>(new Set())
   const { nodes, edges, w, h, children, root, sections } = useMemo(
     () => arrange(project.items, closed),
@@ -77,7 +78,12 @@ export function Tree({ project, selected, onSelect, onOpen, onAdd, blocked }: Pr
   const wasBlocked = useRef(blocked)
   useLayoutEffect(() => {
     activeId.current = selected
-    if (wasBlocked.current && !blocked && !document.querySelector('[role=dialog],dialog[open]'))
+    if (
+      wasBlocked.current &&
+      !blocked &&
+      document.activeElement === document.body &&
+      !document.querySelector('[role=dialog],dialog[open]')
+    )
       ref.current?.focus({ preventScroll: true })
     wasBlocked.current = blocked
   }, [selected, blocked])
@@ -178,11 +184,14 @@ export function Tree({ project, selected, onSelect, onOpen, onAdd, blocked }: Pr
         e.metaKey ||
         e.ctrlKey ||
         e.altKey ||
+        e.isComposing ||
+        e.keyCode === 229 ||
         e.defaultPrevented ||
         document.querySelector('[role=dialog],dialog[open]')
       )
         return
       if ((e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable=true]')) return
+      if (ref.current?.closest('.desktop') && !ref.current.contains(e.target as Node)) return
       const n = nodes.get(selected)?.item ?? root
       const siblings = children.get(n.parentId || '') || [],
         at = siblings.findIndex((i) => i.id === n.id)
@@ -287,6 +296,7 @@ export function Tree({ project, selected, onSelect, onOpen, onAdd, blocked }: Pr
             <div
               key={n.id}
               data-section-id={n.id}
+              onContextMenu={blocked ? undefined : (event) => onSectionMenu?.(event, n.id)}
               style={{ transform: `translate(${x - (isRoot ? 24 : 0)}px,${y}px)` }}
               className={`tree-node ${isRoot ? 'tree-root' : ''} ${active ? 'chosen' : ''}`}
             >

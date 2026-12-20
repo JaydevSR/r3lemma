@@ -278,16 +278,18 @@ function ProviderModelsSection({
 }
 
 export function ProviderSettings({
+  initial = 'codex',
   project,
   close,
   running = false,
 }: {
+  initial?: Provider
   project?: { id: string; title: string }
   close: () => void
   running?: boolean
 }) {
   const statuses = useProviders()
-  const [selected, select] = useState<Provider>('codex')
+  const [selected, select] = useState<Provider>(initial)
   const [draftPort, setDraftPort] = useState<string>()
   const [busy, setBusy] = useState<ProviderEdit['kind'] | 'providers'>()
   const [accounts, setAccounts] = useState<Partial<Record<AccountProvider, AccountState>>>({})

@@ -34,6 +34,7 @@ const roles = {
   worker: 'Worker context',
   rework: 'Rework instructions',
   context: 'Item context',
+  conversation: 'Question',
 }
 
 function Materials({ project, item, update }: Pick<Props, 'project' | 'update'> & { item: Item }) {
@@ -102,11 +103,9 @@ export function WorkReview({ project, revision, scope, pending, update, close, s
   const [saving, save] = useState(false)
   const [settings, configure] = useState<RunSettings>()
   const [selection, select] = useState<string>()
-  const batch = scope.kind === 'batch' || scope.kind === 'retry'
+  const batch = scope.kind === 'batch' || scope.kind === 'retry' || scope.kind === 'selected'
   const delegate = scope.kind === 'delegate'
-  const queue = marked(project).filter(
-    ({ task }) => scope.kind !== 'retry' || scope.taskIds.includes(task.id),
-  )
+  const queue = marked(project).filter(({ task }) => !('taskIds' in scope) || scope.taskIds.includes(task.id))
   const active = queue.find(({ task }) => task.id === selection)
   const target = batch
     ? active?.item
@@ -337,7 +336,7 @@ export function WorkReview({ project, revision, scope, pending, update, close, s
                             <option key={depth}>{depth}</option>
                           ))}
                         </select>
-                        {scope.kind !== 'retry' && (
+                        {scope.kind === 'batch' && (
                           <button
                             className="ws-icon"
                             title="Remove from batch"

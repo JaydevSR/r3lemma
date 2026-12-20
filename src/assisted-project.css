@@ -60,6 +60,16 @@
 .assisted input {
   min-width: 0;
 }
+.assisted .ws-row {
+  flex-wrap: wrap;
+}
+.assisted details textarea,
+.assisted .brief-excerpt > textarea {
+  width: 100%;
+}
+.assisted .brief-omitted {
+  overflow-wrap: anywhere;
+}
 @media (max-width: 720px) {
   .brief-inputs {
     grid-template-columns: minmax(0, 1fr);

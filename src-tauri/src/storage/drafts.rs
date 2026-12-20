@@ -1,7 +1,7 @@
 //! A brief and its alternatives live only for the creation dialog. A preview
 //! token authorizes one request. A successful reply authorizes one installation.
 use super::outline::{self, Excerpt, Outline};
-use super::{Project, Storage, Uuid};
+use super::{Project, ProjectSource, Storage, Uuid};
 use crate::providers;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -22,6 +22,64 @@ pub struct Brief {
     contribution: String,
     constraints: String,
     sources: Vec<Excerpt>,
+    #[serde(default, skip_serializing, rename = "fileSources")]
+    file_sources: Vec<FileChoice>,
+    #[serde(default, skip_serializing)]
+    inherit: bool,
+}
+
+// These fields are kept only in the native creation session. Only the
+// explicit, validated text projection below can enter the model's brief.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileChoice {
+    source: ProjectSource,
+    include: bool,
+    keep: bool,
+}
+
+impl FileChoice {
+    fn material(&self) -> Excerpt {
+        Excerpt {
+            id: self.source.excerpt.id.clone(),
+            title: self.source.title.trim().into(),
+            text: self.source.excerpt.text.clone(),
+            kind: "Note".into(),
+            locator: Some(self.source.locator()),
+        }
+    }
+}
+
+struct ApprovedSources {
+    available: Vec<Excerpt>,
+    files: Vec<FileChoice>,
+}
+
+fn check_files(store: &Storage, files: &[FileChoice], folder: Option<&str>) -> Result<(), String> {
+    for file in files {
+        store.check_project_source(&file.source, folder)?;
+    }
+    Ok(())
+}
+
+#[derive(Debug, Serialize)]
+pub struct DraftFailure {
+    launched: bool,
+    message: String,
+}
+
+impl From<String> for DraftFailure {
+    fn from(message: String) -> Self {
+        Self {
+            launched: false,
+            message,
+        }
+    }
+}
+impl From<&str> for DraftFailure {
+    fn from(message: &str) -> Self {
+        message.to_owned().into()
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -35,13 +93,15 @@ struct Prepared {
     preview: DraftPreview,
     scenario: String,
     brief: Brief,
+    account: Option<String>,
+    manual_count: usize,
 }
 
 #[derive(Default)]
 pub(super) struct Session {
     prepared: Option<Prepared>,
     running: Option<(String, Arc<AtomicBool>)>,
-    sources: HashMap<String, Vec<Excerpt>>,
+    sources: HashMap<String, ApprovedSources>,
 }
 
 fn schema() -> Value {
@@ -75,13 +135,41 @@ impl Storage {
         Ok(self.session()?.running.is_some())
     }
 
+    fn draft_destination(&self, brief: &Brief, model: &str) -> Result<Option<String>, String> {
+        let defaults = self.roles("")?;
+        if brief.inherit && defaults.pick("initialization", SIM).0 != model {
+            return Err(
+                "The initialization default changed. Choose a destination and preview again."
+                    .into(),
+            );
+        }
+        if model != SIM {
+            providers::conversation_model(model, &self.provider_list()?)?;
+        }
+        Ok(defaults.model_session(model).map(str::to_owned))
+    }
+
     pub fn preview_draft(
         &self,
-        brief: Brief,
+        mut brief: Brief,
         model: String,
         scenario: String,
     ) -> Result<DraftPreview, String> {
         validate(&brief)?;
+        let manual_count = brief.sources.len();
+        brief.file_sources.retain(|f| f.keep || f.include);
+        check_files(self, &brief.file_sources, None)?;
+        let mut ids: std::collections::HashSet<_> =
+            brief.sources.iter().map(|s| s.id.clone()).collect();
+        for choice in &brief.file_sources {
+            if !ids.insert(choice.source.excerpt.id.clone()) {
+                return Err("Select each file excerpt only once.".into());
+            }
+            if choice.include {
+                brief.sources.push(choice.material())
+            }
+        }
+        let account = self.draft_destination(&brief, &model)?;
         if model == SIM {
             if !matches!(
                 scenario.as_str(),
@@ -90,7 +178,6 @@ impl Storage {
                 return Err("Choose a supported simulation.".into());
             }
         } else {
-            providers::check(&model)?;
             if scenario != "normal" {
                 return Err("Select a normal response for this provider.".into());
             }
@@ -116,11 +203,13 @@ impl Storage {
             preview: preview.clone(),
             scenario,
             brief,
+            account,
+            manual_count,
         });
         Ok(preview)
     }
 
-    pub fn generate_draft(&self, id: String) -> Result<Outline, String> {
+    pub fn generate_draft(&self, id: String) -> Result<Outline, DraftFailure> {
         let cancel = Arc::new(AtomicBool::new(false));
         let prepared = {
             let active = self
@@ -139,14 +228,37 @@ impl Storage {
             request
         };
         // Never hold a storage lock while a CLI or local server is working.
-        let result = prepared.generate(&cancel);
+        let mut launched = false;
+        let result = (|| -> Result<Outline, String> {
+            check_files(self, &prepared.brief.file_sources, None)?;
+            if self.draft_destination(&prepared.brief, &prepared.preview.model)? != prepared.account
+            {
+                return Err("The account changed. Review the initialization request again.".into());
+            }
+            if cancel.load(Ordering::Acquire) {
+                return Err("Generation canceled.".into());
+            }
+            launched = true;
+            let outline = prepared.generate(&cancel)?;
+            check_files(self, &prepared.brief.file_sources, None)?;
+            Ok(outline)
+        })();
         let mut session = self.session()?;
         session.running = None;
         if cancel.load(Ordering::Acquire) {
-            return Err("Generation canceled. Your brief was kept.".into());
+            return Err(DraftFailure {
+                launched,
+                message: "Generation canceled. Your brief was kept.".into(),
+            });
         }
-        let outline = result?;
-        session.sources.insert(id, prepared.brief.sources);
+        let outline = result.map_err(|message| DraftFailure { launched, message })?;
+        let files = prepared.brief.file_sources;
+        let mut available = prepared.brief.sources;
+        available.truncate(prepared.manual_count);
+        available.extend(files.iter().filter(|f| f.keep).map(FileChoice::material));
+        session
+            .sources
+            .insert(id, ApprovedSources { available, files });
         Ok(outline)
     }
 
@@ -175,7 +287,20 @@ impl Storage {
             .sources
             .get(&id)
             .ok_or("This draft was already approved or discarded.")?;
-        let document = outline::document(&outline, sources)?;
+        check_files(self, &sources.files, Some(&folder))?;
+        let mut document = outline::document(&outline, &sources.available)?;
+        for file in sources.files.iter().filter(|file| file.keep) {
+            // Files selected for retention remain notes even when the
+            // proposed outline never used them. Unlinked notes go to root.
+            if !outline
+                .sections
+                .iter()
+                .any(|s| s.source_ids.contains(&file.source.excerpt.id))
+            {
+                file.source.insert(&mut document);
+            }
+        }
+        document.validate()?;
         let project = self.install(folder, document)?;
         // The alternatives belong to this same creation session.
         session.sources.clear();
@@ -280,6 +405,8 @@ mod tests {
             contribution: String::new(),
             constraints: String::new(),
             sources: vec![],
+            file_sources: vec![],
+            inherit: false,
         };
         store
             .preview_draft(brief, SIM.into(), scenario.into())

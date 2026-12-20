@@ -283,6 +283,7 @@ export function InputVersions({ project, item, edit }: { project: Project; item:
             type="button"
             className="ins-icon"
             aria-label="Choose file"
+            title="Choose file"
             disabled={busy}
             onClick={async () => {
               const picked = await desktop.chooseInput()

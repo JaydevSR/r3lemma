@@ -72,6 +72,16 @@ export type Entry = {
   body: string
 }
 export type Item = {
+  passages?: {
+    id: string
+    turnId: string
+    runId?: string
+    quote: string
+    created: string
+    dependencies: string[]
+  }[]
+  excerptOrigin?: { turnId: string; excerptId: string }
+  locator?: string
   dismissedAnswers?: string[]
   reviewLog?: import('./decisions').ReviewRecord[]
   assessment?: import('./review').Assessment

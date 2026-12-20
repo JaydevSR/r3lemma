@@ -3,6 +3,7 @@ import type { Item, Project } from './model'
 import type { Concern } from './impact'
 import { desktop } from './platform/desktop'
 import { selection, selectedSections, type Handoff } from './handoff'
+import { usePresentation } from './desktop/Presentation'
 export function HandoffPanel({
   item,
   project,
@@ -17,6 +18,7 @@ export function HandoffPanel({
   pending: boolean
 }) {
   const [version, select] = useState('')
+  const present = usePresentation()
   const [chosen, set] = useState(new Map<number, string>())
   const [message, tell] = useState('')
   const [preview, show] = useState<{ key: string; html: string }>()
@@ -83,6 +85,7 @@ export function HandoffPanel({
                   const next = new Map(chosen)
                   if (e.target.checked) next.set(i, text)
                   else next.delete(i)
+                  show(undefined)
                   set(next)
                 }}
               />
@@ -92,7 +95,10 @@ export function HandoffPanel({
               <textarea
                 aria-label={'Excerpt ' + (i + 1)}
                 value={chosen.get(i)}
-                onChange={(e) => set(new Map(chosen).set(i, e.target.value))}
+                onChange={(e) => {
+                  show(undefined)
+                  set(new Map(chosen).set(i, e.target.value))
+                }}
               />
             )}
           </div>
@@ -108,6 +114,18 @@ export function HandoffPanel({
               sandbox=""
               srcDoc={current}
             />
+            <p>
+              Inspect every word before presenting. Included text can disclose private details. This covers
+              the app view only. Other windows, native menus and system notifications can still appear on a
+              shared screen.
+            </p>
+            <button
+              type="button"
+              className="ins-button"
+              onClick={(e) => present({ html: current, trigger: e.currentTarget })}
+            >
+              Present
+            </button>
             <button className="ins-button ins-primary" onClick={() => render(true)}>
               Save HTML…
             </button>

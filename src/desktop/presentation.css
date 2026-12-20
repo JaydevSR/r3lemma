@@ -1,0 +1,67 @@
+body.presenting > :not(.presentation) {
+  visibility: hidden !important;
+}
+.presentation[open] {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: #fff;
+  color: #162640;
+  display: flex;
+  flex-direction: column;
+  font: clamp(18px, 1.8vw, 26px)/1.6 system-ui;
+}
+.presentation::backdrop {
+  background: #fff;
+}
+.presentation > div {
+  padding: 10px 24px;
+  text-align: right;
+}
+.presentation button {
+  font: 600 15px system-ui;
+  color: white;
+  background: #244e87;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.presentation button:focus-visible {
+  outline: 2px solid #244e87;
+  outline-offset: 3px;
+}
+.presentation article {
+  padding: 0 max(6vw, (100vw - 42em)/2) 12vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  flex: 1;
+}
+.presentation header {
+  border-top: 5px solid #244e87;
+  padding-top: 1rem;
+  color: #315b90;
+}
+.presentation h1 {
+  line-height: 1.2;
+}
+.presentation h2 {
+  border-top: 1px solid #ccd7e4;
+  padding-top: 1em;
+  font-size: 1.08em;
+}
+.presentation p {
+  white-space: pre-wrap;
+}
+.presentation footer {
+  font-size: 0.85em;
+  color: #476081;
+  margin-top: 3rem;
+}

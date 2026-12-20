@@ -15,8 +15,17 @@ Get-FileHash -LiteralPath $Installer | Format-List
 $setup = Start-Process -FilePath (Resolve-Path -LiteralPath $Installer).Path -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
 if ($setup.ExitCode) { throw "Install failed with exit code $($setup.ExitCode)" }
 $exe = Join-Path $dir 'r3lemma.exe'
-foreach ($file in $link, $exe, "$dir/LICENSE", "$dir/RUST-NOTICES.txt", "$dir/uninstall.exe") {
+$required = @(
+    $link, $exe, "$dir/LICENSE", "$dir/RUST-NOTICES.txt", "$dir/uninstall.exe",
+    "$dir/docs/guide.md", "$dir/experiments/finite-size/brief.md", "$dir/experiments/finite-size/measurements.csv",
+    "$dir/skills/initialize-research-project/SKILL.md", "$dir/skills/r3lemma-handoff/SKILL.md",
+    "$dir/skills/r3lemma-handoff/example.md"
+)
+foreach ($file in $required) {
     if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing $file" }
+}
+if (Get-ChildItem -LiteralPath $dir -Recurse -Force | Where-Object { $_.Name -match 'walkthrough|^\.scratch$|^comments\.json$' }) {
+    throw 'Unexpected developer review material in installer.'
 }
 $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
 if ($shortcut.TargetPath -ne $exe) { throw "Unexpected shortcut target $($shortcut.TargetPath)" }

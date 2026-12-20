@@ -167,7 +167,10 @@ export function DraftEditor({ outline, sources, change }: Props) {
             <strong>
               Linked material · {section.sourceIds.length} of {sources.length}
             </strong>
-            <p>Only excerpts linked to a section enter the project.</p>
+            <p>
+              Link excerpts to this section. File notes marked for retention without a section link go to the
+              root. Other excerpts need a link to enter the project.
+            </p>
             {sources.map((source) => (
               <div key={source.id}>
                 <label className="ws-choice">
@@ -183,6 +186,7 @@ export function DraftEditor({ outline, sources, change }: Props) {
                   <summary>
                     {source.kind === 'Reference' ? 'Reference candidate' : 'Note'} · View excerpt
                   </summary>
+                  {source.locator && <small>{source.locator}</small>}
                   <p>{source.text}</p>
                 </details>
               </div>

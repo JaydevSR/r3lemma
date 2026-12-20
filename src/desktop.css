@@ -35,6 +35,12 @@
 .file-report {
   overflow-wrap: anywhere;
 }
+.location-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 .file-report strong {
   display: flex;
   align-items: center;
@@ -52,16 +58,6 @@
 .project-hits strong {
   white-space: normal;
   overflow-wrap: anywhere;
-}
-@media (max-width: 1000px) {
-  .desktop .views span {
-    display: none;
-  }
-}
-.desktop .saved {
-  margin-left: auto;
-  flex-shrink: 0;
-  font-weight: 400;
 }
 .desktop-storage {
   display: flex;
@@ -109,4 +105,421 @@
   max-height: 25dvh;
   overflow: auto;
   font-weight: 400;
+}
+
+/* The window frame and menu bar belong to the OS. Use the same conventions
+   for controls across the workspace, including the inspector and dialogs. */
+.desktop {
+  font-family: system-ui, sans-serif;
+  --radius: 6px;
+  transition: none;
+}
+.desktop .sidebar {
+  transition: none;
+}
+@media (min-width: 861px) {
+  .desktop.shell.expanded {
+    grid-template-columns: var(--projects-width) minmax(0, 1fr);
+  }
+  .desktop .sidebar {
+    width: var(--projects-width);
+  }
+}
+.projects-resizer {
+  position: absolute;
+  z-index: 6;
+  inset: 0 auto 0 calc(var(--projects-width) - 4px);
+  width: 8px;
+  touch-action: none;
+  cursor: col-resize;
+}
+.projects-resizer:is(:hover, :focus-visible),
+.resizing .projects-resizer {
+  background: linear-gradient(90deg, transparent 3px, var(--accent) 3px 5px, transparent 5px);
+  outline-offset: -3px;
+}
+.desktop.resizing * {
+  cursor: col-resize;
+  user-select: none;
+}
+.desktop .brand {
+  height: 54px;
+  padding-inline: 5px 0;
+  margin-bottom: 4px;
+}
+.desktop .side-action,
+.desktop .project {
+  min-height: 34px;
+  padding: 7px 9px;
+  gap: 9px;
+  border-radius: var(--radius);
+}
+.desktop .project span {
+  min-width: 0;
+}
+.desktop .side-foot {
+  padding: 8px 0 0;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.desktop .desktop-storage {
+  gap: 5px;
+  padding: 6px 3px;
+  white-space: nowrap;
+}
+.theme-choice {
+  font-size: 12px;
+  padding: 4px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+.desktop .appbar {
+  container: toolbar / inline-size;
+  min-height: 52px;
+  padding: 6px 12px;
+  gap: 7px;
+}
+.desktop .project-title {
+  display: flex;
+  flex: 1 1 110px;
+  max-width: none;
+  font-weight: 600;
+  color: var(--text);
+}
+.desktop .views button {
+  padding: 7px 9px;
+}
+.desktop .appbar .ws-btn {
+  min-height: 31px;
+  padding: 5px 9px;
+  gap: 6px;
+}
+.desktop .appbar button[aria-label='Find in project'] {
+  margin-right: auto;
+}
+@container toolbar (max-width: 1040px) {
+  .desktop .views button:not([aria-current]) span {
+    display: none;
+  }
+}
+@container toolbar (max-width: 840px) {
+  .desktop .appbar .batch span,
+  .desktop .views button span {
+    display: none;
+  }
+}
+@container toolbar (max-width: 720px) {
+  .desktop .views {
+    gap: 2px;
+  }
+  .desktop .views button,
+  .desktop .appbar .ws-btn {
+    padding-inline: 7px;
+  }
+  .desktop .appbar .sim-history-btn span {
+    display: none;
+  }
+}
+.desktop :is(.ws-btn, .ws-icon, .views button, .ins-icon, .ins-text, .model-trigger) {
+  border-radius: var(--radius);
+}
+.desktop .ws-modal {
+  border-radius: 10px;
+}
+.desktop .ws-modal[open],
+.desktop .view-frame {
+  animation: none;
+}
+.desktop :is(button, summary, select, [role='tab']) {
+  cursor: default;
+  user-select: none;
+}
+.desktop :is(.brand, .side-label, .dialog-top, .tree-bar, .desktop-storage, .appbar, .workspace-status) {
+  user-select: none;
+}
+.desktop :is(img, svg) {
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.desktop :is(a, a:active) {
+  cursor: pointer;
+}
+.desktop :is(.answer, .ws-quote, .question-bubble, .kept, pre, code, textarea, input[type='text']) {
+  user-select: text;
+  cursor: text;
+}
+.desktop button:not(:disabled):active {
+  transform: none;
+  filter: brightness(0.9);
+}
+.desktop button:disabled {
+  cursor: default;
+  filter: none;
+}
+.desktop :is(.dialog-content, .ins-scroll, .ins-pane-body, .project-list, .discussion-log, .sidebar) {
+  overscroll-behavior: contain;
+}
+.desktop .ask-box:has(.question-input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.desktop .question-input:focus-visible {
+  outline: none;
+}
+.desktop .checklist-steps .ws-btn {
+  white-space: normal;
+  height: auto;
+  padding: 8px;
+  overflow-wrap: anywhere;
+  justify-content: flex-start;
+  text-align: left;
+}
+.desktop .checklist-steps .ws-btn[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.desktop .ask-box[data-file-drop='outside'] {
+  outline: 2px dashed var(--accent);
+  outline-offset: 4px;
+}
+.desktop .ws-btn.danger {
+  color: var(--danger);
+}
+.shortcuts {
+  margin: 0;
+}
+.shortcuts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+}
+.shortcuts dd {
+  margin: 0;
+  white-space: nowrap;
+}
+.preference-warning {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  font-size: 13px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+.workspace-status {
+  min-height: 29px;
+  display: flex;
+  align-items: center;
+  padding: 2px 10px;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  background: var(--rail);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.workspace-status .saved {
+  padding: 2px;
+  color: inherit;
+}
+.workspace-status .saved:empty {
+  display: none;
+}
+.workspace-status button {
+  padding: 2px 6px;
+  min-height: 24px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+}
+.workspace-status button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--raised);
+}
+.workspace-status svg {
+  width: 14px;
+  height: 14px;
+}
+.draft-status {
+  color: var(--amber);
+}
+.work-status {
+  min-width: 0;
+  margin-left: auto;
+}
+.work-status strong {
+  font-weight: 550;
+  color: var(--accent);
+}
+.work-status button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.desktop [data-file-drop] {
+  outline: 2px dashed var(--accent);
+  outline-offset: 4px;
+}
+.desktop [data-file-drop='inside'] {
+  outline-style: solid;
+  background: var(--accent-soft);
+}
+.file-drop-hint {
+  position: fixed;
+  inset: auto auto 24px 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  pointer-events: none;
+  padding: 8px 14px;
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+  box-shadow: var(--shadow);
+}
+@media (prefers-reduced-motion: reduce) {
+  .desktop *,
+  .desktop *::before,
+  .desktop *::after {
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+@media (forced-colors: active) {
+  .desktop :is(button, input, textarea, select, .ws-modal, .ask-box) {
+    border: 1px solid ButtonText;
+  }
+  .desktop :is([aria-current], [aria-pressed='true'], [aria-selected='true'], .chosen .node-main) {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
+  .desktop :disabled {
+    color: GrayText;
+    opacity: 1;
+  }
+  .desktop :focus-visible,
+  .desktop .ask-box:has(.question-input:focus-visible) {
+    outline: 2px dashed Highlight;
+    outline-offset: 2px;
+  }
+  .desktop .projects-resizer {
+    border-left: 1px solid ButtonText;
+  }
+}
+.desktop .ws-actions button[aria-pressed='true'] {
+  font-weight: 600;
+  box-shadow: inset 0 -2px currentColor;
+}
+.desktop .project-hits [aria-disabled='true'] {
+  opacity: 0.76;
+  cursor: default;
+}
+.desktop .project-hits kbd {
+  font: inherit;
+  margin-left: auto;
+}
+.review-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.review-controls select {
+  margin-right: auto;
+}
+.desktop .project-filter {
+  justify-content: space-between;
+  gap: 4px;
+  padding: 13px 3px 7px;
+  flex-wrap: wrap;
+}
+.project-filter select {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 12px;
+  color: var(--text);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  border-radius: var(--radius);
+  padding: 4px;
+}
+.desktop .project-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.desktop .project-row .project {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.desktop .project-row .ws-icon {
+  padding: 5px;
+}
+.desktop .project-feedback {
+  font-size: 12px;
+  flex: none;
+  padding: 4px 2px;
+  overflow-wrap: anywhere;
+}
+.project-feedback .ins-text {
+  white-space: normal;
+}
+.desktop .sidebar {
+  overflow-y: auto;
+}
+.desktop .sidebar .project-list {
+  min-height: 68px;
+}
+.desktop .sidebar > :not(.project-list) {
+  flex-shrink: 0;
+}
+.desktop .project-list[data-compact='true'] .project {
+  padding: 3px 6px;
+  min-height: 28px;
+  gap: 6px;
+  margin: 0;
+}
+.desktop .project-list[data-compact='true'] small {
+  margin: 0;
+}
+.desktop .project-list[data-compact='true'] .ws-icon {
+  min-height: 28px;
+}
+.desktop .more-commands summary {
+  cursor: pointer;
+  padding: 7px 9px;
+  color: var(--muted);
+}
+.desktop.shell.use-overlay {
+  grid-template-columns: 100%;
+}
+.desktop.shell.use-overlay .sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(280px, 85vw);
+}
+.use-overlay.overlay-open .sidebar-shade {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  background: #080a0f88;
+}
+.projects-label-metric {
+  position: fixed;
+  visibility: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+  width: max-content;
+  font-family: system-ui, sans-serif;
+  font-size: 1rem;
 }

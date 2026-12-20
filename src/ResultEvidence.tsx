@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, GitBranch, TriangleAlert } from 'lucide-react'
 import { desktop, type EvidenceReview } from './platform/desktop'
 import './result-evidence.css'
+import { EvidenceComparison } from './EvidenceComparison'
 
 type Props = {
+  conversation?: boolean
   projectId: string
   runId: string
   taskId: string
@@ -15,7 +17,16 @@ type Props = {
 
 // Both surfaces use the saved worker request. A finding's live links and
 // editable context can diverge from that request after promotion.
-export function ResultEvidence({ projectId, runId, taskId, findingId, disabled, open, promote }: Props) {
+export function ResultEvidence({
+  projectId,
+  runId,
+  taskId,
+  findingId,
+  disabled,
+  open,
+  promote,
+  conversation,
+}: Props) {
   const [review, setReview] = useState<EvidenceReview>()
   const [error, setError] = useState('')
   const [retry, refresh] = useState(0)
@@ -80,6 +91,18 @@ export function ResultEvidence({ projectId, runId, taskId, findingId, disabled, 
           )}
           <details ref={details}>
             <summary>Compare inputs</summary>
+            {review.inspection && (
+              <>
+                <strong>
+                  {review.inspection.title} · {findingId ? 'Linked finding' : 'Saved answer'}
+                </strong>
+                <details>
+                  <summary>Original answer and request</summary>
+                  <pre className="evidence-text">{review.inspection.answer}</pre>
+                  <pre className="evidence-text">{review.inspection.request}</pre>
+                </details>
+              </>
+            )}
             {review.originalRequest && (
               <>
                 <small>This run saved the full request without separate excerpts.</small>
@@ -87,25 +110,39 @@ export function ResultEvidence({ projectId, runId, taskId, findingId, disabled, 
               </>
             )}
             {review.changes.map((change, i) => (
-              <div className="evidence-comparison" key={i}>
-                {change.recorded && (
-                  <div>
-                    <small>Sent to worker</small>
-                    <div className="evidence-text">{change.recorded}</div>
-                  </div>
-                )}
-                <div>
-                  <small>Current project</small>
-                  <div className="evidence-text">{change.current ?? 'Removed from the project'}</div>
-                  {change.itemId && (
-                    <button
-                      className="evidence-link"
-                      disabled={disabled}
-                      onClick={() => open(change.itemId!)}
-                    >
-                      Open current item <ArrowUpRight size={13} />
-                    </button>
+              <div key={i}>
+                <EvidenceComparison
+                  fullBelow
+                  name={'Source · ' + change.name}
+                  before={change.recorded}
+                  after={change.current}
+                  partial={change.recorded === null || !!review.originalRequest}
+                  oldLabel={
+                    'Recorded · ' +
+                    ((change.itemId && review.inspection?.revisions[change.itemId]) || 'revision unavailable')
+                  }
+                  newLabel={'Current · ' + (change.currentRevision || 'revision unavailable')}
+                />
+                <div className="evidence-comparison">
+                  {change.recorded && (
+                    <div>
+                      <small>{conversation ? 'Sent to model' : 'Sent to worker'}</small>
+                      <div className="evidence-text">{change.recorded}</div>
+                    </div>
                   )}
+                  <div>
+                    <small>Current project</small>
+                    <div className="evidence-text">{change.current ?? 'Removed from the project'}</div>
+                    {change.itemId && (
+                      <button
+                        className="evidence-link"
+                        disabled={disabled}
+                        onClick={() => open(change.itemId!)}
+                      >
+                        Open current item <ArrowUpRight size={13} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}

@@ -1,0 +1,3 @@
+# The desktop review harness is for development only.
+/scripts/walkthrough export-ignore
+/scripts/walkthrough/** export-ignore

@@ -77,6 +77,16 @@ try {
   await page.goto('http://127.0.0.1:' + app.address().port)
   await active.waitFor()
   assert.equal(await active.innerText(), 'Finite-size effects')
+  // The desktop menu and reload restrictions belong to the Tauri window only.
+  assert.ok(
+    await page
+      .locator('.brand')
+      .evaluate(
+        (el) =>
+          el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })) &&
+          el.dispatchEvent(new KeyboardEvent('keydown', { key: 'F5', bubbles: true, cancelable: true })),
+      ),
+  )
   await capture('tree')
   for (const [key, title] of [
     ['ArrowDown', 'Study design'],

@@ -1,0 +1,101 @@
+import { entry, newItem, now, uid, type Item, type Project } from '../model'
+import { amend, root } from '../workspace'
+import { assessment, dependency, saveAssessment } from '../review'
+import type { Material, Turn } from './types'
+
+export type Passage = NonNullable<Item['passages']>[number]
+export type Kept = { item: Item; passage: Passage }
+export function kept(project: Project, turnId?: string): Kept[] {
+  return project.items.flatMap((item) =>
+    (item.passages ?? []).filter((p) => !turnId || p.turnId === turnId).map((passage) => ({ item, passage })),
+  )
+}
+export function matchingSource(doc: Project, m: Material, turnId: string) {
+  return doc.items.find((i) =>
+    m.revision ? i.id === m.id : i.excerptOrigin?.turnId === turnId && i.excerptOrigin.excerptId === m.id,
+  )
+}
+
+export function keepPassage(
+  doc: Project,
+  turn: Turn,
+  quote: string,
+  destination: string,
+  name: string,
+  materials: Material[],
+) {
+  if (!quote.trim()) throw Error('Add the wording you want to keep.')
+  const duplicate = kept(doc, turn.id).find(
+    (k) => k.passage.quote === quote && (!destination || k.item.id === destination),
+  )
+  if (duplicate) throw Error('This passage is already saved in ' + duplicate.item.title + '.')
+  // Finish creating new sources before capturing their revisions. Both changes
+  // are sent to native storage together in a single document transaction.
+  const sourceIds: string[] = []
+  const withData = amend(doc, (p) => {
+    for (const material of materials) {
+      const current = matchingSource(p, material, turn.id)
+      if (current) {
+        if (current.id === destination) throw Error('Choose a different source from the destination.')
+        if (material.revision ? current.updated !== material.revision : current.summary !== material.text)
+          throw Error('A source has changed. Inspect it and select the current record explicitly.')
+        sourceIds.push(current.id)
+      } else {
+        if (material.revision) throw Error('A source is missing. Review the current project.')
+        const source = newItem(material.title, 'Data')
+        source.summary = material.text
+        source.locator = material.locator
+        source.excerptOrigin = { turnId: turn.id, excerptId: material.id }
+        source.history.unshift(entry('Kept as evidence for a draft passage.'))
+        p.items.push(source)
+        sourceIds.push(source.id)
+      }
+    }
+  })
+  return amend(withData, (p) => {
+    const item = destination
+      ? p.items.find((i) => i.kind === 'Section' && i.id === destination)
+      : newItem(name.trim(), 'Section', root(p).id)
+    if (!item || !item.title) throw Error('Choose a section or give the new section a name.')
+    if (!destination) p.items.push(item)
+    const inputs = sourceIds.map((id, index) =>
+      dependency(p.items.find((i) => i.id === id)!, materials[index].locator, quote),
+    )
+    item.summary = [item.summary, quote].filter(Boolean).join('\n\n')
+    const before = assessment(item)
+    if (inputs.length) saveAssessment(p, item.id, { ...before, inputs: [...before.inputs, ...inputs] })
+    item.passages ??= []
+    item.passages.push({
+      id: uid(),
+      turnId: turn.id,
+      runId: turn.runs.at(-1),
+      quote,
+      created: now(),
+      dependencies: inputs.map((d) => d.id),
+    })
+    item.history.unshift(
+      entry(
+        'Kept from ' +
+          (turn.externalAnswer ? 'an externally supplied answer' : 'a conversation') +
+          (inputs.length ? ' with confirmed evidence.' : ' as text only.'),
+      ),
+    )
+  })
+}
+
+export function changeText(doc: Project, target: Item, next: string, reason: string) {
+  return amend(doc, (p) => {
+    const item = p.items.find((i) => i.id === target.id)
+    if (!item || item.updated !== target.updated || item.summary !== target.summary)
+      throw Error('The saved text changed. Review it again.')
+    if (!next.trim() || next === target.summary) throw Error('Enter revised text.')
+    item.history.unshift(entry(reason + '\nPrevious text · ' + item.updated + '\n' + item.summary))
+    item.summary = next
+  })
+}
+export function replaceOnce(body: string, quote: string, replacement: string) {
+  const pos = body.indexOf(quote)
+  if (!quote || pos < 0 || body.indexOf(quote, pos + 1) >= 0)
+    throw Error('Select one unique passage before replacing text.')
+  return body.slice(0, pos) + replacement + body.slice(pos + quote.length)
+}

@@ -1,3 +1,35 @@
+.usage-filters,
+.usage-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 10px;
+}
+.project-usage :is(label, select) {
+  min-width: 0;
+  max-width: 100%;
+}
+.project-usage .usage-attempt {
+  width: 100%;
+  height: auto;
+  white-space: normal;
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  justify-content: start;
+  padding: 10px;
+  margin-top: 8px;
+}
+.project-usage :is(summary, small, span) {
+  overflow-wrap: anywhere;
+}
+.usage-metrics small {
+  display: block;
+}
+.project-usage summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
 .ws-modal:has(.sim-history) {
   width: min(940px, 94vw);
 }

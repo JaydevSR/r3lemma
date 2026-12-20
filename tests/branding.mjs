@@ -119,7 +119,9 @@ async function markIs(img, theme) {
 }
 
 async function toggleTheme(page, to) {
-  await page.getByRole('button', { name: 'Switch theme', exact: true }).click()
+  const preference = page.getByRole('combobox', { name: 'Appearance' })
+  if (await preference.count()) await preference.selectOption(to)
+  else await page.getByRole('button', { name: 'Switch theme', exact: true }).click()
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), to)
 }
 
@@ -319,10 +321,17 @@ async function desktop() {
   const requests = []
   async function launch() {
     await rm(path.join(profile, 'EBWebView', 'DevToolsActivePort'), { force: true })
+    // The conversation composer discovers installed CLIs on launch. A branding
+    // check has no reason to invoke the developer's providers.
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => key.toLowerCase() !== 'path'),
+    )
     app = spawn(executable, [], {
+      windowsHide: true,
       stdio: 'inherit',
       env: {
-        ...process.env,
+        ...env,
+        PATH: directory,
         R3LEMMA_DATA: registry,
         WEBVIEW2_USER_DATA_FOLDER: profile,
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0',
@@ -381,8 +390,41 @@ async function desktop() {
       )
     }
 
-    await brandChecks(page, 'dark')
-    await markIs(welcome(), 'dark')
+    const preference = page.getByRole('combobox', { name: 'Appearance' })
+    assert.equal(await preference.inputValue(), 'system')
+    const composer = page.getByRole('textbox', { name: 'Your question' })
+    await composer.fill('Draft with selection')
+    await composer.evaluate((el) => el.setSelectionRange(6, 10))
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.waitForFunction((t) => document.documentElement.dataset.theme === t, scheme)
+      await brandChecks(page, scheme)
+      await markIs(welcome(), scheme)
+      assert.deepEqual(
+        await composer.evaluate((el) => [el === document.activeElement, el.selectionStart, el.selectionEnd]),
+        [true, 6, 10],
+      )
+    }
+    await page.keyboard.press('Control+,')
+    const settings = page.getByRole('dialog', { name: 'Provider settings' })
+    await settings.waitFor()
+    await page.emulateMedia({ colorScheme: 'light', forcedColors: 'active', reducedMotion: 'reduce' })
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'light')
+    assert.ok(
+      await settings.evaluate(
+        (el) =>
+          el.contains(document.activeElement) &&
+          matchMedia('(forced-colors: active)').matches &&
+          matchMedia('(prefers-reduced-motion: reduce)').matches,
+      ),
+    )
+    await page.screenshot({ path: path.join(out, 'branding-desktop-contrast.png') })
+    await page.keyboard.press('Escape')
+    await settings.waitFor({ state: 'hidden' })
+    assert.equal(await composer.inputValue(), 'Draft with selection')
+    await composer.fill('')
+    await page.emulateMedia({ colorScheme: 'dark', forcedColors: 'none', reducedMotion: 'no-preference' })
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
     assert.deepEqual(Object.values(await welcome().boundingBox()).slice(2), [42, 42])
     await page.screenshot({ path: path.join(out, 'branding-desktop-dark.png') })
     await toggleTheme(page, 'light')

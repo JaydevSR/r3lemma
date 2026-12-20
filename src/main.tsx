@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { isTauri } from '@tauri-apps/api/core'
+import { invoke, isTauri } from '@tauri-apps/api/core'
 import {
   BookOpen,
   Check,
@@ -24,7 +24,7 @@ import {
   Sun,
   X,
 } from 'lucide-react'
-import { type Item, type Project, type Update } from './model'
+import { type Project, type Update } from './model'
 import { amend, applyRun, marked, root } from './workspace'
 import { logo } from './brand'
 import { client, type Run } from './platform'
@@ -482,10 +482,15 @@ function App({ initial }: { initial: Project[] }) {
 const mount = createRoot(document.getElementById('root')!)
 async function start() {
   if (isTauri()) {
-    const { Desktop } = await import('./Desktop')
-    const { guardDesktopClose } = await import('./platform/desktop')
-    await guardDesktopClose()
-    mount.render(<Desktop />)
+    try {
+      const { Desktop } = await import('./Desktop')
+      const { installDesktopMenus } = await import('./desktop/menus')
+      await installDesktopMenus().catch((error) => console.error('Desktop menus unavailable', error))
+      mount.render(<Desktop />)
+    } finally {
+      // Size the client area after the native menu is installed, before first show.
+      await invoke('show_workspace')
+    }
   } else {
     mount.render(<App initial={await client.loadWorkspace()} />)
   }
@@ -498,5 +503,5 @@ start().catch((e) =>
         Try again
       </button>
     </div>,
-  )
+  ),
 )

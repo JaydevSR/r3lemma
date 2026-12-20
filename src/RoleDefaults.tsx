@@ -15,9 +15,11 @@ const labels = {
 export function RoleDefaults({
   project,
   providers,
+  expanded = false,
 }: {
   project?: { id: string; title: string }
   providers: ProviderStatus[]
+  expanded?: boolean
 }) {
   const [saved, load] = useState<Defaults>()
   const [local, setLocal] = useState(false)
@@ -45,7 +47,7 @@ export function RoleDefaults({
     }
   }
   return (
-    <details className="role-defaults">
+    <details className="role-defaults" open={expanded || undefined}>
       <summary>Model defaults</summary>
       <fieldset disabled={busy || !saved} className="dialog-stack">
         <select

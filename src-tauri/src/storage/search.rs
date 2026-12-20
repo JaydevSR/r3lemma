@@ -63,6 +63,24 @@ pub(super) fn index(db: &Connection, doc: &Document) -> rusqlite::Result<()> {
 }
 
 fn query(db: &Connection, input: &str) -> rusqlite::Result<Vec<Hit>> {
+    // The FTS tokenizer drops punctuation. A literal leading '>' must stay
+    // significant when a researcher switches from Actions back to Project.
+    if input.starts_with('>') {
+        let mut statement = db.prepare(
+            "SELECT id, title, kind, substr(body, max(1, instr(lower(body),lower(?1))-50), 160)
+             FROM item_search WHERE instr(lower(title),lower(?1)) OR instr(lower(body),lower(?1))
+             ORDER BY title,id LIMIT 100",
+        )?;
+        let rows = statement.query_map([input], |row| {
+            Ok(Hit {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                kind: row.get(2)?,
+                excerpt: row.get(3)?,
+            })
+        })?;
+        return rows.collect();
+    }
     if !input.chars().any(char::is_alphanumeric) {
         return Ok(vec![]);
     }

@@ -102,8 +102,91 @@ export async function testInbox(page, dir, data) {
   assert.ok(
     html.includes('Ω') && !html.includes('PRIVATE-EXCERPT') && !html.includes('Separate calibration concern'),
   )
+  const present = button(item, 'Present')
+  await present.click()
+  const publicView = page.getByRole('dialog', { name: 'Finding presentation' })
+  await publicView.waitFor()
+  const prose = await publicView.innerText()
+  assert.ok(prose.includes('<script>Ω</script>') && prose.includes('2 unresolved'))
+  assert.doesNotMatch(
+    await publicView.evaluate((el) => el.outerHTML),
+    /PRIVATE-EXCERPT|Separate calibration concern|review-pilot|<script>/,
+  )
+  assert.equal(await publicView.locator('a,script,img,iframe').count(), 0)
+  await page.keyboard.press('Escape')
+  assert.ok(await present.evaluate((el) => document.activeElement === el))
+  const check = item
+    .locator('details')
+    .filter({ hasText: 'Export offline review' })
+    .last()
+    .locator('input[type=checkbox]')
+    .first()
+  await check.check()
+  assert.equal(await present.count(), 0)
+  assert.equal(await button(item, 'Save HTML…').count(), 0)
+  await check.uncheck()
+  assert.equal(await present.count(), 0)
+  await button(item, 'Preview HTML').click()
+  await button(item, 'Save HTML…').waitFor()
   await close()
   await modal.getByText('2 open concerns', { exact: true }).waitFor()
+  await modal.getByLabel('Filter concerns').selectOption('objections')
+  await button(modal, 'Next').click()
+  await modal.getByText('1 of 1', { exact: true }).waitFor()
+  assert.ok(
+    (await modal.locator('details[open] > summary').first().innerText()).includes(
+      'Separate calibration concern',
+    ),
+  )
+  await modal.getByLabel('Remember filters for this project').check()
+  await button(modal, 'Defer').click()
+  await modal.getByText('0 shown', { exact: true }).waitFor()
+  await modal.getByText('2 open concerns', { exact: true }).waitFor()
+  await modal.getByText('Deferred · 1', { exact: true }).click()
+  await modal.locator('.deferred summary[data-concern]').click()
+  await button(modal, 'Bring back').click()
+  await modal.getByText('2 of 2', { exact: true }).waitFor()
+  assert.equal(await modal.locator('.deferred').count(), 0)
+  await button(modal, 'Reset filters').click()
+  assert.equal(await modal.getByLabel('Remember filters for this project').isChecked(), false)
+  await modal.getByLabel('Filter concerns').selectOption('all')
+  await button(modal, 'Next').click()
+  await modal.getByText('1 of 2', { exact: true }).waitFor()
+  const first = modal.locator('details.review-box[open]').first()
+  await first.getByLabel('Decision', { exact: true }).selectOption('Needs revision')
+  const revisionNote = 'Inspect the changed endpoint before revising.'
+  await first.getByLabel('Proposed change').fill(revisionNote)
+  assert.ok(await button(modal, 'Next').isDisabled())
+  assert.ok(await button(first, 'Defer').isDisabled())
+  if (process.argv.includes('--hold-save')) {
+    const { DatabaseSync } = await import('node:sqlite')
+    const db = new DatabaseSync(path.join(folder(dir), 'project.sqlite3'))
+    try {
+      db.exec('BEGIN IMMEDIATE')
+      await button(modal, 'Save and next').click()
+      await page.getByRole('dialog', { name: 'Unsaved project changes' }).waitFor({ timeout: 20000 })
+      assert.equal(
+        await page.locator('dialog[aria-label="Review inbox"] details[open] textarea').first().inputValue(),
+        revisionNote,
+      )
+      assert.equal(await page.locator('.review-controls small').textContent(), '1 of 2')
+    } finally {
+      db.close()
+    }
+    await button(page, 'Retry save').click()
+  } else await button(modal, 'Save and next').click()
+  await modal.getByText('2 of 2', { exact: true }).waitFor()
+  await saved(page)
+  await button(modal, 'Previous').click()
+  await modal.getByText('1 of 2', { exact: true }).waitFor()
+  await modal.getByText('2 open concerns', { exact: true }).waitFor()
+  await modal.getByLabel('Filter concerns').selectOption('objections')
+  await modal.getByLabel('Remember filters for this project').check()
+  await button(modal, 'Next').click()
+  await button(modal, 'Defer').click()
+  await modal.getByText('Deferred · 1', { exact: true }).waitFor()
+  const privateState = await page.evaluate(() => localStorage.getItem('r3lemma.inbox'))
+  assert.doesNotMatch(privateState, /Separate calibration|PRIVATE-EXCERPT|Inspect the changed/)
   await button(modal, 'Close dialog').click()
   const id = (await call(page, 'list_projects')).find((p) => p.folder === folder(dir)).id
   const { document, revision } = await call(page, 'open_project', { id })
@@ -149,7 +232,34 @@ export async function checkInbox(page, dir) {
     .click()
   await button(page, 'Review inbox').click()
   await page.getByText('2 open concerns', { exact: true }).waitFor()
+  assert.equal(await page.getByLabel('Filter concerns').inputValue(), 'objections')
+  await page.getByText('Deferred · 1', { exact: true }).waitFor()
+  await button(page, 'Reset filters').click()
   await page.getByText(/1 finding · 4 passages · 3 awaiting decisions/).waitFor()
+  await button(page, 'Close dialog').click()
+  const records = await call(page, 'list_projects')
+  const copy = records.find((p) => p.folder === path.join(dir, 'review-restored'))
+  await page.locator('.project-list .project').filter({ hasText: copy.folder }).click()
+  await button(page, 'Review inbox').click()
+  await page.getByText('2 open concerns', { exact: true }).waitFor()
+  assert.equal(await page.locator('.deferred').count(), 0)
+  await button(page, 'Close dialog').click()
+  const id = records.find((p) => p.folder === folder(dir)).id
+  const { revision, document } = await call(page, 'open_project', { id })
+  const item = document.items.find((i) => i.id === 'finding')
+  item.assessment.claim += ' New revision'
+  item.updated = new Date(Date.now() + 2000).toISOString()
+  await call(page, 'save_document', { id, revision, document })
+  await page
+    .locator('.project-list .project')
+    .filter({ hasText: folder(dir) })
+    .click()
+  await button(page, 'Review inbox').click()
+  await page
+    .getByText(/Separate calibration concern/)
+    .first()
+    .waitFor()
+  assert.equal(await page.locator('.deferred').count(), 0)
   await button(page, 'Close dialog').click()
   console.log('Verified independent concerns and outstanding decisions after restart.')
 }

@@ -41,7 +41,7 @@ fn file_error(error: io::Error) -> String {
     format!("Cannot access the backup or project files. {error}")
 }
 
-fn linked(metadata: &fs::Metadata) -> bool {
+pub(super) fn linked(metadata: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -283,7 +283,10 @@ fn read_manifest(source: &Path) -> Result<Manifest, String> {
     Ok(manifest)
 }
 
-fn read_document(path: &Path, manifest: &Manifest) -> Result<(Document, Vec<Run>), String> {
+fn read_document(
+    path: &Path,
+    manifest: &Manifest,
+) -> Result<(Document, Vec<Run>, Journal), String> {
     // Read a verified private copy, isolated from any journal files in the backup.
     let invalid = |e| format!("Invalid backup database. {e}");
     let db =
@@ -310,7 +313,9 @@ fn read_document(path: &Path, manifest: &Manifest) -> Result<(Document, Vec<Run>
         );
     }
     let history = runs::read_history(&db, &document.id, None)?;
-    Ok((document, history))
+    let journal = Journal::read(&db)?;
+    runs::validate_origins(&journal, &history)?;
+    Ok((document, history, journal))
 }
 
 // The destination stays unregistered until the database and all managed files are ready.
@@ -343,14 +348,22 @@ impl Storage {
             let tx = db.transaction().map_err(|e| e.to_string())?;
             let project = read_project(&tx, location.clone())?;
             let history = runs::read_history(&tx, &id, None)?;
+            runs::validate_origins(&project.journal, &history)?;
             (project, history)
         };
         let database_path = staged.join(PROJECT_DB);
         File::create_new(&database_path).map_err(file_error)?;
-        write_snapshot(&database_path, &project.document, project.revision, history)?;
+        write_snapshot(
+            &database_path,
+            &project.document,
+            project.revision,
+            history,
+            &project.journal,
+        )?;
         let files = managed_files(source, Some(staged))?;
         let current = self.open(id.clone())?;
         if current.revision != project.revision
+            || current.journal.revision != project.journal.revision
             || current.location.folder != location.folder
             || project.location.folder != location.folder
             || managed_files(source, None)? != files
@@ -387,6 +400,10 @@ impl Storage {
             }
             Ok(report)
         })
+        .inspect(|_| {
+            self.last_output
+                .remember(&manifest.project_id, &folder, LocationKind::Backup)
+        })
     }
 
     pub fn restore(&self, source: String, folder: String) -> Result<Project, String> {
@@ -399,7 +416,7 @@ impl Storage {
         if digest(&source.join(PROJECT_DB), Some(&database_path))? != manifest.database {
             return Err("Damaged backup. The database checksum does not match.".into());
         }
-        let (document, history) = read_document(&database_path, &manifest)?;
+        let (document, history, journal) = read_document(&database_path, &manifest)?;
         if managed_files(source, Some(staged))? != manifest.files {
             return Err(
                 "Damaged backup. Check for missing, added or changed managed files.".into(),
@@ -407,7 +424,7 @@ impl Storage {
         }
         // Recreate from validated records. Never install SQL from the backup.
         publish(staged, target, || {
-            self.install_with_history(folder.clone(), document, history)
+            self.install_with_history(folder.clone(), document, history, journal, false)
         })
     }
 }

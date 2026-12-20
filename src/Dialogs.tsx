@@ -1,8 +1,36 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { X, Search, ChevronRight, Pencil } from 'lucide-react'
 import { kinds, newItem, entry, uid, now, type Link, type Project, type Kind, type Update } from './model'
 import { duplicateReference, sourceUrl } from './references'
 import { root } from './workspace'
+
+// Keep keyboard traversal inside the current dialog, including nested editors.
+export function wrapDialogTab(event: React.KeyboardEvent<HTMLElement>) {
+  if (event.key !== 'Tab' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+  const targets = Array.from(
+    event.currentTarget.querySelectorAll<HTMLElement>(
+      'button,a[href],input,textarea,select,summary,[tabindex],[contenteditable=true]',
+    ),
+  ).filter(
+    (el) =>
+      el.tabIndex >= 0 &&
+      !el.matches(':disabled') &&
+      !el.closest('[inert]') &&
+      el.getClientRects().length &&
+      getComputedStyle(el).visibility !== 'hidden',
+  )
+  const first = targets[0],
+    last = targets.at(-1)
+  if (
+    !first ||
+    document.activeElement === event.currentTarget ||
+    document.activeElement === (event.shiftKey ? first : last)
+  ) {
+    event.preventDefault()
+    const target = event.shiftKey ? last : first
+    target?.focus()
+  }
+}
 
 export function Modal({
   title,
@@ -14,18 +42,33 @@ export function Modal({
   close?: () => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const d = ref.current!
+    const origin=document.activeElement
+    const input=origin instanceof HTMLTextAreaElement || origin instanceof HTMLInputElement ? origin : null
+    const selection=input && input.selectionStart!==null ? {
+      start:input.selectionStart, end:input.selectionEnd, direction:input.selectionDirection, value:input.value
+    }:undefined
     d.showModal()
     const field = d.querySelector<HTMLElement>('[data-focus]')
     field?.focus()
-    return () => d.close()
+    return () => {
+      d.close()
+      if (input?.isConnected && selection && input.value===selection.value && document.activeElement===input) {
+        input.setSelectionRange(selection.start,selection.end,selection.direction??'none')
+      }
+    }
   }, [])
   return (
     <dialog
       className="ws-modal"
       ref={ref}
       aria-label={title}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        wrapDialogTab(e)
+        if (e.key === 'Escape' && (e.repeat || e.nativeEvent.isComposing)) e.preventDefault()
+      }}
       onCancel={(e) => {
         e.preventDefault()
         e.stopPropagation()
@@ -39,7 +82,7 @@ export function Modal({
         <div className="dialog-top">
           <h2>{title}</h2>
           {close && (
-            <button className="ws-icon" aria-label="Close dialog" onClick={close}>
+            <button className="ws-icon" aria-label="Close dialog" title="Close dialog (Esc)" onClick={close}>
               <X />
             </button>
           )}

@@ -1,10 +1,29 @@
 import { invoke } from '@tauri-apps/api/core'
-import { getCurrentWindow } from '@tauri-apps/api/window'
-import { confirm, open, save } from '@tauri-apps/plugin-dialog'
+import { open, save } from '@tauri-apps/plugin-dialog'
 import type { Project as Document, FileVersion } from '../model'
+import type {
+  Journal,
+  Submission,
+  ChatPreview,
+  ChatRequest,
+  ComparisonPreview,
+  ConversationRecord,
+  Decision,
+  Organization,
+  Candidate,
+  SelectedText,
+  Excerpt as ConversationExcerpt,
+  FileBinding,
+  DraftOwner,
+  DeviceDraft,
+  DraftIndex,
+  PdfReview,
+  PdfAttachment,
+} from '../conversation/types'
 
 export type Location = { id: string; title: string; folder: string }
-export type Project = Location & { question: string; revision: number; document: Document }
+export type SelectedPdf = { token: string; name: string; digest: string }
+export type Project = Location & { question: string; revision: number; document: Document; journal: Journal }
 export type Preview = {
   title: string
   root: string
@@ -20,8 +39,9 @@ export type FileState = { path: string; sha256?: string; state: 'present' | 'mis
 export type Hit = { id: string; title: string; kind: string; excerpt: string }
 export type WorkScope =
   | { kind: 'batch' }
+  | { kind: 'selected'; taskIds: string[] }
   | { kind: 'retry'; runId: string; taskIds: string[] }
-  | { kind: 'delegate'; runId: string; taskId: string }
+  | { kind: 'delegate'; runId: string; taskId: string; quote?: string }
   | { kind: 'context'; itemId: string; taskId?: string }
   | { kind: 'rework'; itemId: string }
 export type Defaults = { personal: Record<string, string>; project: Record<string, string> }
@@ -33,7 +53,7 @@ export type WorkPreview = {
   savedAt: string | null
   current: boolean
   messages: {
-    role: 'orchestrator' | 'worker' | 'rework' | 'context'
+    role: 'orchestrator' | 'worker' | 'rework' | 'context' | 'conversation'
     itemId: string | null
     taskId: string | null
     text: string
@@ -68,7 +88,15 @@ export type ProviderStatus = {
   port: number | null
   catalogNote: string
 }
-export type Excerpt = { id: string; title: string; text: string; kind: 'Note' | 'Reference' }
+export type Excerpt = {
+  id: string
+  title: string
+  text: string
+  kind: 'Note' | 'Reference'
+  locator?: string
+}
+export type ProjectSource = { title: string; excerpt: ConversationExcerpt; binding: FileBinding }
+export type FileChoice = { source: ProjectSource; include: boolean; keep: boolean }
 export type DraftSection = {
   id: string
   parentId: string | null
@@ -87,6 +115,8 @@ export type Brief = {
   contribution: string
   constraints: string
   sources: Excerpt[]
+  fileSources?: FileChoice[]
+  inherit?: boolean
 }
 export type DraftPreview = { id: string; text: string; model: string }
 export type RunSettings = {
@@ -104,15 +134,18 @@ export type RunSettings = {
 }
 export type Simulation = {
   id: string
+  chat?: ConversationRecord
   delegatedFrom?: { runId: string; taskId: string } | null
   projectId: string
   started: string
+  session?: string
   state: string
   skill: string
   digest: string
   settings: RunSettings
   calls: number
   attempts: {
+    launchedAt?: string
     request: WorkPreview['messages'][number]
     title: string
     depth: string | null
@@ -132,6 +165,7 @@ export type Simulation = {
 }
 export type Progress = { run: Simulation; project: Project }
 export type EvidenceReview = {
+  inspection?: { title: string; answer: string; request: string; revisions: Record<string, string> }
   blocked: string | null
   digest: string | null
   originalRequest: string | null
@@ -140,6 +174,7 @@ export type EvidenceReview = {
     itemId: string | null
     recorded: string | null
     current: string | null
+    currentRevision: string | null
   }[]
 }
 const filters = [{ name: 'JSON project or workspace', extensions: ['json'] }]
@@ -153,13 +188,53 @@ async function command<T>(name: string, args?: Record<string, unknown>): Promise
 }
 
 export const desktop = {
+  saveConversation: (input: Submission) => command<Project>('save_conversation', { input }),
+  undoBranch: (p: Project, thread: string) =>
+    command<Project>('edit_conversation', {
+      edit: { id: p.id, revision: p.revision, journalRevision: p.journal.revision, rejoin: thread },
+    }),
+  position: (id: string, position?: [string, number]) =>
+    command<[string, number] | null>('discussion_position', { id, position }),
+  editConversation: (p: Project, document?: Document, decision?: Decision, organization?: Organization) =>
+    command<Project>('edit_conversation', {
+      edit: {
+        id: p.id,
+        revision: p.revision,
+        journalRevision: p.journal.revision,
+        document,
+        decision,
+        organization,
+      },
+    }),
+  previewTurn: (request: ChatRequest) => command<ChatPreview>('preview_turn', { request }),
+  prepareComparison: (request: ChatRequest, digest: string, secondModel: string) =>
+    command<ComparisonPreview>('prepare_comparison', { request, digest, secondModel }),
+  reviewSecond: (comparisonId: string) => command<ComparisonPreview>('review_second', { comparisonId }),
+  approveComparison: ({ comparisonId, approval }: ComparisonPreview) =>
+    command<Progress>('approve_comparison', { comparisonId, approval }),
+  cancelComparison: (comparisonId: string) => command<void>('cancel_comparison', { comparisonId }),
+  listDrafts: (owner: DraftOwner) => command<DraftIndex>('list_device_drafts', owner),
+  keepDraft: (draft: DeviceDraft) => command<void>('keep_device_draft', { draft }),
+  readDraft: (owner: DraftOwner, id: string) => command<DeviceDraft>('read_device_draft', { ...owner, id }),
+  deleteDrafts: (ids: string[]) => command<void>('delete_device_drafts', { ids }),
+  sendTurn: (request: ChatRequest, digest: string) => command<Progress>('send_turn', { request, digest }),
   quota: () => command<WindowUsage[]>('codex_quota'),
   defaults: (id = '') => command<Defaults>('role_defaults', { id }),
   setRole: (id: string, role: string, choice: string | null) =>
     command<void>('set_role', { id, role, choice }),
   previewDraft: (brief: Brief, model: string, scenario: string) =>
     command<DraftPreview>('preview_draft', { brief, model, scenario }),
-  generateDraft: (id: string) => command<Outline>('generate_draft', { id }),
+  generateDraft: async (
+    id: string,
+  ): Promise<{ launched: true; outline: Outline } | { launched: boolean; message: string }> => {
+    try {
+      return { launched: true, outline: await invoke<Outline>('generate_draft', { id }) }
+    } catch (e) {
+      if (e && typeof e === 'object' && 'launched' in e && 'message' in e)
+        return { launched: e.launched === true, message: String(e.message) }
+      throw e
+    }
+  },
   discardDraft: (id: string) => command<void>('discard_draft', { id }),
   approveDraft: (id: string, folder: string, outline: Outline) =>
     command<Project>('approve_draft', { id, folder, outline }),
@@ -171,8 +246,8 @@ export const desktop = {
   favoriteModel: (choice: string, favorite: boolean) =>
     command<ProviderStatus[]>('edit_provider', { change: { kind: 'favorite', choice, favorite } }),
   list: () => command<Location[]>('list_projects'),
-  create: (folder: string, title: string, question: string) =>
-    command<Project>('create_project', { folder, title, question }),
+  create: (folder: string, title: string, question: string, sources?: ProjectSource[]) =>
+    command<Project>('create_project', { folder, title, question, sources }),
   open: (id: string) => command<Project>('open_project', { id }),
   locate: (id: string, folder: string) => command<Project>('locate_project', { id, folder }),
   save: (id: string, revision: number, question: string) =>
@@ -207,6 +282,8 @@ export const desktop = {
   import: (source: string, selection: string, folder: string) =>
     command<Project>('import_project', { source, selection, folder }),
   export: (id: string, destination: string) => command<void>('export_project', { id, destination }),
+  reveal: (id: string, path: string, kind: 'project' | 'export' | 'backup') =>
+    command<void>('reveal_location', { id, path, kind }),
   backup: (id: string, folder: string) => command<BackupReport>('backup_project', { id, folder }),
   restore: (source: string, folder: string) => command<Project>('restore_project', { source, folder }),
   chooseSource: () => open({ filters, title: 'Choose a JSON project or workspace' }),
@@ -219,24 +296,32 @@ export const desktop = {
   handoff: (record: import('../handoff').Handoff, destination?: string, approved?: string) =>
     command<string>('finding_handoff', { record, destination, approved }),
   chooseExport: () => save({ filters, title: 'Export project', defaultPath: 'project.json' }),
+  choosePreset: (writing: boolean) =>
+    writing
+      ? save({ filters, title: 'Save display preset', defaultPath: 'display.json' })
+      : open({ filters, title: 'Choose a display preset' }),
+  readPreset: (source: string) => command<unknown>('inspect_display_preset', { source }),
+  writePreset: (destination: string, preset: import('../desktop/presets').NamedDisplay) =>
+    command<void>('export_display_preset', {
+      destination,
+      preset: { version: 1, name: preset.name, values: preset.values },
+    }),
   chooseFolder: () => open({ directory: true, title: 'Choose a project folder' }),
   recordInput: (id: string, path: string) => command<Omit<FileVersion, 'id'>>('record_input', { id, path }),
   checkInputs: (id: string, paths: string[]) => command<FileState[]>('check_inputs', { id, paths }),
   chooseInput: () => open({ title: 'Choose a code or data file' }),
-}
-
-export function guardDesktopClose() {
-  return getCurrentWindow().onCloseRequested(async (event) => {
-    if (document.querySelector('[data-busy="true"]')) {
-      event.preventDefault()
-      return
-    }
-    if (!document.querySelector('[data-unsaved="true"]')) return
-    const discard = await confirm('Close the workspace and discard your unsaved changes?', {
-      kind: 'warning',
-      okLabel: 'Discard changes',
-      cancelLabel: 'Keep editing',
-    })
-    if (!discard) event.preventDefault()
-  })
+  chooseTexts: () => open({ multiple: true, title: 'Choose text files' }),
+  choosePdf: () => open({ title: 'Read one PDF locally', filters: [{ name: 'PDF', extensions: ['pdf'] }] }),
+  selectPdf: (path: string) => command<SelectedPdf>('select_pdf', { path }),
+  readPdf: (token: string) => command<ArrayBuffer>('read_pdf', { token }),
+  displayPdfPage: (token: string, page: { page: number; count: number; label?: string; text: string }) =>
+    command<void>('display_pdf_page', { token, page }),
+  attachPdf: (token: string, choice: PdfReview) =>
+    command<PdfAttachment>('attach_pdf_passage', { token, choice }),
+  checkPdfPassage: (value: PdfAttachment) => command<void>('check_pdf_passage', value),
+  checkPdf: (token: string) => command<void>('check_pdf', { token }),
+  closePdf: (token: string) => command<void>('close_pdf', { token }),
+  chooseResearch: () => open({ directory: true, title: 'Inspect a research folder' }),
+  listTexts: (paths: string[]) => command<Candidate[]>('list_text_files', { paths }),
+  readText: (token: string) => command<SelectedText>('read_text_file', { token }),
 }

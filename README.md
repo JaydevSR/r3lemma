@@ -5,41 +5,60 @@
 
 # r3lemma · A local research workspace
 
-Plan a paper in a project tree, follow a claim back to the data and code behind it, and see every passage that cites a source. The tree, knowledge graph and reference library share one project, so you can reorganize the paper without losing the evidence behind it.
+Start with a research question. Keep a useful sentence with the data behind it. When a measurement changes, find the sentence that needs another look. The conversation, project tree, knowledge graph and reference library share one local project.
 
-[Install r3lemma](#install-r3lemma) · [Release notes](https://github.com/JaydevSR/r3lemma/releases/tag/v0.2.0) · [User guide](docs/guide.md) · [Architecture](docs/architecture.md)
+**New in [v0.3.0](docs/releases/v0.3.0.md)** · Ask a question before setting up a project, select evidence from a PDF or table, and compare two answers to the same inputs. Customize the workspace with keyboard shortcuts, reusable prompts and display presets.
+
+[Install r3lemma](#install-r3lemma) · [Release notes](https://github.com/JaydevSR/r3lemma/releases/tag/v0.3.0) · [User guide](docs/guide.md) · [Architecture](docs/architecture.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/project-tree-dark.png">
-  <img src="docs/images/project-tree-light.png" alt="The finite-size example in the browser prototype, with branches for study design, results and the manuscript. Sources of variation is in review.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/conversation-dark.png">
+  <img src="docs/images/conversation-light.png" alt="A desktop conversation about system size and time step. A follow-up question has six measurements attached, Simulation selected and the request ready for review.">
 </picture>
 
 ## Install r3lemma
 
-Choose a v0.2.0 download for your computer. The desktop app runs without a Node server or an AI account.
+The desktop app runs without a Node server or an AI account. Upgrading from v0.2.0? [Back up each project](docs/guide.md#back-up-and-restore) before installing v0.3.0.
 
 | System | Download | Install |
 | --- | --- | --- |
-| Windows x64 | [Setup.exe](https://github.com/JaydevSR/r3lemma/releases/download/v0.2.0/r3lemma-v0.2.0-windows-x64-setup.exe) | Run Setup, then open **r3lemma** from the Start menu. |
-| macOS | [Apple silicon](https://github.com/JaydevSR/r3lemma/releases/download/v0.2.0/r3lemma-v0.2.0-macos-arm64.dmg) · [Intel](https://github.com/JaydevSR/r3lemma/releases/download/v0.2.0/r3lemma-v0.2.0-macos-x64.dmg) | Open the DMG and drag **r3lemma** into Applications. |
-| Ubuntu and Debian | [x64 DEB](https://github.com/JaydevSR/r3lemma/releases/download/v0.2.0/r3lemma-v0.2.0-linux-x64.deb) · [ARM64 DEB](https://github.com/JaydevSR/r3lemma/releases/download/v0.2.0/r3lemma-v0.2.0-linux-arm64.deb) | Open the DEB in your software installer. |
-| Fedora and compatible distributions | [x64 RPM](https://github.com/JaydevSR/r3lemma/releases/download/v0.2.0/r3lemma-v0.2.0-linux-x64.rpm) · [ARM64 RPM](https://github.com/JaydevSR/r3lemma/releases/download/v0.2.0/r3lemma-v0.2.0-linux-arm64.rpm) | Open the RPM in your software installer. |
+| Windows x64 | [Setup.exe](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/r3lemma-v0.3.0-windows-x64-setup.exe) · [Portable ZIP](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/r3lemma-v0.3.0-windows-x64.zip) | Run Setup or extract the entire ZIP and open **r3lemma.exe**. |
+| macOS 12.3 or later | [Apple silicon](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/r3lemma-v0.3.0-macos-arm64.dmg) · [Intel](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/r3lemma-v0.3.0-macos-x64.dmg) | Open the DMG and drag **r3lemma** into Applications. |
+| Ubuntu and Debian | [x64 DEB](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/r3lemma-v0.3.0-linux-x64.deb) · [ARM64 DEB](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/r3lemma-v0.3.0-linux-arm64.deb) | Open the DEB in your software installer. |
+| Fedora and compatible distributions | [x64 RPM](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/r3lemma-v0.3.0-linux-x64.rpm) · [ARM64 RPM](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/r3lemma-v0.3.0-linux-arm64.rpm) | Open the RPM in your software installer. |
 
-Windows and Linux packages are unsigned. The Mac app has an ad hoc signature and has not been notarized by Apple. Your system may warn or block installation. See [Apple’s guidance](https://support.apple.com/en-us/102445) and [verify your download](https://github.com/JaydevSR/r3lemma/releases/download/v0.2.0/SHA256SUMS.txt) before opening it.
+Windows and Linux packages are unsigned. The Mac app has an ad hoc signature and has not been notarized by Apple. Your system may warn or block installation. See [Apple’s guidance](https://support.apple.com/en-us/102445) and [check your download](docs/guide.md#install-or-upgrade) against [SHA256SUMS.txt](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/SHA256SUMS.txt) before opening it.
 
-Windows Setup installs for your account and downloads [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) if needed. The [portable Windows ZIP](https://github.com/JaydevSR/r3lemma/releases/download/v0.2.0/r3lemma-v0.2.0-windows-x64.zip) requires WebView2 and needs to be fully extracted. Keep `WebView2Loader.dll` beside `r3lemma.exe`. Linux packages are built on Ubuntu 24.04 and require WebKitGTK 4.1.
+Windows Setup installs for your account and downloads [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) if needed. The portable ZIP requires WebView2. Keep `WebView2Loader.dll` beside `r3lemma.exe`. Linux packages are built on Ubuntu 24.04 and require WebKitGTK 4.1.
 
 ## Start a project
 
-Choose **New project → Manual**, enter a question and select a dedicated folder. r3lemma saves the project in `project.sqlite3` there. You can work offline.
+1. Open **New conversation** and type a question. To explore the app offline, choose **Ways to start → Try an example** and correct one measurement to see which sentence needs review.
+2. Use **Add excerpt** or the paperclip to [bring in evidence](docs/guide.md#bring-work-from-elsewhere). **Save locally** creates a project on this computer. To choose the folder yourself, use **New project → Manual**.
+3. **Paste answer** brings in a response from another tool. To use Codex CLI, Claude Code or a local model, [choose a provider](docs/guide.md#choose-a-provider), then check **Review request** before sending. You can also try **Simulation** offline.
+4. Select a passage and choose **Why?** to inspect its inputs or **Use in draft** to [keep it with supporting evidence](docs/guide.md#keep-a-sentence-and-check-a-correction).
 
-AI assistance is optional. The desktop app starts in simulation mode. To use Codex CLI, Claude Code or a local model, [choose a provider](docs/guide.md#choose-a-provider) and review the destination and project text before approving a run. External providers may charge for requests.
+### Compare answers
+
+**Compare saved answers** opens two existing records locally. [**Compare new answers**](docs/guide.md#compare-new-answers) sends the same reviewed question, evidence and history to two destinations. You approve each potentially billable call separately and can stop after the first. The second request excludes the first reply. Use **Challenge** when you want a reviewer to see that reply and critique it.
+
+### Make the workspace your own
+
+Press **Ctrl+K** (Command+K on Mac) and type `>` to search actions. Try `> larger text` or `> question outline`. In [Settings](docs/guide.md#desktop-controls), remap shortcuts, adjust reading width and contrast, or save a display preset. [Prompts and drafts](docs/guide.md#prepare-a-question-and-keep-alternatives) let you reuse questions and set one aside while you work on another.
 
 ## Try the example in a browser
 
 The browser prototype includes a [finite-size experiment](experiments/finite-size/brief.md). System size and time step changed together. Open **Results → Sources of variation** and follow the evidence in **Knowledge graph** to see how a controlled comparison separates the two effects.
 
-With Node.js 22 or later, run these commands from the repository root. On Windows you can also double-click **Start Research.cmd**.
+<details>
+  <summary>View the example project tree</summary>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/project-tree-dark.png">
+    <img src="docs/images/project-tree-light.png" alt="The finite-size example in the browser prototype, with branches for study design, results and the manuscript. Sources of variation is in review.">
+  </picture>
+</details>
+
+With Node.js 22.13 or later, run these commands from the repository root. On Windows you can also double-click **Start Research.cmd**.
 
 ```sh
 npm ci
@@ -50,6 +69,7 @@ Open [the local workspace](http://127.0.0.1:4317/). The prototype stores JSON in
 
 ## User guide
 
+- [Start with a question](docs/guide.md#start-with-a-question), [check what leaves your computer](docs/guide.md#check-what-leaves-the-computer) or [branch a discussion](docs/guide.md#continue-branch-and-return).
 - <a id="bring-a-project-into-the-desktop-app"></a>[Import a project](docs/guide.md#bring-a-project-into-the-desktop-app) or [start from a brief](docs/guide.md#create-a-project-from-a-brief).
 - <a id="trace-the-inputs-to-a-finding"></a>[Trace a finding to a file version](docs/guide.md#trace-the-inputs-to-a-finding) and [check citations](docs/guide.md#review-the-project).
 - <a id="run-a-local-simulation"></a>[Simulate a batch](docs/guide.md#run-a-local-simulation), <a id="choose-a-provider"></a>[configure a provider](docs/guide.md#choose-a-provider) or [ask a second model to review a result](docs/guide.md#ask-another-model-to-review-a-result).
@@ -59,11 +79,11 @@ Open [the local workspace](http://127.0.0.1:4317/). The prototype stores JSON in
 
 ## Build from source
 
-Install Node.js 22 or later, stable Rust and the [Tauri prerequisites for your system](https://v2.tauri.app/start/prerequisites/). On Windows with MSVC, include **Desktop development with C++** and a Windows SDK in Visual Studio Build Tools. Run from the repository root.
+Install Node.js 22.13 or later, stable Rust and the [Tauri prerequisites for your system](https://v2.tauri.app/start/prerequisites/). On Windows with MSVC, include **Desktop development with C++** and a Windows SDK in Visual Studio Build Tools. Run from the repository root.
 
 ```sh
 npm ci
-npm run desktop:build
+npm run desktop:build -- -- --locked
 ```
 
 Run `src-tauri/target/release/r3lemma` on macOS and Linux or `.\src-tauri\target\release\r3lemma.exe` on Windows. The executable embeds the React interface. Keep any adjacent `WebView2Loader.dll` with it. See [packaging and signing](docs/packaging.md) to create installers.

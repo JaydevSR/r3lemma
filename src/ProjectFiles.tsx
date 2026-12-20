@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, FolderOpen, LoaderCircle } from 'lucide-react'
+import { Check, Copy, FolderOpen, LoaderCircle } from 'lucide-react'
 import { Modal } from './Dialogs'
 import { desktop, type BackupReport, type Preview, type Project } from './platform/desktop'
 
@@ -10,6 +10,53 @@ const labels = {
   restore: 'Restore backup',
 }
 export type FileAction = keyof typeof labels
+
+export function RevealLocation({
+  id,
+  path,
+  kind,
+}: {
+  id: string
+  path: string
+  kind: 'project' | 'backup' | 'export'
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, fail] = useState('')
+  const [copied, mark] = useState(false)
+  async function act(copy: boolean) {
+    if (busy) return
+    setBusy(true)
+    fail('')
+    mark(false)
+    try {
+      if (copy) {
+        await navigator.clipboard.writeText(path)
+        mark(true)
+      } else await desktop.reveal(id, path, kind)
+    } catch (reason) {
+      fail(copy ? 'Could not copy the path. Select the location above and copy it manually.' : String(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <div className="ws-quote">
+        <bdi dir="ltr">{path}</bdi>
+      </div>
+      <div className="location-actions">
+        <button type="button" className="ws-btn" disabled={busy} onClick={() => act(false)}>
+          <FolderOpen /> {kind === 'export' ? 'Show in folder' : 'Open folder'}
+        </button>
+        <button type="button" className="ws-btn" disabled={busy} onClick={() => act(true)}>
+          <Copy /> Copy path
+        </button>
+        {copied && <span role="status">Path copied</span>}
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </>
+  )
+}
 
 export function ProjectFiles({
   mode,
@@ -106,7 +153,9 @@ export function ProjectFiles({
           <strong role="status">
             <Check /> {report ? 'Backup created' : 'Project exported'}
           </strong>
-          <div className="ws-quote">{target}</div>
+          {active && (
+            <RevealLocation id={active.id} path={target.trim()} kind={report ? 'backup' : 'export'} />
+          )}
           {report && (
             <>
               <span>Managed files copied · {report.files}</span>
@@ -183,8 +232,8 @@ export function ProjectFiles({
                 <strong>{active?.title}</strong>
                 <br />
                 {mode === 'export'
-                  ? 'Save project records to a new JSON file. Managed files stay in the project folder.'
-                  : 'Copy the database and managed files to a separate empty folder.'}
+                  ? 'Includes kept project text. JSON omits private conversations, run history and attachment files. Use a backup to preserve those records.'
+                  : 'Copy project records, private conversations, run history and managed files to a separate empty folder.'}
               </p>
             ) : (
               !preview && <small>Choose an empty folder for this independent copy.</small>
