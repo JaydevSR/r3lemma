@@ -345,6 +345,10 @@ fn omission_report_tracks_exact_admission_order_and_never_enters_provider_text()
     assert_eq!(p.text,format!("{RULES}\n\nResearcher guidance\nExplore this quoted passage from the parent discussion. [Small reply]\n\nEarlier question\nNext\nExternally supplied answer\nSmall reply\n\nCurrent question\nNew question"));
     v["onlyQuestion"] = json!(true);
     let plain = s.preview_turn(parse(&v)).unwrap();
+    assert!(
+        !plain.text.contains('\r'),
+        "Use LF in the bundled instructions"
+    );
     assert_eq!(
         plain.text,
         format!("{RULES}\n\nCurrent question\nNew question")

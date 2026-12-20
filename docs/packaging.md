@@ -14,6 +14,8 @@ Follow the [build instructions](../README.md#build-from-source) on the target op
 
 Look in `src-tauri/target/release/bundle/`. Windows Setup installs for the current user, creates a Start menu entry and checks for WebView2. Keep the loader DLL with the portable Windows executable when the build produces one. The Mac disk image contains an application for the build machine's architecture. Linux packages use the system WebKitGTK 4.1 libraries.
 
+The [Git attributes](../.gitattributes) keep the embedded conversation and project initialization instructions on LF line endings across platforms. The request size and recorded text include those bytes. The desktop checks compare the complete preview with the text received by a stand-in.
+
 ### Windows portable ZIP
 
 For the Windows portable archive, run `./scripts/portable.ps1 -Destination artifacts` with an existing destination after the release build. The archive is created once and the script refuses to overwrite an existing ZIP. It includes the executable, notices and an explicit list of resources. MSVC links the WebView2 loader into the executable. GNU builds also need the adjacent loader DLL. The archive includes that DLL when Tauri produces one. Check the installed and portable copies of `docs/guide.md`, the example table in `experiments/finite-size` and both files in `skills/r3lemma-handoff`. Developer walkthroughs, local tickets, recordings, profiles and feedback must stay outside the package.

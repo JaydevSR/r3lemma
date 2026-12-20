@@ -1,3 +1,7 @@
 # The desktop review harness is for development only.
 /scripts/walkthrough export-ignore
 /scripts/walkthrough/** export-ignore
+
+# These templates are embedded verbatim in reviewed requests and byte counts.
+/src-tauri/src/storage/runs/chat/conversation-v1.txt text eol=lf
+/skills/initialize-research-project/SKILL.md text eol=lf

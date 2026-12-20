@@ -272,7 +272,7 @@ export async function assisted(launch, quit) {
   const editor = page.locator('.draft-editor')
   await editor.waitFor()
   assert.equal(await calls(), initial + 1)
-  assert.equal((await readFile(path.join(bin, 'ui-outline.txt'), 'utf8')).replaceAll('\r', ''), reviewed)
+  assert.equal(await readFile(path.join(bin, 'ui-outline.txt'), 'utf8'), reviewed)
   await field(editor, 'Section comment').fill('First version edits')
   await button(page, 'Back to brief').click()
   await check('Keep changed.csv in project').uncheck()

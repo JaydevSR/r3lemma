@@ -381,7 +381,7 @@ export async function passage(launch, quit) {
   await button(page, 'Send').click()
   await page.locator('.answer').waitFor()
   assert.equal(await calls(), initial + 1)
-  assert.equal((await readFile(path.join(bin, 'ui-pdf-pass.txt'), 'utf8')).replaceAll('\r', ''), expected)
+  assert.equal(await readFile(path.join(bin, 'ui-pdf-pass.txt'), 'utf8'), expected)
   const [p] = await projects(page)
   await quit()
   const reopened = (await launch()).page

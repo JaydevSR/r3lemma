@@ -418,6 +418,10 @@ mod tests {
         let tmp = tempdir().unwrap();
         let store = Storage::new(tmp.path().join("registry"));
         let outdated = preview(&store, "normal");
+        assert!(
+            !outdated.text.contains('\r'),
+            "Use LF in the bundled instructions"
+        );
         let approved = preview(&store, "normal");
         assert!(store.generate_draft(outdated.id).is_err());
         let id = approved.id;
