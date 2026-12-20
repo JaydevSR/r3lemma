@@ -29,7 +29,7 @@ The desktop app runs without a Node server or an AI account. Upgrading from v0.2
 
 Windows and Linux packages are unsigned. The Mac app has an ad hoc signature and has not been notarized by Apple. Your system may warn or block installation. See [Apple’s guidance](https://support.apple.com/en-us/102445) and [check your download](docs/guide.md#install-or-upgrade) against [SHA256SUMS.txt](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/SHA256SUMS.txt) before opening it.
 
-Windows Setup installs for your account and downloads [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) if needed. The portable ZIP requires WebView2. Keep `WebView2Loader.dll` beside `r3lemma.exe`. Linux packages are built on Ubuntu 24.04 and require WebKitGTK 4.1.
+Windows Setup installs for your account and downloads [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) if needed. The portable ZIP requires the WebView2 runtime. If the ZIP includes `WebView2Loader.dll`, keep it beside `r3lemma.exe`. Linux packages are built on Ubuntu 24.04 and require WebKitGTK 4.1.
 
 ## Start a project
 

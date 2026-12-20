@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       check_windows_tag:
-        description: 'Optional release tag to test an existing Windows installer instead of rebuilding'
+        description: 'Optional release tag to test the Windows installer and portable ZIP instead of rebuilding'
         type: string
         required: false
 
@@ -27,8 +27,10 @@ jobs:
         run: |
           if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') { throw 'Expected a version tag' }
           gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern "r3lemma-$env:TAG-windows-x64-setup.exe" --output setup.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern "r3lemma-$env:TAG-windows-x64.zip" --output portable.zip
       - name: Install, start and remove the candidate
-        run: ./scripts/test-installer.ps1 -Installer ./setup.exe
+        run: ./scripts/test-installer.ps1 -Installer ./setup.exe -Portable ./portable.zip
 
   package:
     if: inputs.check_windows_tag == ''
@@ -123,7 +125,8 @@ jobs:
           $installer = Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe
           Copy-Item -LiteralPath $installer.FullName -Destination artifacts
           ./scripts/portable.ps1 -Destination artifacts
-          ./scripts/test-installer.ps1 -Installer $installer.FullName
+          $portable = Get-Item artifacts/*-windows-x64.zip
+          ./scripts/test-installer.ps1 -Installer $installer.FullName -Portable $portable.FullName
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: r3lemma-${{ matrix.platform }}

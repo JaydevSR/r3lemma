@@ -8,7 +8,7 @@ Download [r3lemma v0.3.0](https://github.com/JaydevSR/r3lemma/releases/tag/v0.3.
 
 Download [SHA256SUMS.txt](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/SHA256SUMS.txt) alongside your package. In that folder, replace `FILE` with its filename and run `Get-FileHash -Algorithm SHA256 .\FILE` in Windows PowerShell, `shasum -a 256 FILE` on macOS or `sha256sum FILE` on Linux. Compare the full value with the line for that file, ignoring letter case. If the values differ, discard the download.
 
-- On **Windows x64**, run Setup or extract the entire portable ZIP into a new folder. Keep the loader DLL next to the executable. Setup can install WebView2 if needed. The ZIP uses the WebView2 runtime already on the computer. Both versions use the same local registry by default.
+- On **Windows x64**, run Setup or extract the entire portable ZIP into a new folder. Keep any included loader DLL next to the executable. Setup can install WebView2 if needed. The ZIP uses the WebView2 runtime already on the computer. Both versions use the same local registry by default.
 - On **macOS 12.3 or later**, choose Apple silicon or Intel, open the disk image and drag r3lemma into Applications.
 - On **Linux**, select a DEB or RPM for x64 or ARM64 and open it in your software installer. The packages use WebKitGTK 4.1.
 

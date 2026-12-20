@@ -11,7 +11,6 @@ $directory = (Get-Item -LiteralPath $Destination).FullName
 $zip = Join-Path $directory "r3lemma-v$version-windows-x64.zip"
 $files = [ordered]@{
     'r3lemma.exe' = 'src-tauri/target/release/r3lemma.exe'
-    'WebView2Loader.dll' = 'src-tauri/target/release/WebView2Loader.dll'
     'LICENSE' = 'LICENSE'
     'BRANDING.md' = 'BRANDING.md'
     'THIRD_PARTY_NOTICES.md' = 'THIRD_PARTY_NOTICES.md'
@@ -24,6 +23,11 @@ $files = [ordered]@{
     'WebView2Loader-NOTICE.txt' = 'src-tauri/notices/WebView2Loader-NOTICE.txt'
     'skills/r3lemma-handoff/SKILL.md' = 'skills/r3lemma-handoff/SKILL.md'
     'skills/r3lemma-handoff/example.md' = 'skills/r3lemma-handoff/example.md'
+}
+# Tauri copies the DLL beside GNU builds. MSVC links the loader statically.
+$loader = 'src-tauri/target/release/WebView2Loader.dll'
+if (Test-Path -LiteralPath (Join-Path $root $loader) -PathType Leaf) {
+    $files['WebView2Loader.dll'] = $loader
 }
 foreach ($source in $files.Values) {
     $file = Get-Item -LiteralPath (Join-Path $root $source)

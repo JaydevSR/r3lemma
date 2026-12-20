@@ -16,7 +16,7 @@ Look in `src-tauri/target/release/bundle/`. Windows Setup installs for the curre
 
 ### Windows portable ZIP
 
-For the Windows portable archive, run `./scripts/portable.ps1 -Destination artifacts` with an existing destination after the release build. The archive is created once and the script refuses to overwrite an existing ZIP. It includes the executable, loader DLL, notices and a fixed list of resources. Check the installed and portable copies of `docs/guide.md`, the example table in `experiments/finite-size` and both files in `skills/r3lemma-handoff`. Developer walkthroughs, local tickets, recordings, profiles and feedback must stay outside the package.
+For the Windows portable archive, run `./scripts/portable.ps1 -Destination artifacts` with an existing destination after the release build. The archive is created once and the script refuses to overwrite an existing ZIP. It includes the executable, notices and an explicit list of resources. MSVC links the WebView2 loader into the executable. GNU builds also need the adjacent loader DLL. The archive includes that DLL when Tauri produces one. Check the installed and portable copies of `docs/guide.md`, the example table in `experiments/finite-size` and both files in `skills/r3lemma-handoff`. Developer walkthroughs, local tickets, recordings, profiles and feedback must stay outside the package.
 
 ## Sign for Windows
 
@@ -46,11 +46,11 @@ The workflow uses an ad hoc signature. For a verified release outside the App St
 
 ## Publish a release
 
-1. Run **Build desktop installers** for the release revision with the optional tag field empty. Check the commit SHA. Wait for all five platform jobs, including native tests after the uploads. The workflow mounts and checks both Mac images, starts each extracted Linux DEB and tests Windows installation, startup and removal.
+1. Run **Build desktop installers** for the release revision with the optional tag field empty. Check the commit SHA. Wait for all five platform jobs, including native tests after the uploads. The workflow mounts and checks both Mac images, starts each extracted Linux DEB and tests Windows installation, startup and removal. It then extracts the portable ZIP and starts the app with a separate registry and WebView2 profile.
 2. Download the five artifacts from that run. Use the architecture in the job name to name the packages below. Keep the eight packages in a dedicated directory. Review their contents and test the extracted Windows build before publishing.
 3. Generate `SHA256SUMS.txt` **after** final signing, packaging and naming. Include one lowercase SHA-256 digest, two spaces and the exact filename per line. Include only the eight packages. Check that the README links match the files.
 4. Tag the tested commit, prepare a draft GitHub release with [release notes](releases/v0.3.0.md), upload all nine files and verify their names, sizes and digests. After publishing, download the public files and verify them against both the manifest and the originals.
-5. To repeat the Windows installer check, run the workflow on the tag and put the same tag in `check_windows_tag`. This job downloads the published Setup executable and runs the installer test on a fresh Windows runner.
+5. To repeat the Windows installer check, run the workflow on the tag and put the same tag in `check_windows_tag`. This job downloads the published Setup executable and portable ZIP and tests both on a fresh Windows runner.
 
 | Workflow artifact | v0.3.0 release files |
 | --- | --- |

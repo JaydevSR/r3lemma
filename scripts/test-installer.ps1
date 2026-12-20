@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Installer)
+param([Parameter(Mandatory)][string]$Installer, [string]$Portable)
 
 # The installer writes per-user shortcuts and uninstall entries. Exercise it
 # only on disposable hosted runners, away from a developer's real projects.
@@ -31,33 +31,45 @@ $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
 if ($shortcut.TargetPath -ne $exe) { throw "Unexpected shortcut target $($shortcut.TargetPath)" }
 Write-Output 'Installed for the current user and verified the Start menu shortcut.'
 
-# The UI calls list_projects on startup. A new SQLite registry confirms that
-# the installed WebView and the native backend have communicated.
-$env:R3LEMMA_DATA = Join-Path $env:RUNNER_TEMP 'test-registry'
-$env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP 'webview-profile'
-$db = Join-Path $env:R3LEMMA_DATA 'registry.sqlite3'
-if (Test-Path -LiteralPath $db) { throw 'Test registry already exists.' }
-$app = Start-Process -FilePath $exe -PassThru -WindowStyle Hidden
-try {
-    $deadline = (Get-Date).AddSeconds(60)
-    while ((Get-Date) -lt $deadline) {
-        if ($app.HasExited) { throw "App closed during startup with code $($app.ExitCode)" }
-        if ((Get-Item -LiteralPath $db -ErrorAction SilentlyContinue).Length -gt 0) { break }
-        Start-Sleep -Milliseconds 500
-    }
-    if (!(Test-Path -LiteralPath $db) -or (Get-Item -LiteralPath $db).Length -eq 0) {
-        Get-Process -Name msedgewebview2 -ErrorAction SilentlyContinue | Select-Object ProcessName, Id
-        throw 'The installed app did not initialize its registry.'
-    }
-    Write-Output 'The installed app opened its project registry.'
-} finally {
-    if (!$app.HasExited) {
-        if (!$app.CloseMainWindow() -or !$app.WaitForExit(10000)) { $app.Kill(); $app.WaitForExit() }
+function Test-R3lemmaLaunch {
+    param([string]$Executable, [string]$Label)
+    # The UI calls list_projects on startup. A new SQLite registry confirms that
+    # the WebView and the native backend have communicated.
+    $env:R3LEMMA_DATA = Join-Path $env:RUNNER_TEMP "$Label-registry"
+    $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP "$Label-profile"
+    $db = Join-Path $env:R3LEMMA_DATA 'registry.sqlite3'
+    if (Test-Path -LiteralPath $db) { throw 'Test registry already exists.' }
+    $app = Start-Process -FilePath $Executable -WorkingDirectory (Split-Path -Parent $Executable) -PassThru -WindowStyle Hidden
+    try {
+        $deadline = (Get-Date).AddSeconds(60)
+        while ((Get-Date) -lt $deadline) {
+            if ($app.HasExited) { throw "App closed during startup with code $($app.ExitCode)" }
+            if ((Get-Item -LiteralPath $db -ErrorAction SilentlyContinue).Length -gt 0) { break }
+            Start-Sleep -Milliseconds 500
+        }
+        if (!(Test-Path -LiteralPath $db) -or (Get-Item -LiteralPath $db).Length -eq 0) {
+            Get-Process -Name msedgewebview2 -ErrorAction SilentlyContinue | Select-Object ProcessName, Id
+            throw "The $Label app did not initialize its registry."
+        }
+        Write-Output "The $Label app opened its project registry."
+    } finally {
+        if (!$app.HasExited) {
+            if (!$app.CloseMainWindow() -or !$app.WaitForExit(10000)) { $app.Kill(); $app.WaitForExit() }
+        }
     }
 }
+Test-R3lemmaLaunch -Executable $exe -Label 'installed'
 $uninstall = Start-Process -FilePath "$dir/uninstall.exe" -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
 if ($uninstall.ExitCode) { throw 'Uninstall failed' }
 if ((Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $link)) {
     throw 'Uninstall left the app or its Start menu shortcut behind.'
 }
 Write-Output 'Removed the app and its shortcut.'
+
+if ($Portable) {
+    Get-FileHash -LiteralPath $Portable | Format-List
+    $extracted = Join-Path $env:RUNNER_TEMP 'portable'
+    if (Test-Path -LiteralPath $extracted) { throw 'Portable test folder already exists.' }
+    Expand-Archive -LiteralPath $Portable -DestinationPath $extracted
+    Test-R3lemmaLaunch -Executable (Join-Path $extracted 'r3lemma.exe') -Label 'portable'
+}
