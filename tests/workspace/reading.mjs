@@ -749,6 +749,23 @@ export async function paperReview(launch, quit) {
   const [a, b, last] = await ranges()
   assert.equal(a, last)
   assert.equal(b - a, 'Repeat number.'.length)
+  // Selecting a whole run can put both endpoints on the text layer itself.
+  // Move between two identical strings so stale offsets cannot pass.
+  for (const index of [0, 1]) {
+    await repeat.nth(index).evaluate((span, backward) => {
+      const parent = span.parentNode
+      const i = Array.prototype.indexOf.call(parent.childNodes, span)
+      getSelection().setBaseAndExtent(parent, backward ? i + 1 : i, parent, backward ? i : i + 1)
+    }, index === 0)
+    const start = index ? last : await extract.evaluate((el) => el.value.indexOf('Repeat number.'))
+    await page.waitForFunction(
+      ({ start, end }) => {
+        const field = document.querySelector('.pdf-reader textarea')
+        return field.selectionStart === start && field.selectionEnd === end
+      },
+      { start, end: start + 'Repeat number.'.length },
+    )
+  }
   await checkFocusHandoff(stage, '.pdf-reader', '.pdf-passage .ws-field :is(textarea,input)')
   await page.keyboard.press('Control+a')
   await page.keyboard.insertText('Review copy')

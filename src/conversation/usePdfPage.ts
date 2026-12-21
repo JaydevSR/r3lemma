@@ -6,12 +6,23 @@ type Choice = TextRange & { direction: 'forward' | 'backward' | 'none' }
 export type View = { info: PageInfo; zoom: number | 'fit'; hit?: PdfHit }
 const empty: Choice = { start: 0, end: 0, direction: 'none' }
 
-function offset(node: Node, position: number) {
+function offset(layer: HTMLElement, range: Range, edge: 'start' | 'end') {
+  const node = edge === 'start' ? range.startContainer : range.endContainer
+  const position = edge === 'start' ? range.startOffset : range.endOffset
   const parent = node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as HTMLElement)
   const run = parent?.closest<HTMLElement>('[data-start]')
-  if (!run || !run.contains(node)) return
-  const start = Number(run.dataset.start)
-  return start + (node === run ? (position ? run.textContent!.length : 0) : position)
+  if (run && run.contains(node)) {
+    const start = Number(run.dataset.start)
+    return start + (node === run ? (position ? run.textContent!.length : 0) : position)
+  }
+  // WebView2 can end a drag between two spans. In that case the DOM offset
+  // counts children. Use the actual selected runs, even when their text repeats.
+  const runs = layer.querySelectorAll<HTMLElement>('[data-start]')
+  for (let i = 0; i < runs.length; i++) {
+    const selected = runs[edge === 'start' ? i : runs.length - 1 - i]
+    if (range.intersectsNode(selected))
+      return Number(selected.dataset.start) + (edge === 'start' ? 0 : selected.textContent!.length)
+  }
 }
 
 function highlighted(info: PageInfo, choice: Choice) {
@@ -152,9 +163,9 @@ export function usePdfPage(view?: View) {
       const native = window.getSelection()
       if (!native?.rangeCount || !layer) return
       const range = native.getRangeAt(0)
-      if (!layer.contains(range.startContainer) || !layer.contains(range.endContainer)) return
-      const start = offset(range.startContainer, range.startOffset)
-      const end = offset(range.endContainer, range.endOffset)
+      if (range.collapsed || !layer.contains(range.startContainer) || !layer.contains(range.endContainer)) return
+      const start = offset(layer, range, 'start')
+      const end = offset(layer, range, 'end')
       if (start === undefined || end === undefined || start >= end) return
       const direction =
         native.anchorNode === range.startContainer && native.anchorOffset === range.startOffset
