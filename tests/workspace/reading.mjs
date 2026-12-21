@@ -1,11 +1,14 @@
+import { composerAction } from '../composer-actions.mjs'
 import assert from 'node:assert/strict'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, writeFile, unlink } from 'node:fs/promises'
 import path from 'node:path'
-import { drag } from '../desktop-experience.mjs'
-import { chooseModel } from '../desktop-conversation.mjs'
+import { drag, native } from '../desktop-experience.mjs'
+import { chooseModel, excerpt } from '../desktop-conversation.mjs'
 import { paper } from '../pdf-fixture.mjs'
 import {
+  action,
   button,
+  checkFocusHandoff,
   field,
   invoke,
   projects,
@@ -142,10 +145,17 @@ export async function csv(launch, quit) {
   await csv.getByLabel('First row').selectOption('omit')
   assert.equal(await view.inputValue(), table.slice(table.indexOf('\n') + 1))
   await csv.getByLabel('Table to copy').selectOption('1')
+  assert.ok(await csv.getByLabel('Table to copy').evaluate((el) => el === document.activeElement))
   assert.equal(await view.inputValue(), second)
   assert.ok(await copy.isDisabled())
   await csv.getByText(/Possible spreadsheet formulas · 4 cells/).waitFor()
   await csv.getByLabel('Formula handling').selectOption('prefix')
+  assert.match(await view.inputValue(), /'\+02,'=2\+2,'@s,'-0.00/)
+  assert.equal(await csv.locator('[data-marked=true]').count(), 4)
+  await button(csv, 'Original table source').click()
+  assert.equal(await field(csv, 'Original table source').inputValue(), second)
+  assert.equal(await copy.count(), 0)
+  await button(csv, 'CSV preview').click()
   assert.match(await view.inputValue(), /'\+02,'=2\+2,'@s,'-0.00/)
   await csv.getByLabel('Formula handling').selectOption('original')
   await page.evaluate(() => (window.denied = true))
@@ -157,12 +167,16 @@ export async function csv(launch, quit) {
   await copy.click()
   await csv.waitFor({ state: 'hidden' })
   assert.deepEqual(await copies(), [table, table, second])
+  await open()
+  await csv.getByLabel('Table to copy').selectOption('1')
+  await csv.getByLabel('First row').selectOption('omit')
+  await button(csv, 'Original table source').click()
+  await button(csv, 'Copy original source').click()
+  await csv.waitFor({ state: 'hidden' })
+  assert.deepEqual(await copies(), [table, table, second, second])
   assert.deepEqual(await history(page, p.id), runs)
   assert.deepEqual(await invoke(page, 'open_project', { id: p.id }), before)
-  await writeFile(
-    path.join(bin, 'ui-ask.json'),
-    JSON.stringify({ answer: '~~~csv\nid,value\n1,"incomplete\n~~~' }),
-  )
+  await writeFile(path.join(bin, 'ui-ask.json'), JSON.stringify({ answer: '~~~csv\nid,value\n1,"incomplete\n~~~' }))
   await box(page).fill('What if incomplete?')
   await page.locator('.ask-actions button.primary:enabled').waitFor()
   await button(page, 'Send').click()
@@ -171,7 +185,7 @@ export async function csv(launch, quit) {
   await field(page, 'Original table source').waitFor()
   assert.equal(await page.getByRole('button', { name: 'Copy confirmed CSV' }).count(), 0)
   await button(page, 'Cancel').click()
-  assert.deepEqual(await copies(), [table, table, second])
+  assert.deepEqual(await copies(), [table, table, second, second])
   await quit()
   console.log(
     'Passed CSV in rendered and source views, headers and multiple tables, formula decisions, clipboard failure, retry and unchanged evidence.',
@@ -179,7 +193,7 @@ export async function csv(launch, quit) {
 }
 
 export async function startPdf(page) {
-  await button(page, 'Attach files or conversation').click()
+  await composerAction(page, 'Attach files or conversation')
   await button(page, 'Read a PDF locally').click()
   await button(page, 'Choose PDF').waitFor()
 }
@@ -220,14 +234,18 @@ export async function pdf(launch, quit) {
     })
   assert.ok((await painted()) > 100)
   await dialog.getByRole('combobox', { name: 'Zoom' }).selectOption('1.5')
-  await page.waitForFunction(() => document.querySelector('.pdf-reader canvas')?.width === 630)
+  await page.waitForFunction(() => document.querySelector('.pdf-reader canvas')?.style.width === '630px')
   await text.waitFor()
   await dialog.getByRole('searchbox').fill('observation')
   await button(dialog, 'Search PDF').click()
   await dialog.getByText('1 of 2 matches').waitFor()
   await button(dialog, 'Next match').click()
   await dialog.getByText(/Physical page 2 of 3 · Printed label 13/).waitFor()
-  assert.equal(await image.evaluate((el) => el.width), 450)
+  assert.deepEqual(await image.evaluate((el) => [el.style.width, el.width, el.width * el.height <= 4000000]), [
+    '450px',
+    900,
+    true,
+  ])
   await page.waitForFunction(() => {
     const el = document.querySelector('[aria-label="Extracted page text"]')
     return el?.value.slice(el.selectionStart, el.selectionEnd) === 'Observation'
@@ -300,8 +318,7 @@ export async function passage(launch, quit) {
     assert.ok(await add.isDisabled())
   }
   const calls = async () =>
-    ((await readFile(path.join(bin, 'calls.log'), 'utf8').catch(() => '')).match(/^ui-pdf-pass\s*$/gm) ?? [])
-      .length
+    ((await readFile(path.join(bin, 'calls.log'), 'utf8').catch(() => '')).match(/^ui-pdf-pass\s*$/gm) ?? []).length
   const initial = await calls()
   await open()
   await choose()
@@ -368,10 +385,7 @@ export async function passage(launch, quit) {
     /Reviewed paper · locator \[PDF · Physical page 1 · Printed label iv · Left column, second occurrence · Reviewed extraction\]\nRepeat number\.\n/,
   )
   assert.equal(expected.split('Repeat number.').length, 2)
-  assert.doesNotMatch(
-    expected,
-    /RIGHT unrelated|LEFT observation|private-source|%PDF|binding|digest|[A-Z]:\\\\/,
-  )
+  assert.doesNotMatch(expected, /RIGHT unrelated|LEFT observation|private-source|%PDF|binding|digest|[A-Z]:\\\\/)
   assert.deepEqual(await projects(page), [])
   assert.equal(await calls(), initial)
   await writeFile(
@@ -399,5 +413,474 @@ export async function passage(launch, quit) {
   await quit()
   console.log(
     'Passed single PDF passage review, printed and physical numbering, scan fallback, manual edits, changed file and exactly one scoped request with restart.',
+  )
+}
+
+export async function readingAnchor(launch, quit) {
+  const app = await launch(true)
+  const { page } = app
+  const phrase = 'μΔ = 1.05625'
+  const line = (i) =>
+    'Observation ' +
+    i +
+    '. Hold one variable fixed while comparing the two measurements. Read each difference at the same time step.'
+  const equation = '\\[' + Array.from({ length: 64 }, (_, i) => 'Q_{' + i + '}').join('+') + '\\]'
+  const answer = [
+    phrase,
+    'The original source is preserved, including blank lines.',
+    ...Array.from({ length: 48 }, (_, i) => line(i)),
+    phrase,
+    equation,
+    'z'.repeat(2400),
+  ].join('\n\n')
+  const title = 'Which observation changes at fixed size?'
+  const p = await seed(app, title, answer)
+  const historyBefore = await history(page, p.id)
+  const draft = box(page)
+  const press = (name) => button(page, name).first().click()
+  const log = page.locator('.discussion-log')
+  const prose = page.locator('.turn .answer').first()
+  assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), title)
+  const settle = () =>
+    page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))),
+    )
+  const marker = answer.indexOf('Observation 28.')
+  const read = (position = false) =>
+    prose.evaluate(
+      (el, { marker, position }) => {
+        const scroller = el.closest('.discussion-log')
+        const range = document.createRange()
+        range.setStart(el.firstChild, marker)
+        range.collapse(true)
+        const top = () => range.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+        if (position) scroller.scrollTop += top() - 5
+        return top()
+      },
+      { marker, position },
+    )
+  await draft.fill('Keep this unfinished question.')
+  await draft.evaluate((el) => el.setSelectionRange(3, 12, 'backward'))
+  await read(true)
+  await settle()
+  const aligned = async (kind) => {
+    await settle()
+    const offset = await read()
+    assert.ok(Math.abs(offset - 5) < 2, kind + ' moved the visible line to ' + offset)
+    assert.equal(await prose.textContent(), answer)
+    assert.equal(await log.evaluate((el) => el.scrollWidth - el.clientWidth), 0)
+    assert.equal(await draft.inputValue(), 'Keep this unfinished question.')
+  }
+  await aligned('initial')
+  const control = button(page, 'Why?').first()
+  const original = await control.evaluate((el) => getComputedStyle(el).fontSize)
+  const divider = page.getByRole('separator', { name: 'Projects pane width' })
+  for (let i = 0; i < 8; i++) await divider.press('ArrowRight')
+  await aligned('resizing Projects')
+  await press('Reading view')
+  await aligned('reading mode')
+  await press('Exit reading view')
+  await aligned('leaving reading mode')
+  for (const [size, width] of [
+    [13, 900],
+    [22, 560],
+  ]) {
+    await action(page, 'larger text')
+    await page.getByLabel('Reading size').selectOption(String(size))
+    await page.getByLabel('Column width').selectOption(String(width))
+    await press('Apply reading')
+    await page.keyboard.press('Escape')
+    await aligned('size ' + size)
+    assert.equal(await prose.evaluate((el) => getComputedStyle(el).fontSize), size + 'px')
+    assert.equal(await control.evaluate((el) => getComputedStyle(el).fontSize), original)
+  }
+  const restore = await narrow(page)
+  await aligned('compact')
+  await press('References')
+  await press('Conversation')
+  await prose.waitFor()
+  await aligned('tab return')
+  await restore()
+  await aligned('wide return')
+  await draft.press('Control+f')
+  await field(page, 'Find in discussion').fill('Observation 4.')
+  await settle()
+  await page.keyboard.press('Escape')
+  await aligned('closing Find')
+  await draft.press('Control+f')
+  const search = field(page, 'Find in discussion')
+  await search.fill(phrase)
+  await search.press('Enter')
+  assert.equal(await page.locator('.discussion-find [role=status]').textContent(), '2 of 2')
+  await press('Select matched answer text')
+  await page.waitForFunction((text) => getSelection()?.toString() === text, phrase)
+  assert.equal(await page.evaluate(() => getSelection().anchorOffset), answer.lastIndexOf(phrase))
+  await press('Explore')
+  await draft.fill('Is the second observation an exception?')
+  await press('Save locally')
+  await page.locator('.branch-context').waitFor()
+  await log.locator('.turn-question').filter({ hasText: 'Is the second observation an exception?' }).waitFor()
+  await draft.press('Control+f')
+  await search.fill(phrase)
+  await page.locator('.discussion-find [role=status]').getByText('No matches').waitFor()
+  await search.press('Escape')
+  await press('← Return to parent')
+  await page.waitForFunction((text) => getSelection()?.toString() === text, phrase)
+  assert.equal(await page.evaluate(() => getSelection().anchorOffset), answer.lastIndexOf(phrase))
+  assert.equal(await draft.inputValue(), 'Keep this unfinished question.')
+  await press('More')
+  await press('Read math')
+  const view = page.locator('.math-reading')
+  const display = view.locator('.math-formula[data-formula=display]')
+  await display.locator('math').waitFor()
+  assert.ok(await display.evaluate((el) => el.scrollWidth > el.clientWidth))
+  assert.ok(await view.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  assert.equal(await view.evaluate((el) => getComputedStyle(el).fontSize), '22px')
+  await display.press('Enter')
+  await page.waitForFunction((text) => getSelection()?.toString() === text, equation)
+  assert.equal(await view.textContent(), answer)
+  await press('Back to answer')
+  assert.deepEqual(await history(page, p.id), historyBefore)
+  // Deliver an actual CLI double's response only after we've scrolled back
+  // to the long first answer. A completion may offer a jump; it cannot take it.
+  await chooseModel(page, 'ui-presentation')
+  const gate = path.join(app.bin, 'presentation-release')
+  const later = 'Reply delivered while the reader was looking elsewhere.'
+  await writeFile(path.join(app.bin, 'ui-presentation.json'), JSON.stringify({ answer: later }))
+  await draft.fill('How does this result compare?')
+  await press('Send')
+  await button(page, 'Stop').waitFor()
+  await draft.fill('Keep this unfinished question.')
+  await read(true)
+  await aligned('pending response')
+  await writeFile(gate, '')
+  await page.locator('.answer').filter({ hasText: later }).waitFor()
+  await unlink(gate)
+  await aligned('background response')
+  await press('Jump to latest reply')
+  await page.locator('.answer:focus').filter({ hasText: later }).waitFor()
+  assert.equal((await history(page, p.id)).length, historyBefore.length + 1)
+  await draft.fill('')
+  await quit()
+  console.log(
+    'Passed exact reading line through pane drag, size, reading and tab changes, repeated Unicode branch, long equation containment, delayed output and deliberate jump.',
+  )
+}
+
+export async function passageReturn(launch, quit) {
+  const app = await launch(true)
+  const { page } = app
+  const phrase = 'μΔ · 1.05625 👩‍🔬'
+  const first = 'PRIVATE-BEFORE · original reading'
+  const answer = [
+    first,
+    phrase,
+    ...Array.from({ length: 18 }, (_, i) => 'Hold the other variable fixed · ' + (i + 1)),
+    phrase,
+    'At fixed h the answer changes.',
+  ].join('\n')
+  await excerpt(page, 'Measurements Ω', table)
+  const project = await seed(app, 'Which line?', answer)
+  const snapshot = () => invoke(page, 'open_project', { id: project.id })
+  const calls = await history(page, project.id)
+  const before = await snapshot()
+  const draft = box(page)
+  const unsent = 'Which values were held fixed?'
+  await draft.fill(unsent)
+  const driver = await page.context().newCDPSession(page)
+  async function size(width, height) {
+    await driver.send('Emulation.setDeviceMetricsOverride', { width, height, mobile: false, deviceScaleFactor: 1 })
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        ),
+    )
+  }
+  await size(1440, 900)
+  const node = page.locator('.turn .answer').first()
+  const start = answer.lastIndexOf(phrase)
+  const select = (start, text) =>
+    node.evaluate(
+      (node, { start, text }) => {
+        const range = document.createRange()
+        range.setStart(node.firstChild, start)
+        range.setEnd(node.firstChild, start + text.length)
+        getSelection().removeAllRanges()
+        getSelection().addRange(range)
+        node.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+      },
+      { start, text },
+    )
+  const where = () =>
+    node.evaluate((node, start) => {
+      const range = document.createRange()
+      range.setStart(node.firstChild, start)
+      range.collapse(true)
+      return range.getBoundingClientRect().top - node.closest('.discussion-log').getBoundingClientRect().top
+    }, start)
+  const inspect = page.getByRole('dialog', { name: 'Why?', exact: true })
+  const keep = page.getByRole('dialog', { name: 'Use in draft', exact: true })
+  const press = (name) => button(page, name).first().click()
+  const selected = () =>
+    page.waitForFunction(
+      ({ start, phrase }) => {
+        const sel = getSelection()
+        return (
+          sel?.rangeCount &&
+          sel.toString() === phrase &&
+          sel.getRangeAt(0).startOffset === start &&
+          document.activeElement?.matches('.answer')
+        )
+      },
+      { start, phrase },
+    )
+  await button(page, 'Why?').scrollIntoViewIfNeeded()
+  await select(start, phrase)
+  const at = await where()
+  await press('Why?')
+  await inspect.locator('.passage-records').waitFor()
+  assert.equal(await inspect.getAttribute('data-aside'), '')
+  assert.equal(await inspect.locator('.statement blockquote').textContent(), phrase)
+  assert.match(await inspect.innerText(), /Line 21 · Occurrence 2 of 2/)
+  assert.equal(await page.evaluate(() => CSS.highlights.get('statement')?.values().next().value.startOffset), start)
+  const record = button(inspect, 'Select record 6')
+  await record.press('End')
+  await record.press('Enter')
+  await inspect.getByText('Record 6 · 80 · 0.1000 · 1.05625', { exact: true }).waitFor()
+  await size(680, 520)
+  assert.equal(await inspect.getAttribute('data-aside'), null)
+  assert.equal(await record.getAttribute('aria-pressed'), 'true')
+  assert.equal(await inspect.locator('.statement blockquote').textContent(), phrase)
+  assert.equal(
+    await inspect.locator('.material-scroll').evaluate((el) => el.clientWidth >= el.scrollWidth - 1),
+    true,
+  )
+  await size(1440, 900)
+  assert.equal(await inspect.getAttribute('data-aside'), '')
+  await button(inspect, 'Back to answer').press('Enter')
+  await selected()
+  assert.ok(Math.abs((await where()) - at) < 2)
+  await press('More')
+  await press('Promote to finding')
+  await page.getByRole('dialog', { name: 'Promote to finding' }).waitFor()
+  await page.keyboard.press('Escape')
+  assert.deepEqual(await snapshot(), before)
+  await press('Why?')
+  await button(inspect, 'Use in draft').click()
+  assert.equal(await field(keep, 'Wording').inputValue(), phrase)
+  await button(keep, 'Save with this source').click()
+  await button(page, 'Kept in Manuscript').click()
+  await button(page, 'Original answer').click()
+  await selected()
+  await press('Why?')
+  await button(inspect, 'Open Measurements Ω').click()
+  await button(page, 'Close node').waitFor()
+  await size(680, 520)
+  await page.keyboard.press('Escape')
+  await selected()
+  assert.equal(await draft.inputValue(), unsent)
+  await press('Correct a value')
+  await field(page, 'Corrected text').fill(table.replace('80,0.1000,1.05625', '80,0.1000,1.06000'))
+  await press('Confirm correction')
+  await button(page, 'Review this change').waitFor()
+  const text = 'At fixed h the answer changes.'
+  await select(answer.indexOf(text), text)
+  await press('Use in draft')
+  await keep.getByText(/Changed · check the current record/).waitFor()
+  assert.equal(await button(keep, 'Save with this source').isDisabled(), true)
+  assert.equal(await field(keep, 'Wording').inputValue(), text)
+  await button(keep, 'Save text only').click()
+  await page.locator('.kept').filter({ hasText: 'Text only · support unknown' }).waitFor()
+  const saved = await snapshot()
+  const section = saved.document.items.find((i) => i.title === 'Manuscript')
+  assert.deepEqual(
+    section.passages.map((p) => [p.quote, p.dependencies.length]),
+    [
+      [phrase, 1],
+      [text, 0],
+    ],
+  )
+  assert.ok(!JSON.stringify(saved.document).includes(first))
+  assert.equal(await draft.inputValue(), unsent)
+  assert.deepEqual(await history(page, project.id), calls)
+  await draft.fill('')
+  await driver.detach()
+  await quit()
+  console.log(
+    'Passed precise Unicode passage and record return, wide and compact evidence, cancel promotion, independent support, stale source and draft preservation.',
+  )
+}
+
+export async function paperReview(launch, quit) {
+  const { page, pid, data } = await launch(true, true)
+  const file = path.join(data, 'two-columns.pdf')
+  await writeFile(file, paper())
+  const q = box(page)
+  await q.fill('Which column contains the repetition?')
+  const viewer = page.locator('.pdf-reader')
+  const press = (name) => button(viewer, name).click()
+  const extract = field(viewer, 'Extracted page text')
+  const zoom = viewer.getByLabel('Zoom', { exact: true })
+  const goto = viewer.getByLabel('Go to page')
+  const stage = button(viewer, 'Review selected passage')
+  const viewport = viewer.locator('.pdf-canvas')
+  const ranges = () =>
+    extract.evaluate((el) => [el.selectionStart, el.selectionEnd, el.value.lastIndexOf('Repeat number.')])
+  await startPdf(page)
+  const pick = button(viewer, 'Choose PDF')
+  await pick.press('Enter')
+  await viewer.locator('.pdf-choose button:disabled').waitFor()
+  assert.equal(native(pid, 'cancelPicker'), true)
+  await page.waitForFunction(() => {
+    const button = document.querySelector('.pdf-choose button')
+    return button && !button.disabled && button === document.activeElement
+  })
+  await dropPdf(page, file)
+  await extract.waitFor()
+  const repeat = viewer.locator('.pdf-text-layer span').filter({ hasText: 'Repeat number.' })
+  await repeat.nth(1).waitFor()
+  const region = await repeat.nth(1).boundingBox()
+  await page.mouse.move(region.x + 1, region.y + region.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(region.x + region.width - 0.1, region.y + region.height / 2, { steps: 10 })
+  await page.mouse.up()
+  await page.waitForFunction(() => CSS.highlights.has('pdf-passage'))
+  const [a, b, last] = await ranges()
+  assert.equal(a, last)
+  assert.equal(b - a, 'Repeat number.'.length)
+  await checkFocusHandoff(stage, '.pdf-reader', '.pdf-passage .ws-field :is(textarea,input)')
+  await page.keyboard.press('Control+a')
+  await page.keyboard.insertText('Review copy')
+  assert.equal(await field(viewer, 'Source name').inputValue(), 'Review copy')
+  assert.equal(await field(viewer, 'Passage text').inputValue(), 'Repeat number.')
+  await page.keyboard.press('Escape')
+  await extract.waitFor()
+  assert.equal(await extract.evaluate((el) => el === document.activeElement), true)
+  assert.deepEqual(await ranges(), [a, b, last])
+  await viewer.getByRole('searchbox').fill('Repeat number.')
+  await press('Search PDF')
+  await viewer.getByText('1 of 2 matches').waitFor()
+  await press('Next match')
+  await viewer.getByText('2 of 2 matches').waitFor()
+  assert.deepEqual(await ranges(), [a, b, last])
+  const restore = await narrow(page)
+  await zoom.selectOption('1.5')
+  await page.waitForFunction(() => document.querySelector('.pdf-paper canvas')?.style.width === '630px')
+  await viewport.evaluate((el) => el.scrollTo(120, 65))
+  const center = () =>
+    viewport.evaluate((el) => [
+      (el.scrollLeft + el.clientWidth / 2) / el.scrollWidth,
+      (el.scrollTop + el.clientHeight / 2) / el.scrollHeight,
+    ])
+  const anchor = await center()
+  await zoom.selectOption('2')
+  await page.waitForFunction(() => document.querySelector('.pdf-paper canvas')?.style.width === '840px')
+  assert.ok((await center()).every((v, i) => Math.abs(v - anchor[i]) < 0.025))
+  assert.deepEqual(await ranges(), [a, b, last])
+  await viewer.getByText('2 of 2 matches').waitFor()
+  await stage.click()
+  const passage = field(viewer, 'Passage text')
+  await passage.fill('An edited quotation')
+  assert.equal(await viewer.locator('.pdf-original .ws-quote').textContent(), 'Repeat number.')
+  await viewer.getByText('Edited transcription · Unverified').waitFor()
+  await press('Restore extraction')
+  await viewer.getByLabel('Mark extraction as uncertain').check()
+  await viewer.getByText('Uncertain extraction · Unverified').waitFor()
+  await viewer.getByLabel('I checked the passage against this page').check()
+  await field(viewer, 'Column, figure or section').fill('Left, second occurrence')
+  assert.ok(await button(viewer, 'Add PDF excerpt').isDisabled())
+  await press('Cancel passage')
+  const [again] = await ranges()
+  assert.equal(again, last)
+
+  // A new selection can be activated before the queued selectionchange fires.
+  await stage.evaluate((action) => {
+    const field = action.closest('.pdf-reader').querySelector('.pdf-extract textarea')
+    const start = field.value.indexOf('LEFT observation')
+    field.setSelectionRange(start, start + 'LEFT observation'.length)
+    action.click()
+  })
+  assert.equal(await passage.inputValue(), 'LEFT observation')
+  await viewer.getByLabel('I checked the passage against this page').check()
+  assert.ok(await button(viewer, 'Add PDF excerpt').isEnabled())
+  await press('Cancel passage')
+  assert.equal(
+    await extract.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd)),
+    'LEFT observation',
+  )
+
+  // Let the first native recheck return only after a newer destination exists.
+  await page.evaluate(() => {
+    const normal = window.fetch
+    window.fetch = async (...args) => {
+      if (String(args[0]).endsWith('/check_pdf')) {
+        window.fetch = normal
+        await new Promise((resolve) => (window.finishPage = resolve))
+      }
+      return normal(...args)
+    }
+    const meta = document.querySelector('.pdf-meta')
+    window.seenPages = []
+    new MutationObserver(() => window.seenPages.push(meta.innerText)).observe(meta, {
+      subtree: true,
+      characterData: true,
+      childList: true,
+    })
+  })
+  await goto.selectOption('2')
+  await page.waitForFunction(() => !!window.finishPage)
+  assert.ok(await stage.isDisabled())
+  await goto.selectOption('3')
+  await page.evaluate(() => window.finishPage())
+  await viewer.getByText(/Physical page 3 of 3/).waitFor()
+  assert.ok(!(await page.evaluate(() => window.seenPages)).some((text) => text.includes('Physical page 2')))
+  assert.equal(await stage.count(), 0)
+  assert.equal(await page.evaluate(() => CSS.highlights.has('pdf-passage')), false)
+  await goto.selectOption('2')
+  await viewer.getByText(/Physical page 2 of 3/).waitFor()
+  const run = viewer.locator('.pdf-text-layer span').filter({ hasText: 'Rotated Observation' })
+  const rotated = await run.boundingBox()
+  assert.ok(rotated.height > rotated.width)
+  await press('Choose another PDF')
+  // Only trigger the UI timer. The real local access check still runs in Rust.
+  await page.evaluate(() => {
+    const normal = window.setTimeout
+    window.setTimeout = (fn, ms, ...rest) => {
+      if (ms > 840000 && ms <= 900000) {
+        window.finishPdfAccess = fn
+        window.setTimeout = normal
+      }
+      return normal(fn, ms, ...rest)
+    }
+  })
+  await dropPdf(page, file)
+  await extract.waitFor()
+  await press('Select all text')
+  await stage.click()
+  await passage.fill('Retain as manual text.')
+  await viewer.getByLabel('I checked the passage against this page').check()
+  await page.evaluate(() => window.finishPdfAccess())
+  await viewer.getByRole('alert').filter({ hasText: 'PDF access expired' }).waitFor()
+  assert.ok(await button(viewer, 'Add PDF excerpt').isDisabled())
+  await press('Paste a passage manually')
+  assert.equal(await field(page, 'Text').inputValue(), 'Retain as manual text.')
+  assert.match(await field(page, 'Location (optional)').inputValue(), /Unverified · Physical page 1/)
+  await page.keyboard.press('Escape')
+  await startPdf(page)
+  await writeFile(file, paper({ excess: true }))
+  await dropPdf(page, file)
+  await viewer.getByText(/extraction limit|Text extraction failed/).waitFor({ timeout: 15000 })
+  assert.equal(await stage.count(), 0)
+  await press('Paste a passage manually')
+  assert.match(await field(page, 'Location (optional)').inputValue(), /Unverified · Physical page 1/)
+  await page.keyboard.press('Escape')
+  await restore()
+  assert.deepEqual(await projects(page), [])
+  assert.equal(await q.inputValue(), 'Which column contains the repetition?')
+  await q.fill('')
+  await quit()
+  console.log(
+    'Passed native PDF chooser dismissal, canvas selection, search, zoom anchor, edited and uncertain wording, latest-page wins, rotated text alignment, access expiry and extraction fallback.',
   )
 }

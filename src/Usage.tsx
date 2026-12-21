@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { groupUsage, initialUsage, projectUsage, usageTotals, valueOf, metrics } from './usageReport'
+import './usage.css'
 import { desktop, type ProviderStatus, type Simulation, type WindowUsage } from './platform/desktop'
 import { destination, modelForId, parse, isSimulated } from './model-picker/choices'
 
@@ -86,47 +88,89 @@ export function Limits({ signedIn }: { signedIn: boolean }) {
   )
 }
 
-export function Usage({ run }: { run: Simulation }) {
-  const calls = run.attempts.slice(0, run.calls).filter((a) => !isSimulated(a.model))
-  if (!calls.length) return null
-  const byModel = [...new Set(calls.map((a) => a.model))].map((model) => {
-    const same = calls.filter((a) => a.model === model)
-    const total = (key: 'input' | 'output') =>
-      same.every((a) => a.usage?.[key] != null)
-        ? same.reduce((n, a) => n + (a.usage?.[key] ?? 0), 0)
-        : 'incomplete'
-    return { model, count: same.length, input: total('input'), output: total('output') }
-  })
+export function TokenFields({ rows }: { rows: ReturnType<typeof projectUsage> }) {
+  const totals = usageTotals(rows)
+  if (!totals.count) return null
   return (
-    <details>
-      <summary>
-        Token usage ·{' '}
-        {calls.every((a) => a.usage?.input != null && a.usage?.output != null) ? 'Reported' : 'Incomplete'}
-      </summary>
-      <small>Provider reports by launch. Accounts and models are kept separate. Billing unavailable.</small>
-      {byModel
-        .filter((g) => g.count > 1)
-        .map((group) => (
-          <p key={group.model}>
-            {destination(group.model)} · {group.count} launches · input tokens {group.input} · output tokens{' '}
-            {group.output}
-          </p>
-        ))}
-      {calls.map(({ model, usage, title }, i) => (
-        <div key={i}>
-          {title} · {destination(model)} ·{' '}
-          {usage ? (
-            <>
-              {new Date(usage.at * 1000).toLocaleString()} · {usage.input ?? 'unknown'} input tokens ·{' '}
-              {usage.output ?? 'unknown'} output tokens
-              {usage.cache_read != null && ' · ' + usage.cache_read + ' cache read tokens'}
-              {usage.cache_write != null && ' · ' + usage.cache_write + ' cache write tokens'}
-            </>
-          ) : (
-            'Usage unavailable'
-          )}
+    <dl className="token-fields">
+      {totals.fields.map(({ field, total, reported }) => (
+        <div key={field}>
+          <dt>{metrics[field]}</dt>
+          <dd>
+            <strong>{total?.toLocaleString() ?? 'Unknown'}</strong>
+            <small>
+              {reported === totals.count ? 'Reported' : reported ? 'Partial' : 'Missing'} · {reported}/
+              {totals.count}
+            </small>
+          </dd>
         </div>
       ))}
+    </dl>
+  )
+}
+
+export function TokenLine({ attempt }: { attempt: Simulation['attempts'][number] }) {
+  const { usage, model } = attempt
+  if (isSimulated(model)) return <small>Simulation · No provider tokens</small>
+  const input = valueOf(usage?.input)
+  const output = valueOf(usage?.output)
+  const read = valueOf(usage?.cache_read)
+  const write = valueOf(usage?.cache_write)
+  if (input == null && output == null) return <small>Usage unavailable · No provider report</small>
+  return (
+    <div className="token-line">
+      <small>
+        Provider report{input == null || output == null ? ' · Partial' : ''}
+        {usage?.at ? ' · ' + new Date(usage.at * 1000).toLocaleString() : ''}
+      </small>
+      <span>
+        {input?.toLocaleString() ?? 'Unknown'} input tokens · {output?.toLocaleString() ?? 'Unknown'} output tokens
+      </span>
+      {(read != null || write != null) && (
+        <small>
+          {read?.toLocaleString() ?? 'Unknown'} cache read tokens · {write?.toLocaleString() ?? 'Unknown'} cache
+          write tokens
+        </small>
+      )}
+    </div>
+  )
+}
+
+export function Usage({ run }: { run: Simulation }) {
+  const calls = projectUsage(run.projectId, [run]).filter((r) => !r.simulated)
+  if (!calls.length) return null
+  const { groups } = groupUsage(calls, initialUsage)
+  const complete = calls.every(
+    (r) => valueOf(r.attempt.usage?.input) != null && valueOf(r.attempt.usage?.output) != null,
+  )
+  return (
+    <details className="token-usage">
+      <summary>
+        Token usage · {complete ? 'Reported' : usageTotals(calls).reported ? 'Incomplete' : 'Unavailable'}
+      </summary>
+      <div className="token-summary ws-disclosure">
+        <small>
+          Provider tokens by launch. Only reported values are added. Cache reads can overlap the input. Billing
+          unavailable.
+        </small>
+        {calls.length > 1 && <TokenFields rows={calls} />}
+        {Array.from(groups).map(([key, launches]) => (
+          <div key={key} className="token-group">
+            <strong>{destination(launches[0].model)}</strong>
+            {groups.size > 1 && launches.length > 1 && <TokenFields rows={launches} />}
+            {launches.map((r) => (
+              <div key={r.index}>
+                {run.attempts.length > 1 && (
+                  <small>
+                    #{r.index + 1} · {r.attempt.title}
+                  </small>
+                )}
+                <TokenLine attempt={r.attempt} />
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
     </details>
   )
 }

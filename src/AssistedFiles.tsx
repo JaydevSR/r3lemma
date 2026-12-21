@@ -1,5 +1,15 @@
-import { SourceChooser } from './ProjectSources'
+import { SourceChooser, useFileNoteFocus } from './ProjectSources'
 import type { Excerpt, FileChoice, Outline } from './platform/desktop'
+
+export type TextChoice = Excerpt & { included: boolean; keep: boolean }
+
+export function typedMaterial({ id, title, text, kind }: TextChoice): Excerpt {
+  return { id, title, text, kind }
+}
+
+export function complete(excerpt: Excerpt) {
+  return !!excerpt.title.trim() && !!excerpt.text.trim()
+}
 
 export function projectMaterial({ source: { title, excerpt } }: FileChoice): Excerpt {
   return {
@@ -22,25 +32,29 @@ export function BriefFiles({
   pick: (paths?: string[]) => void
   disabled: boolean
 }) {
+  const { section, afterRemoval } = useFileNoteFocus()
   return (
-    <section aria-label="File excerpts" className="dialog-stack project-sources">
+    <section ref={section} aria-label="File excerpts" className="dialog-stack project-sources">
+      <h3>
+        Files <span>· {files.length ? files.length + ' selected' : 'Optional'}</span>
+      </h3>
       <SourceChooser disabled={disabled} pick={pick} />
       {!!files.length && (
         <p>
-          New file excerpts start local. Choose separately what to keep as notes and what to send for this
-          outline. Folder listings stay here.
+          New file excerpts start local. Choose separately what to keep as notes and what to send for this outline.
+          Folder listings stay here.
         </p>
       )}
-      {files.map((file) => {
+      {files.map((file, index) => {
         const { source, keep, include } = file
         const { title, excerpt } = source
-        const patch = (part: Partial<FileChoice>) =>
-          change(files.map((f) => (f === file ? { ...f, ...part } : f)))
+        const patch = (part: Partial<FileChoice>) => change(files.map((f) => (f === file ? { ...f, ...part } : f)))
         return (
           <div key={excerpt.id} className="brief-excerpt dialog-stack">
             <label className="ws-field">
               Note name
               <input
+                data-file-note
                 value={title}
                 maxLength={200}
                 onChange={(e) => patch({ source: { ...source, title: e.target.value } })}
@@ -49,13 +63,8 @@ export function BriefFiles({
             <small>
               {excerpt.title} · {excerpt.locator}
             </small>
-            <textarea
-              readOnly
-              aria-label={'Selected text from ' + excerpt.title}
-              value={excerpt.text}
-              rows={3}
-            />
-            <div className="ws-row">
+            <textarea readOnly aria-label={'Selected text from ' + excerpt.title} value={excerpt.text} rows={3} />
+            <div className="ws-row brief-permission">
               <label className="ws-choice">
                 <input
                   type="checkbox"
@@ -76,9 +85,12 @@ export function BriefFiles({
               </label>
               <button
                 type="button"
-                className="ins-text"
+                className="ws-btn danger compact quiet"
                 aria-label={'Remove ' + title}
-                onClick={() => change(files.filter((other) => other !== file))}
+                onClick={() => {
+                  change(files.filter((other) => other !== file))
+                  afterRemoval(index)
+                }}
               >
                 Remove
               </button>
@@ -95,26 +107,47 @@ export function BriefFiles({
   )
 }
 
-export function FileSummary({ files, outline }: { files: FileChoice[]; outline?: Outline }) {
-  return files.length ? (
-    <section className="dialog-stack brief-omitted" aria-label="Reviewed file choices">
-      <strong>{outline ? 'Files for this version' : 'File choices for this request'}</strong>
-      {files.map((file) => {
-        const {
-          source: { excerpt, title },
-          keep,
-          include,
-        } = file
+export function FileSummary({
+  files,
+  notes,
+  outline,
+}: {
+  files: FileChoice[]
+  notes: TextChoice[]
+  outline?: Outline
+}) {
+  const sources = [
+    ...notes.map((n) => ({
+      excerpt: typedMaterial(n),
+      title: n.title || 'Untitled excerpt',
+      keep: n.keep && complete(n),
+      include: n.included && complete(n),
+      detail: complete(n) ? n.kind : 'Missing title or text',
+    })),
+    ...files.map(({ source: { excerpt, title }, keep, include }) => ({
+      excerpt,
+      title,
+      keep,
+      include,
+      detail: excerpt.title + ' · ' + excerpt.locator,
+    })),
+  ]
+  return sources.length ? (
+    <section className="dialog-stack brief-omitted" aria-label="Reviewed source choices">
+      <strong>{outline ? 'Sources for this version' : 'Source choices for this request'}</strong>
+      {sources.map(({ excerpt, title, include, keep, detail }) => {
         const linked = outline?.sections.filter((s) => s.sourceIds.includes(excerpt.id))
         return (
           <details key={excerpt.id}>
             <summary>
               {title} · {include ? (outline ? 'Sent' : 'Send') : 'Omitted from request'} ·{' '}
-              {keep ? 'Keep as note' : 'No file note'}
+              {keep
+                ? 'kind' in excerpt && excerpt.kind === 'Reference'
+                  ? 'Keep as reference'
+                  : 'Keep as note'
+                : 'Omitted from project'}
             </summary>
-            <small>
-              {excerpt.title} · {excerpt.locator}
-            </small>
+            <small>{detail}</small>
             {keep && linked && (
               <p>
                 {linked.length
@@ -122,13 +155,15 @@ export function FileSummary({ files, outline }: { files: FileChoice[]; outline?:
                   : 'Will link to the root question.'}
               </p>
             )}
-            <div className="ws-quote">{excerpt.text}</div>
+            <div tabIndex={0} className="ws-quote">
+              {excerpt.text}
+            </div>
           </details>
         )
       })}
       {outline && (
         <small>
-          Kept notes and source locators appear in project exports. Review the proposed text for claims or
+          Kept sources and their locators appear in project exports. Review the proposed text for claims or
           quotations from material you chose to send only.
         </small>
       )}
@@ -136,7 +171,10 @@ export function FileSummary({ files, outline }: { files: FileChoice[]; outline?:
   ) : null
 }
 
-export function unsavedLinks(files: FileChoice[], outline: Outline) {
-  const excluded = new Set(files.filter((f) => !f.keep).map((f) => f.source.excerpt.id))
+export function unsavedLinks(files: FileChoice[], notes: TextChoice[], outline: Outline) {
+  const excluded = new Set([
+    ...files.filter((f) => !f.keep).map((f) => f.source.excerpt.id),
+    ...notes.filter((n) => !n.keep).map((n) => n.id),
+  ])
   return outline.sections.flatMap((section) => section.sourceIds.filter((id) => excluded.has(id)))
 }

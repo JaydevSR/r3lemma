@@ -2,7 +2,6 @@ import { useEffect, useState, useRef, useSyncExternalStore } from 'react'
 import { VisitLog, availableVisit, type Visit } from './desktop/history'
 import { Recents } from './desktop/Recents'
 import {
-  FolderOpen,
   Archive,
   FileDown,
   FolderInput,
@@ -12,12 +11,13 @@ import {
   HardDrive,
   LoaderCircle,
   Menu,
-  MessageSquarePlus,
+  Search,
   PanelLeft,
   Plus,
 } from 'lucide-react'
 import { Modal } from './Dialogs'
-import { ProjectFiles, type FileAction } from './ProjectFiles'
+import { arrived, ProjectFiles, ProjectReceipt, type Arrival, type FileAction } from './ProjectFiles'
+import { PathField } from './PathField'
 import { AssistedProject } from './AssistedProject'
 import { ProviderSettings } from './ProviderSettings'
 import { isSimulated } from './model-picker/choices'
@@ -34,16 +34,11 @@ import { logo } from './brand'
 import { Conversation } from './conversation/Conversation'
 import { FreshComparison } from './conversation/FreshComparison'
 import { ConversationMemory, type ComparisonDraft, type ResumeTarget } from './conversation/types'
-import {
-  desktop,
-  type Location,
-  type Project,
-  type Simulation,
-  type ProviderStatus,
-} from './platform/desktop'
+import { desktop, type Location, type Project, type Simulation, type ProviderStatus } from './platform/desktop'
 import {
   bindings,
   commandIds,
+  dispatch,
   keyHint,
   labelOf,
   shortcut,
@@ -61,7 +56,7 @@ import { useRunAlerts } from './desktop/Alerts'
 import { PresentationHost } from './desktop/Presentation'
 import { eventText } from './desktop/runEvents'
 import { FileSelection } from './conversation/BringWork'
-import { ProjectSources, inspectFolder, asSource } from './ProjectSources'
+import { ProjectSources, inspectFolder, projectNotes } from './ProjectSources'
 import type { ProjectSource } from './platform/desktop'
 import type { Candidate } from './conversation/types'
 import './desktop.css'
@@ -96,7 +91,11 @@ export function Desktop() {
   const [chatBusy, lockChat] = useState(false)
   // The composer may remount when its first question creates a project.
   const [comparison, compare] = useState<ComparisonDraft>()
+  const [pausedComparison, pauseComparison] = useState<{ project: string; first: string }>()
   const [active, setActive] = useState<Project>()
+  const [receipt, setReceipt] = useState<{ id: string; folder: string; arrival: Arrival; open: boolean }>()
+  const currentReceipt =
+    receipt && receipt.id === active?.id && receipt.folder === active.folder ? receipt : undefined
   const [files, setFiles] = useState<FileAction>()
   const [providersOpen, setProvidersOpen] = useState(false)
   const [providerSection, setProviderSection] = useState<ProviderStatus['provider']>()
@@ -113,6 +112,8 @@ export function Desktop() {
   const stoppingRun = useRef(false)
   const [readyAttempt, setReadyAttempt] = useState<string>()
   const [deliveryError, setDeliveryError] = useState('')
+  const retrying = useRef<{ run: string; call: number } | undefined>(undefined)
+  const [recovered, markRecovered] = useState<{ run: string; call: number }>()
   const [stopping, setStopping] = useState(false)
   const [settling, settle] = useState(false)
   const [draft, setDraft] = useState<Draft>()
@@ -133,7 +134,12 @@ export function Desktop() {
       ? !!(draft.title || draft.question || draft.folder || draft.sources?.length)
       : draft?.action === 'edit' && draft.question !== draft.project.question
 
-  async function run(operation: () => Promise<void>) {
+  const operating = useRef(false)
+  const [submitting, setSubmitting] = useState(false)
+  async function run(operation: () => Promise<void>, submitting = false) {
+    if (operating.current) return
+    operating.current = true
+    setSubmitting(submitting)
     setBusy(true)
     setError('')
     try {
@@ -141,6 +147,8 @@ export function Desktop() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
+      operating.current = false
+      setSubmitting(false)
       setBusy(false)
     }
   }
@@ -167,7 +175,14 @@ export function Desktop() {
       .finally(() => setSaving(false))
   }, [active, edits, saving, saveError])
   const locked = busy || !!edits || !!error || settling || chatBusy
+  const externalAttempt =
+    latest?.state === 'Working' && !isSimulated(latest.attempts[latest.calls - 1].model)
+      ? latest.id + ':' + latest.calls
+      : undefined
   const activity: Activity = {
+    received: !!externalAttempt && readyAttempt === externalAttempt,
+    settling,
+    recovered,
     latest,
     stop,
     stopping,
@@ -177,26 +192,45 @@ export function Desktop() {
       if (run.id === latest?.id) setLatest(run)
     },
     error: deliveryError,
-    retry: () => setDeliveryError(''),
+    retry: () => {
+      if (!latest || !deliveryError || stopping || latest.state !== 'Working') return
+      retrying.current = { run: latest.id, call: latest.calls }
+      setDeliveryError('')
+    },
   }
   const alert = useRunAlerts(
     activity,
     returnTo,
-    locked || pane.overlay || !!draft || !!providersOpen || !!settings || !!files || !!comparison,
+    locked ||
+      pane.overlay ||
+      !!draft ||
+      !!providersOpen ||
+      !!settings ||
+      !!files ||
+      (!!comparison && !pausedComparison),
   )
-  const owner = projects.find((p) => p.id === latest?.projectId)
   const session = {
     memory,
-    compare,
+    compare: (next: ComparisonDraft) => {
+      pauseComparison(undefined)
+      compare(next)
+    },
+    pausedComparison:
+      pausedComparison && pausedComparison.project === active?.id
+        ? { first: pausedComparison.first, resume: () => pauseComparison(undefined) }
+        : undefined,
     visits,
+    navigationProblem: explainVisit,
     resume,
     arrived: () => go(undefined),
     draftsChanged: () => refreshDrafts((n) => n + 1),
     activity,
-    runOwner: owner
-      ? owner.title +
-        (projects.some((p) => p.id !== owner.id && p.title === owner.title) ? ' · ' + owner.folder : '')
-      : 'another project',
+    // A project title can contain its first question. Use the same short run
+    // reference in the composer, project list and status bar across workspaces.
+    runOwner:
+      latest && latest.projectId !== active?.id
+        ? 'another project (run ' + latest.id.slice(0, 6) + ')'
+        : 'this project',
     showRun: () => {
       if (latest && latest.id === liveRun.current?.id && latest.projectId === liveRun.current.projectId)
         returnTo({ project: latest.projectId, run: latest.id })
@@ -213,10 +247,6 @@ export function Desktop() {
 
   // Mixed batches can switch between simulated and external models at each
   // step. Subscribe once per live call, independently of open editors and saves.
-  const externalAttempt =
-    latest?.state === 'Working' && !isSimulated(latest.attempts[latest.calls - 1].model)
-      ? latest.id + ':' + latest.calls
-      : undefined
   useEffect(() => {
     if (!latest || !externalAttempt || readyAttempt === externalAttempt || deliveryError || stopping) return
     let current = true
@@ -258,6 +288,14 @@ export function Desktop() {
           (project.revision !== active.revision || project.journal.revision !== active.journal.revision)
         )
           display(project)
+        if (
+          retrying.current?.run === attempt.id &&
+          retrying.current.call === attempt.calls &&
+          (run.state !== 'Working' || run.calls !== attempt.calls)
+        ) {
+          markRecovered(retrying.current)
+          retrying.current = undefined
+        }
         setLatest((current) => (current === attempt ? run : current))
       } catch (reason) {
         setDeliveryError(String(reason))
@@ -283,6 +321,7 @@ export function Desktop() {
     )
       return
     stoppingRun.current = true
+    retrying.current = undefined
     setStopping(true)
     setDeliveryError('')
     try {
@@ -412,7 +451,8 @@ export function Desktop() {
         : [...list, { id, title, folder }],
     )
   }
-  function showTree(project: Project) {
+  function showTree(project: Project, origin?: Arrival) {
+    setReceipt(origin && { id: project.id, folder: project.folder, arrival: origin, open: false })
     pane.closeOverlay()
     display(project)
     setFiles(undefined)
@@ -460,17 +500,15 @@ export function Desktop() {
       if (draft.action === 'create')
         showTree(
           await desktop.create(draft.folder.trim(), draft.title.trim(), draft.question.trim(), draft.sources),
+          { kind: 'create', notes: draft.sources?.length ?? 0 },
         )
-      else if (draft.action === 'locate')
-        showTree(await desktop.locate(draft.location.id, draft.folder.trim()))
+      else if (draft.action === 'locate') showTree(await desktop.locate(draft.location.id, draft.folder.trim()))
       else showTree(await desktop.save(draft.project.id, draft.project.revision, draft.question.trim()))
-    })
+    }, true)
   }
 
   const secondaryButton = (id: Secondary) => {
-    const Icon = { create: Plus, import: FolderInput, restore: RotateCcw, backup: Archive, export: FileDown }[
-      id
-    ]
+    const Icon = { create: Plus, import: FolderInput, restore: RotateCcw, backup: Archive, export: FileDown }[id]
     return (
       <button
         key={id}
@@ -529,16 +567,37 @@ export function Desktop() {
             disabled={locked}
             onClick={newConversation}
           >
-            <MessageSquarePlus /> New conversation
+            <Plus /> New conversation
+          </button>
+          <button
+            className="side-action find-work"
+            {...keyHint('search', active ? 'Find in project' : 'Find actions')}
+            disabled={locked}
+            onClick={() => {
+              if (pane.overlay) {
+                pane.closeOverlay()
+                requestAnimationFrame(() => dispatch('search'))
+              } else dispatch('search')
+            }}
+          >
+            <Search />
+            <span>{active ? 'Find in project' : 'Find actions'}</span>
+            {shortcut('search') && <kbd aria-hidden>{shortcut('search')}</kbd>}
           </button>
           {above.filter((id) => !moved(id)).map(secondaryButton)}
           {!!more.length && (
             <details className="more-commands">
               <summary>More commands</summary>
-              {more.map(secondaryButton)}
+              <div className="ws-disclosure">{more.map(secondaryButton)}</div>
             </details>
           )}
-          <ProjectList projects={projects} active={active?.id} locked={locked} open={open} />
+          <ProjectList
+            projects={projects}
+            active={active?.id}
+            locked={locked}
+            open={open}
+            working={latest?.state === 'Working' ? { id: latest.projectId, run: latest.id.slice(0, 6) } : undefined}
+          />
           {below.some((id) => !moved(id)) && (
             <div className="desktop-files">{below.filter((id) => !moved(id)).map(secondaryButton)}</div>
           )}
@@ -568,10 +627,15 @@ export function Desktop() {
             {appearance}
           </div>
         </aside>
-        {pane.separator}
+        {pane.separator && (
+          <div role="region" aria-label="Resize Projects" className="pane-handle">
+            {pane.separator}
+          </div>
+        )}
         {recent && (
           <Recents
             entries={visits.recent}
+            current={visits.current}
             projects={projects}
             close={() => showRecent(false)}
             go={(v) => void travel(v)}
@@ -584,6 +648,7 @@ export function Desktop() {
         )}
         {settings && (
           <WorkspaceSettings
+            theme={theme}
             project={active}
             initial={settings}
             close={() => changeSettings(undefined)}
@@ -618,32 +683,42 @@ export function Desktop() {
             />
           ) : (
             <>
-              <header className="appbar conversation-header">
-                {menu} New conversation
-                <button className="ws-btn" disabled={locked} onClick={findActions}>
-                  Find actions
-                </button>
-              </header>
+              {menu && (
+                <header className="appbar conversation-header">
+                  {menu}
+                  <button
+                    className="ws-btn quiet"
+                    disabled={locked}
+                    {...keyHint('search', 'Find actions')}
+                    onClick={findActions}
+                  >
+                    <Search /> Find actions
+                  </button>
+                </header>
+              )}
               {actions && (
                 <Modal title="Find actions" close={() => showActions(undefined)}>
                   <ProjectSearch
                     id=""
                     open={() => {}}
                     actions={actions}
+                    unavailable={explainVisit}
                     close={() => showActions(undefined)}
                   />
                 </Modal>
               )}
               {busy && !draft ? (
-                <LoaderCircle className="spin" />
+                <div className="startup" role="status">
+                  <LoaderCircle className="spin" aria-hidden /> Opening projects…
+                </div>
               ) : error && !draft ? (
-                <>
+                <div className="startup">
                   <h1>Could not load projects</h1>
                   <p role="alert">{error}</p>
                   <button className="ws-btn" onClick={load}>
                     Try again
                   </button>
-                </>
+                </div>
               ) : (
                 <Conversation
                   session={session}
@@ -667,17 +742,49 @@ export function Desktop() {
             projects={projects}
             activity={activity}
             locked={locked}
-            saving={!!edits || saving || (!!draft && busy) || chatBusy || settling}
+            saving={!!edits || saving || submitting || chatBusy || settling}
             failed={!!saveError}
             open={returnTo}
+            receipt={
+              currentReceipt && (
+                <button
+                  type="button"
+                  className="receipt-action"
+                  disabled={locked}
+                  aria-label={arrived[currentReceipt.arrival.kind] + ' · View details'}
+                  title={arrived[currentReceipt.arrival.kind] + ' · View locations'}
+                  onClick={() => setReceipt({ ...currentReceipt, open: true })}
+                >
+                  {currentReceipt.arrival.kind === 'import'
+                    ? 'Imported'
+                    : currentReceipt.arrival.kind === 'restore'
+                      ? 'Restored'
+                      : 'Created'}{' '}
+                  · View details
+                </button>
+              )
+            }
           />
         </main>
+        {currentReceipt?.open && active && (
+          <ProjectReceipt
+            project={active}
+            arrival={currentReceipt.arrival}
+            close={() => setReceipt({ ...currentReceipt, open: false })}
+          />
+        )}
         {comparison && (
           <FreshComparison
+            key={comparison.request.input.id}
             draft={comparison}
             project={active}
             session={session}
-            close={() => compare(undefined)}
+            paused={!!pausedComparison}
+            pause={pauseComparison}
+            close={() => {
+              pauseComparison(undefined)
+              compare(undefined)
+            }}
           />
         )}
         {providersOpen && (
@@ -691,16 +798,13 @@ export function Desktop() {
             }}
           />
         )}
-        {files && (
-          <ProjectFiles mode={files} active={active} opened={showTree} close={() => setFiles(undefined)} />
-        )}
+        {files && <ProjectFiles mode={files} active={active} opened={showTree} close={() => setFiles(undefined)} />}
         {saveError && active && (
           <Modal title="Unsaved project changes">
             <div className="dialog-stack">
               <p role="alert">{saveError}</p>
               <p>
-                Your edits are still in memory. Retry after fixing the problem, or copy your draft before
-                reloading.
+                Your edits are still in memory. Retry after fixing the problem, or copy your draft before reloading.
               </p>
               <details>
                 <summary>View unsaved draft</summary>
@@ -753,7 +857,7 @@ export function Desktop() {
             attach={(picked) =>
               setDraft({
                 ...draft,
-                sources: [...(draft.sources ?? []), ...picked.map(asSource)],
+                sources: [...(draft.sources ?? []), ...projectNotes(picked, draft.sources ?? [])],
                 candidates: undefined,
               })
             }
@@ -768,167 +872,174 @@ export function Desktop() {
           />
         ) : (
           draft && (
-            <Modal title={titles[draft.action]} close={close}>
+            <Modal title={titles[draft.action]} close={busy ? undefined : close}>
               <form
+                className={'file-task edit-' + draft.action}
                 onSubmit={(e) => {
                   e.preventDefault()
                   submit()
                 }}
               >
-                <fieldset className="dialog-stack" disabled={busy}>
-                  {draft.action === 'create' && (
-                    <div className="creation-mode">
-                      <button className="ws-btn" type="button" aria-pressed="true">
-                        Manual
-                      </button>
-                      <button
-                        type="button"
-                        className="ws-btn"
-                        aria-pressed="false"
-                        disabled={latest?.state === 'Working'}
-                        title={
-                          latest?.state === 'Working' ? 'Finish or stop the active run first.' : undefined
-                        }
-                        onClick={() => {
-                          setError('')
-                          setDraft({ ...draft, assisted: true })
-                        }}
-                      >
-                        Assisted
-                      </button>
-                    </div>
-                  )}
-                  {draft.action === 'create' && (
-                    <label className="ws-field">
-                      Project name
-                      <input
-                        data-focus
-                        required
-                        maxLength={200}
-                        value={draft.title}
-                        onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-                      />
-                    </label>
-                  )}
-                  {draft.action === 'locate' && (
-                    <p>
-                      Choose the folder that now contains <strong>{draft.location.title}</strong>.
-                    </p>
-                  )}
-                  {draft.action === 'edit' && draft.reviewed && (
-                    <>
-                      <div className="ws-field">
-                        Latest saved question
-                        <div className="ws-quote">{draft.project.question}</div>
-                      </div>
-                      <p>Saving will replace this version with the question below.</p>
-                    </>
-                  )}
-                  {draft.action !== 'locate' && (
-                    <div className="ws-field">
-                      <label htmlFor="root-question">Research question</label>
-                      <textarea
-                        id="root-question"
-                        data-focus
-                        required
-                        rows={4}
-                        value={draft.question}
-                        onChange={(e) => setDraft({ ...draft, question: e.target.value })}
-                      />
-                    </div>
-                  )}
-                  {draft.action === 'create' && (
-                    <ProjectSources
-                      sources={draft.sources ?? []}
-                      disabled={busy}
-                      change={(sources) => {
-                        setError('')
-                        setDraft({ ...draft, sources })
-                      }}
-                      pick={(paths) =>
-                        run(async () => {
-                          const candidates = await inspectFolder(paths)
-                          if (candidates) setDraft({ ...draft, candidates })
-                        })
-                      }
-                    />
-                  )}
-                  {draft.folder !== undefined && (
-                    <div className="ws-field">
-                      <label htmlFor="project-folder">Project folder</label>
-                      <div className="ws-row">
-                        <input
-                          id="project-folder"
-                          required
-                          data-focus
-                          value={draft.folder}
-                          onChange={(e) => setDraft({ ...draft, folder: e.target.value })}
-                        />
+                <div className="file-scroll">
+                  <fieldset className="dialog-stack" disabled={busy}>
+                    {draft.action === 'create' && (
+                      <div className="creation-mode" role="group" aria-label="Project setup">
+                        <button className="ws-btn" type="button" aria-pressed="true">
+                          Manual
+                        </button>
                         <button
                           type="button"
                           className="ws-btn"
-                          onClick={() =>
-                            run(async () => {
-                              const folder = await desktop.chooseFolder()
-                              if (folder) setDraft({ ...draft, folder })
-                            })
-                          }
+                          aria-pressed="false"
+                          disabled={latest?.state === 'Working'}
+                          title={latest?.state === 'Working' ? 'Finish or stop the active run first.' : undefined}
+                          onClick={() => {
+                            setError('')
+                            setDraft({ ...draft, assisted: true })
+                          }}
                         >
-                          <FolderOpen /> Browse
+                          Assisted
                         </button>
                       </div>
-                      {draft.action === 'create' && (
-                        <small>
-                          {draft.sources?.length
-                            ? 'Choose a separate existing folder outside the source folder.'
-                            : 'Choose an existing folder for this project.'}
-                        </small>
-                      )}
-                    </div>
-                  )}
-                  {error && <p role="alert">{error}</p>}
-                  {draft.action === 'edit' && error && draft.folder === undefined && (
-                    <div className="desktop-recovery">
-                      <button className="ws-btn" type="button" onClick={review}>
-                        Review latest
-                      </button>
-                      <button
-                        className="ws-btn"
-                        type="button"
-                        onClick={() => setDraft({ ...draft, folder: draft.project.folder })}
-                      >
-                        Locate project
-                      </button>
-                    </div>
-                  )}
-                  <div className="ws-actions">
-                    {draft.action === 'edit' && draft.folder !== undefined ? (
-                      <button
-                        type="button"
-                        className="ws-btn"
-                        onClick={() => {
-                          setError('')
-                          setDraft({ ...draft, folder: undefined })
-                        }}
-                      >
-                        Back to question
-                      </button>
-                    ) : (
-                      <button type="button" className="ws-btn" onClick={close}>
-                        Cancel
-                      </button>
                     )}
-                    <button
-                      className="ws-btn primary"
-                      disabled={draft.action === 'edit' && draft.folder === undefined && !dirty}
-                    >
-                      {busy && <LoaderCircle className="spin" />}
-                      {draft.action === 'edit' && draft.folder !== undefined
-                        ? 'Use folder'
-                        : submissions[draft.action]}
-                    </button>
-                  </div>
-                </fieldset>
+                    {draft.action === 'create' && (
+                      <label className="ws-field">
+                        Project name
+                        <input
+                          data-focus
+                          required
+                          maxLength={200}
+                          value={draft.title}
+                          onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+                        />
+                      </label>
+                    )}
+                    {draft.action === 'locate' && (
+                      <p>
+                        Choose the folder that now contains <strong>{draft.location.title}</strong>.
+                        <bdi dir="ltr" className="location-path">
+                          {draft.location.folder}
+                        </bdi>
+                      </p>
+                    )}
+                    {draft.action === 'edit' && draft.reviewed && (
+                      <>
+                        <div className="ws-field">
+                          Latest saved question
+                          <div className="ws-quote">{draft.project.question}</div>
+                        </div>
+                        <p>Saving will replace this version with the question below.</p>
+                      </>
+                    )}
+                    {draft.action !== 'locate' && (
+                      <div className="ws-field">
+                        <label htmlFor="root-question">Research question</label>
+                        <textarea
+                          id="root-question"
+                          data-focus
+                          required
+                          rows={draft.action === 'create' ? 3 : 4}
+                          value={draft.question}
+                          onChange={(e) => setDraft({ ...draft, question: e.target.value })}
+                        />
+                      </div>
+                    )}
+                    {draft.folder !== undefined && (
+                      <PathField
+                        label="Project folder"
+                        value={draft.folder}
+                        focus
+                        run={run}
+                        change={(folder) => {
+                          setError('')
+                          setDraft({ ...draft, folder })
+                        }}
+                        busy={busy}
+                        pick={desktop.chooseFolder}
+                        hint={
+                          draft.action !== 'create'
+                            ? undefined
+                            : draft.sources?.length
+                              ? 'Choose a separate existing folder outside the source folder.'
+                              : 'Choose an existing folder for this project.'
+                        }
+                      />
+                    )}
+                    {draft.action === 'create' && (
+                      <ProjectSources
+                        sources={draft.sources ?? []}
+                        disabled={busy}
+                        change={(sources) => {
+                          setError('')
+                          setDraft({ ...draft, sources })
+                        }}
+                        pick={(paths) =>
+                          run(async () => {
+                            const candidates = await inspectFolder(paths)
+                            if (candidates) setDraft({ ...draft, candidates })
+                          })
+                        }
+                      />
+                    )}
+                  </fieldset>
+                </div>
+                <div className="file-footer">
+                  {error && (
+                    <p role="alert" tabIndex={0}>
+                      {error}
+                    </p>
+                  )}
+                  <fieldset disabled={busy}>
+                    {draft.action === 'edit' && error && draft.folder === undefined && (
+                      <div className="desktop-recovery">
+                        <button className="ws-btn" type="button" onClick={review}>
+                          Review latest
+                        </button>
+                        <button
+                          className="ws-btn"
+                          type="button"
+                          onClick={() => setDraft({ ...draft, folder: draft.project.folder })}
+                        >
+                          Locate project
+                        </button>
+                      </div>
+                    )}
+                    <div className="ws-actions">
+                      {draft.action === 'edit' && draft.folder !== undefined ? (
+                        <button
+                          type="button"
+                          className="ws-btn"
+                          onClick={() => {
+                            setError('')
+                            setDraft({ ...draft, folder: undefined })
+                          }}
+                        >
+                          Back to question
+                        </button>
+                      ) : (
+                        <button type="button" className="ws-btn" onClick={close}>
+                          Cancel
+                        </button>
+                      )}
+                      <button
+                        className="ws-btn primary"
+                        disabled={
+                          (draft.action === 'edit' && draft.folder === undefined && !dirty) ||
+                          (draft.action === 'create' &&
+                            (!draft.title.trim() ||
+                              !draft.question.trim() ||
+                              !draft.folder.trim() ||
+                              draft.sources?.some((s) => !s.title.trim())))
+                        }
+                      >
+                        {submitting && <LoaderCircle aria-hidden className="spin" />}
+                        {draft.action === 'edit' && draft.folder !== undefined
+                          ? 'Use folder'
+                          : submissions[draft.action]}
+                      </button>
+                    </div>
+                  </fieldset>
+                </div>
               </form>
             </Modal>
           )

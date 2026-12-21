@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { checkFocusHandoff } from './workspace/controls.mjs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
@@ -38,11 +39,10 @@ export async function testInbox(page, dir, data) {
       .filter({ hasText: finding ? 'Claim and evidence' : 'Passage dependencies' })
       .first()
     await panel.locator('summary').first().click()
-    await button(panel, finding ? 'Edit claim and evidence' : 'Edit dependencies').click()
-    if (finding)
-      await panel
-        .getByLabel('Assumptions', { exact: true })
-        .fill('Endpoint comparison only <script>Ω</script>')
+    if (finding) {
+      await checkFocusHandoff(button(panel, 'Edit claim and evidence'), 'fieldset', 'textarea')
+      await panel.getByLabel('Assumptions', { exact: true }).fill('Endpoint comparison only <script>Ω</script>')
+    } else await button(panel, 'Edit dependencies').click()
     const link = data.links.find((l) => l.to === input && l.from === id)
     await panel.locator('select').selectOption('link-' + link.id)
     if (!finding) await panel.getByLabel(/Quote from/).fill(find(id).summary)
@@ -69,7 +69,7 @@ export async function testInbox(page, dir, data) {
   await close()
   await button(page, 'Review inbox').click()
   await modal.getByText('1 open concern', { exact: true }).waitFor()
-  await modal.locator('summary').filter({ hasText: 'Simulation table' }).first().click()
+  await modal.locator('[data-concern]').filter({ hasText: 'Simulation table' }).first().click()
   const target = modal.getByLabel('Review target')
   const choices = await target.locator('option').allTextContents()
   assert.equal(choices.length, 5)
@@ -105,7 +105,7 @@ export async function testInbox(page, dir, data) {
   const present = button(item, 'Present')
   await present.click()
   const publicView = page.getByRole('dialog', { name: 'Finding presentation' })
-  await publicView.waitFor()
+  await publicView.locator('article').waitFor()
   const prose = await publicView.innerText()
   assert.ok(prose.includes('<script>Ω</script>') && prose.includes('2 unresolved'))
   assert.doesNotMatch(
@@ -133,17 +133,13 @@ export async function testInbox(page, dir, data) {
   await modal.getByLabel('Filter concerns').selectOption('objections')
   await button(modal, 'Next').click()
   await modal.getByText('1 of 1', { exact: true }).waitFor()
-  assert.ok(
-    (await modal.locator('details[open] > summary').first().innerText()).includes(
-      'Separate calibration concern',
-    ),
-  )
+  assert.ok((await modal.locator('.inbox-detail h3').innerText()).includes('Separate calibration concern'))
   await modal.getByLabel('Remember filters for this project').check()
   await button(modal, 'Defer').click()
   await modal.getByText('0 shown', { exact: true }).waitFor()
   await modal.getByText('2 open concerns', { exact: true }).waitFor()
   await modal.getByText('Deferred · 1', { exact: true }).click()
-  await modal.locator('.deferred summary[data-concern]').click()
+  await modal.locator('.deferred [data-concern]').click()
   await button(modal, 'Bring back').click()
   await modal.getByText('2 of 2', { exact: true }).waitFor()
   assert.equal(await modal.locator('.deferred').count(), 0)
@@ -152,7 +148,7 @@ export async function testInbox(page, dir, data) {
   await modal.getByLabel('Filter concerns').selectOption('all')
   await button(modal, 'Next').click()
   await modal.getByText('1 of 2', { exact: true }).waitFor()
-  const first = modal.locator('details.review-box[open]').first()
+  const first = modal.locator('.inbox-detail')
   await first.getByLabel('Decision', { exact: true }).selectOption('Needs revision')
   const revisionNote = 'Inspect the changed endpoint before revising.'
   await first.getByLabel('Proposed change').fill(revisionNote)
@@ -166,7 +162,7 @@ export async function testInbox(page, dir, data) {
       await button(modal, 'Save and next').click()
       await page.getByRole('dialog', { name: 'Unsaved project changes' }).waitFor({ timeout: 20000 })
       assert.equal(
-        await page.locator('dialog[aria-label="Review inbox"] details[open] textarea').first().inputValue(),
+        await page.locator('dialog[aria-label="Review inbox"] .inbox-detail textarea').first().inputValue(),
         revisionNote,
       )
       assert.equal(await page.locator('.review-controls small').textContent(), '1 of 2')

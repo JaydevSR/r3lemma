@@ -1,3 +1,5 @@
+import { modelTrigger } from './model-picker.mjs'
+import { composerAction } from './composer-actions.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -8,9 +10,7 @@ export const native = (pid, operation, ...args) =>
   JSON.parse(
     execFileSync(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-File', 'tests/desktop-window.ps1', pid, operation, ...args].map(
-        String,
-      ),
+      ['-NoProfile', '-NonInteractive', '-File', 'tests/desktop-window.ps1', pid, operation, ...args].map(String),
       { encoding: 'utf8', windowsHide: true, timeout: 15000 },
     ),
   )
@@ -207,14 +207,7 @@ async function interactions(page, pid, directory) {
     await button(dialog, action).click()
     execFileSync(
       'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-File',
-        'tests/desktop-explorer.ps1',
-        path.dirname(directory),
-        target,
-      ],
+      ['-NoProfile', '-NonInteractive', '-File', 'tests/desktop-explorer.ps1', path.dirname(directory), target],
       { windowsHide: true, timeout: 15000 },
     )
     await page.bringToFront()
@@ -245,7 +238,7 @@ async function interactions(page, pid, directory) {
   await drag(page, 'enter', files, '.brand')
   await drag(page, 'drop', files, '.brand')
   assert.equal(await dialog.count(), 0)
-  await button(page, 'Add excerpt').click()
+  await composerAction(page, 'Add excerpt')
   await drag(page, 'enter', files, 'dialog')
   await page.getByText('Files can’t be dropped here').waitFor()
   await drag(page, 'drop', files, 'dialog')
@@ -271,7 +264,7 @@ async function interactions(page, pid, directory) {
   await mkdir(folder)
   await writeFile(path.join(folder, 'note.md'), 'This stays private.')
   await writeFile(path.join(folder, 'binary.exe'), 'Unsupported file')
-  await button(page, 'Attach files or conversation').click()
+  await composerAction(page, 'Attach files or conversation')
   for (const type of ['enter', 'drop']) await drag(page, type, [folder], 'dialog[open] .dialog-stack')
   await dialog.getByText(/Unsupported format/).waitFor()
   assert.equal(await field(dialog, 'File contents').count(), 0)
@@ -283,13 +276,13 @@ async function interactions(page, pid, directory) {
   assert.equal(await page.locator('.attachments').count(), 0)
   assert.equal(await page.locator('.project-list .project').count(), 0)
   console.log('Passed drag targeting, modal exclusion, review and cancellation.')
-  await button(page, 'Paste answer').click()
+  await composerAction(page, 'Paste answer')
   await field(dialog, 'External answer').fill('First result. A precise sentence. Next result.')
   await button(dialog, 'Save exchange').click()
   const answer = page.locator('.answer').first()
   await answer.waitFor()
   await box.fill('How does the next set compare?')
-  await button(page, 'Paste answer').click()
+  await composerAction(page, 'Paste answer')
   const secondReply = 'A different answer about the next set.'
   await field(dialog, 'External answer').fill(secondReply)
   await button(dialog, 'Save exchange').click()
@@ -311,13 +304,8 @@ async function interactions(page, pid, directory) {
   await keyboard('Escape')
   await selectSentence()
   await nextAnswer.click({ button: 'right' })
-  assert.deepEqual(await popup(1), [
-    'Copy full answer',
-    'Why?',
-    'Use full answer in draft…',
-    'Ask about this…',
-  ])
-  assert.equal(await dialog.locator('.ws-quote').first().textContent(), secondReply)
+  assert.deepEqual(await popup(1), ['Copy full answer', 'Why?', 'Use full answer in draft…', 'Ask about this…'])
+  assert.equal(await dialog.getByRole('blockquote').first().textContent(), secondReply)
   await keyboard('Escape')
   await box.fill('Keep this draft locally')
   await command(2, 2)
@@ -429,9 +417,7 @@ async function interactions(page, pid, directory) {
     assert.deepEqual(
       await page
         .locator('.appbar,.workspace-status,.ask-box')
-        .evaluateAll((nodes) =>
-          nodes.filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.className),
-        ),
+        .evaluateAll((nodes) => nodes.filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.className)),
       [],
     )
     await button(page, 'Show projects').click()
@@ -471,7 +457,7 @@ async function backgroundWork(page, pid) {
   const work = page.locator('.work-status')
   const saved = page.locator('.workspace-status .saved')
   await box.fill('Keep the search selection intact.')
-  await button(page, 'Conversation model').click()
+  await modelTrigger(page, 'Conversation model').click()
   const picker = page.locator('[data-model-picker-content]')
   await button(picker, 'Simulation').click()
   await picker.locator('[data-model-id="Sim Analyst"]').click()
@@ -505,7 +491,8 @@ async function backgroundWork(page, pid) {
   await box.fill(draft)
   await saved.filter({ hasText: 'Project saved locally' }).waitFor()
   await page.keyboard.press('Control+n')
-  await page.locator('.conversation-header').waitFor()
+  await page.getByRole('heading', { name: 'What are you working on?', exact: true }).waitFor()
+  await page.locator('.conversation.fresh .question-input:focus').waitFor()
   assert.equal(await box.inputValue(), '')
   assert.ok(await work.isVisible())
   // File > Exit must follow the same guard as the window close button.

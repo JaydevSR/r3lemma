@@ -1,18 +1,36 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { build } from 'vite'
+import { api, affectedProject } from './review-data.mjs'
 
-const [bundle] = await build({
-  configFile: false,
-  logLevel: 'silent',
-  build: {
-    write: false,
-    lib: { entry: 'tests/review-fixture.ts', formats: ['es'] },
-  },
+test('two converging paths identify one passage without crossing the cycle or clearing an objection', () => {
+  const project = api.example()
+  affectedProject(project)
+  const [change, objection] = api.concerns(project, new Map())
+  assert.equal(2, api.concerns(project, new Map()).length)
+  const { targets } = api.progress(project, change)
+  assert.equal(targets.length, 3)
+  const target = targets.find((t) => t.item.id === 'limits')
+  assert.equal(target.paths.length, 2)
+  assert.ok(
+    target.paths.every(
+      (p) =>
+        p.steps.length === 2 &&
+        p.steps[0].dependency.locator === 'Record 6' &&
+        p.steps[1].dependency.locator === 'Conclusion · 2',
+    ),
+  )
+  assert.match(api.locateQuote(target.item, target.quote), /Ambiguous/)
+  const before = api.decisionContext(project, change)
+  api.record(target.item, 'Keep wording', change.key, 'The differences are rounded.', target.key)
+  assert.equal(api.progress(project, change).remaining, 2)
+  assert.equal(api.progress(project, objection).remaining, 4)
+  assert.notEqual(api.decisionContext(project, change), before)
+  assert.equal(api.progress(project, change).history.length, 1)
+  target.item.summary += ' The two changes differ at five places.'
+  const current = api.concerns(project, new Map()).find((c) => c.key === change.key)
+  assert.equal(api.progress(project, current).remaining, 3)
 })
-const api = await import(
-  'data:text/javascript;base64,' + Buffer.from(bundle.output[0].code).toString('base64')
-)
+
 function pilot() {
   const project = api.example()
   const find = (id) => project.items.find((i) => i.id === id)
@@ -84,8 +102,7 @@ test('cycles terminate, diamonds retain both paths, passages retain separate quo
     ['c', 'finding'],
     ['finding', 'a'],
   ].map(([source, target]) => ({ source, target }))
-  for (const quote of ['one', 'two'])
-    edges.push({ source: 'finding', target: 'limits', dependency: { quote } })
+  for (const quote of ['one', 'two']) edges.push({ source: 'finding', target: 'limits', dependency: { quote } })
   const paths = api.reach(edges, 'a')
   assert.equal(paths.filter((p) => p.ids.at(-1) === 'finding').length, 2)
   assert.equal(api.pathsByTarget({ paths }, project).size, 5)
@@ -171,4 +188,28 @@ test('handoff selects only requested excerpts and preserves outstanding concerns
   const i = data.optional.findIndex(([title]) => title.startsWith('Recorded file'))
   const withFile = JSON.stringify(api.selectedSections(data, new Map([[i, data.optional[i][1]]])))
   assert.ok(withFile.includes('abcde') && !withFile.includes('private'))
+})
+
+test('review excerpts preserve indentation, signs and precision but omit blank selections', () => {
+  const quote = '  −0.03750\n\t+0.04000   '
+  const data = {
+    parts: [],
+    optional: [
+      ['Evidence', 'old'],
+      ['Private', 'unknown'],
+    ],
+  }
+  assert.deepEqual(
+    api.selectedSections(
+      data,
+      new Map([
+        [0, quote],
+        [1, ' \t\n'],
+      ]),
+    ),
+    [
+      ['Evidence', quote],
+      ['Omissions', '1 optional excerpt withheld.'],
+    ],
+  )
 })

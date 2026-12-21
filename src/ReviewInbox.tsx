@@ -1,22 +1,37 @@
-import { useState, useRef } from 'react'
+import { usePaneFocus } from './usePaneFocus'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bell,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CircleDashed,
+  ListChecks,
+  RotateCcw,
+} from 'lucide-react'
 import type { Project, Update } from './model'
 import { Modal } from './Dialogs'
-import { Decisions } from './DecisionPanel'
-import { Routes } from './ImpactPanel'
-import { progress } from './decisions'
+import { Routes, type ReviewPosition, type ReviewStop } from './ImpactPanel'
 import { root } from './workspace'
 import type { Concern } from './impact'
-import { filterNames, useInboxState } from './desktop/inboxState'
+import { filterNames, reminderDay, useInboxState, type Filter } from './desktop/inboxState'
+import { reviewQueue, type Reminder, type ReviewRow } from './reviewQueue'
+import './inbox.css'
 
-export type Reminder = {
-  run: string
-  task: string
-  title: string
-  finding?: string
-  digest: string
-  changes: string[]
+export type { Reminder } from './reviewQueue'
+
+// A visit to an item or a run temporarily unmounts the inbox. Preserve the
+// session on that route only. No raw concern keys go to device storage.
+export type InboxMemory = {
+  filter?: Filter
+  positions?: Map<string, ReviewStop>
+  scroll?: number
+  resume?: string
 }
-type Props = {
+type Props = ReviewPosition & {
+  memory: InboxMemory
   start?: string
   checklists: () => void
   revision: number
@@ -33,10 +48,48 @@ type Props = {
   focus: string
   remember: (key: string) => void
 }
+
+function FollowUp({
+  date,
+  today,
+  locked,
+  change,
+}: {
+  date?: string
+  today: string
+  locked: boolean
+  change: (postpone: boolean, until?: string) => void
+}) {
+  const [until, set] = useState('')
+  const postponed = !!date && date > today
+  return (
+    <details className="inbox-date">
+      <summary>
+        <Bell aria-hidden size={14} /> {postponed ? 'Change date' : 'Set reminder'}
+      </summary>
+      <div className="ws-row">
+        <label className="ws-field">
+          Remind me on
+          <input type="date" disabled={locked} min={today} value={until} onChange={(e) => set(e.target.value)} />
+        </label>
+        <button className="ws-btn" disabled={locked || until <= today} onClick={() => change(true, until)}>
+          Defer until date
+        </button>
+      </div>
+      <small>
+        Choose a future day. The concern stays open and returns to this inbox then or when the evidence changes.
+        Only on this device.
+      </small>
+    </details>
+  )
+}
+
 export function ReviewInbox({
+  returning,
+  rememberStop,
+  memory,
   start,
   checklists,
-  revision,
   problem,
   project,
   update,
@@ -50,280 +103,502 @@ export function ReviewInbox({
   focus,
   remember,
 }: Props) {
-  const rows = list.map((c) => ({ c, ...progress(project, c) }))
-  const unresolved = rows.filter((r) => !r.resolved)
-  const resolved = rows.filter((r) => r.resolved)
-  const count = unresolved.length + reminders.length
-  const prefs = useInboxState(project.id, focus, [
-    ...unresolved.map(
-      (r) =>
-        [r.c.key, [r.c.after, r.targets.map((t) => [t.key, t.subject, t.item.updated, t.last?.id])]] as [
-          string,
-          unknown,
-        ],
-    ),
-    ...reminders.map((r) => [r.digest, r.digest] as [string, unknown]),
-  ])
-  const { filter } = prefs
+  const [origin, clearReturn] = useState(returning)
   const [editing, edit] = useState('')
   const [hint, report] = useState('')
+  const [discard, ask] = useState(false)
+  const focusPane = usePaneFocus()
+  const [positions] = useState(() => memory.positions ?? new Map<string, ReviewStop>())
   const listRef = useRef<HTMLDivElement>(null)
-  const filtered = unresolved.filter(
-    (r) =>
-      !prefs.deferred(r.c.key) &&
-      (filter === 'all' ||
-        filter === (r.history.some((h) => h.record.action === 'Objection') ? 'objections' : 'evidence')),
+  const heading = useRef<HTMLHeadingElement>(null)
+  const selector = useRef<HTMLSelectElement>(null)
+  const [last, mark] = useState('')
+  const queue = useMemo(() => reviewQueue(project, list, reminders), [project, list, reminders])
+  // A local optimistic save can move a row to Signed off, then fail. Hold the
+  // checked document and row order until the native write actually succeeds.
+  const confirmed = useRef({ project, queue })
+  const lostNote = !!editing && !queue.some((r) => r.key === editing)
+  const frozen = pending || lostNote
+  useLayoutEffect(() => {
+    if (!frozen) confirmed.current = { project, queue }
+  }, [frozen, project, queue])
+  const rows = frozen ? confirmed.current.queue : queue
+  const checked = frozen ? confirmed.current.project : project
+  const unresolved = rows.filter((r) => !r.resolved)
+  const signed = rows.filter((r) => r.resolved)
+  const count = unresolved.length
+  const prefs = useInboxState(
+    project.id,
+    memory.filter ?? (focus ? 'all' : undefined),
+    unresolved.map((r) => [r.key, r.stamp, r.legacy]),
   )
-  const previousAnswers =
-    filter === 'all' || filter === 'answers' ? reminders.filter((r) => !prefs.deferred(r.digest)) : []
-  const later = unresolved.filter((r) => prefs.deferred(r.c.key))
-  const deferredAnswers = reminders.filter((r) => prefs.deferred(r.digest))
-  const deferred = later.length + deferredAnswers.length
-  const keys = [...filtered.map((r) => r.c.key), ...previousAnswers.map((r) => r.digest)]
-  const position = keys.indexOf(focus)
+  const { filter } = prefs
+  const later = unresolved.filter((r) => prefs.deferred(r.key))
+  const visible = unresolved.filter((r) => !prefs.deferred(r.key) && (filter === 'all' || filter === r.kind))
+  const current = rows.find((r) => r.key === focus)
+  const deferred = !!current && prefs.deferred(current.key)
+  const position = visible.findIndex((r) => r.key === focus)
   const protectedNote = !!editing
-  function visit(key: string) {
-    if (!key) return
-    remember(key)
-    report('')
+  const locked = pending || protectedNote
+  const blocked = locked || prefs.loading
+  const after = useRef<{ key: string; previous?: string; next?: string }>({ key: '' })
+  const previous =
+    position > 0
+      ? visible[position - 1]?.key
+      : current?.resolved && after.current.key === focus
+        ? after.current.previous
+        : undefined
+  const next =
+    position >= 0
+      ? visible[position + 1]?.key
+      : ((current?.resolved && after.current.key === focus ? after.current.next : undefined) ?? visible[0]?.key)
+  const dismissal = useRef<{ key: string; next?: string } | undefined>(undefined)
+  useLayoutEffect(() => {
+    memory.filter = filter
+    memory.positions = positions
+    if (position >= 0) after.current = { key: focus, previous, next }
+  }, [memory, filter, positions, position, focus, previous, next])
+  useLayoutEffect(() => {
+    if (listRef.current && memory.scroll) listRef.current.scrollTop = memory.scroll
+    if (memory.resume) {
+      const control = memory.resume
+      memory.resume = undefined
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLElement>('.inbox-detail [data-return="' + control + '"]')?.focus(),
+      )
+    }
+  }, [])
+  function locate(key: string) {
     requestAnimationFrame(() => {
       const el = Array.from(listRef.current?.querySelectorAll<HTMLElement>('[data-concern]') ?? []).find(
-        (node) => node.dataset.concern === key,
+        (n) => n.dataset.concern === key,
       )
-      el?.focus()
-      el?.scrollIntoView({ block: 'nearest' })
+      if (el && el.getClientRects().length) {
+        el.focus()
+        el.scrollIntoView({ block: 'nearest' })
+      } else selector.current?.focus()
     })
   }
-  function canLeave() {
-    if (protectedNote) report('Record the decision or discard the note before leaving this concern.')
-    return !pending && !protectedNote
+  function visit(key: string, message = '') {
+    clearReturn(undefined)
+    remember(key)
+    mark(key)
+    report(message)
+    if (key)
+      requestAnimationFrame(() => {
+        heading.current?.focus({ preventScroll: true })
+        heading.current?.parentElement?.scrollTo({ top: 0 })
+        const active = listRef.current?.querySelector('.inbox-row[aria-current=true]')
+        active?.scrollIntoView({ block: 'nearest' })
+      })
   }
-  function defer(key: string) {
-    const postponed = prefs.deferred(key)
+  useLayoutEffect(() => {
+    if (pending) return
+    const saved = dismissal.current
+    if (saved) {
+      dismissal.current = undefined
+      if (!rows.some((r) => r.key === saved.key)) {
+        const key = visible.find((r) => r.key === saved.next)?.key ?? visible[0]?.key ?? ''
+        visit(key, 'Kept in Runs. The original answer is still available there.')
+        if (!key) locate('')
+      }
+    } else if (focus && !current && !protectedNote) {
+      visit('', 'This concern is no longer current. Check the updated queue.')
+      locate('')
+    }
+  }, [pending, focus, current, protectedNote])
+  function toggle(postpone: boolean, until?: string) {
+    if (!current || blocked || !prefs.toggle(focus, postpone, until)) return
+    const neighbor = next ?? previous
+    const key = postpone ? (neighbor ?? '') : focus
+    visit(
+      key,
+      postpone
+        ? (until ? 'Deferred until ' + reminderDay(until) + '.' : 'Deferred on this device.') +
+            ' Still counted as open.'
+        : 'Returned to active review.',
+    )
+    if (!key)
+      requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>('.deferred > summary')?.focus())
+  }
+  function back() {
+    if (locked) return
+    const key = focus
+    visit('')
+    mark(key)
+    locate(key)
+  }
+  function row(r: ReviewRow) {
+    const due = prefs.date(r.key)
+    const number = rows.indexOf(r) + 1
     return (
       <button
-        className="ws-btn"
-        disabled={pending || protectedNote || !prefs.ready}
-        onClick={() => {
-          if (!canLeave() || !prefs.toggle(key, !postponed)) return
-          if (postponed) {
-            visit(key)
-          } else {
-            const index = keys.indexOf(key)
-            const next = keys[index + 1] ?? keys[index - 1]
-            if (next) visit(next)
-            else {
-              remember('')
-              requestAnimationFrame(() =>
-                listRef.current?.querySelector<HTMLElement>('.deferred > summary')?.focus(),
-              )
-            }
-          }
-        }}
+        key={r.key}
+        className="inbox-row"
+        data-concern={r.key}
+        aria-current={r === current ? 'true' : undefined}
+        disabled={locked}
+        onClick={() => visit(r.key)}
       >
-        {postponed ? 'Bring back' : 'Defer'}
+        <span className="inbox-tag">
+          <span>{String(number).padStart(2, '0')}</span>
+          {due ? (due > prefs.day ? 'Deferred to ' : 'Due ') + reminderDay(due) : r.reason}
+        </span>
+        <strong>{r.title}</strong>
+        {r.excerpt && <span className="inbox-excerpt">{r.excerpt}</span>}
+        {due && <span>{r.reason}</span>}
+        <small>
+          {r.stale && <b>Stale decision · </b>}
+          {r.summary}
+        </small>
       </button>
     )
   }
-  function row({ c, targets, remaining, resolved }: (typeof rows)[number]) {
-    const results = targets.filter((t) => t.item.kind === 'Result').length
-    return (
-      <details className="review-box" key={c.key} open={focus === c.key}>
-        <summary
-          data-focus={focus === c.key ? true : undefined}
-          data-concern={c.key}
-          onClick={(event) => {
-            event.preventDefault()
-            if (canLeave()) remember(focus === c.key ? '' : c.key)
-          }}
-        >
-          {c.name} · {c.reason}
-          <small>
-            {results} {results === 1 ? 'finding' : 'findings'} · {targets.length - results}{' '}
-            {targets.length - results === 1 ? 'passage' : 'passages'} ·{' '}
-            {remaining
-              ? remaining + ' awaiting decisions'
-              : progress(project, c).resolved
-                ? 'Signed off'
-                : 'Ready for sign-off'}
-          </small>
-        </summary>
-        {!resolved && defer(c.key)}
-        <Routes
-          initialCompare={start === 'compare' && focus === c.key}
-          concern={c}
-          project={project}
-          update={update}
-          pending={pending || protectedNote}
-          open={(id) => {
-            if (canLeave()) open(id)
-          }}
-        />
-        <Decisions
-          project={project}
-          update={update}
-          pending={pending}
-          concern={c}
-          inbox={{
-            revision,
-            editing: (key) => {
-              edit(key)
-              report('')
-            },
-            next:
-              position >= 0 && focus === c.key && keys[position + 1]
-                ? () => visit(keys[position + 1])
-                : undefined,
-          }}
-        />
-      </details>
-    )
-  }
+  const date = prefs.date(focus)
+  const reminder = current?.reminder
+  const openCount = count ? count + (count === 1 ? ' open concern' : ' open concerns') : 'No open concerns'
+  const hidden = count - visible.length - later.length
+  const empty = !count
+    ? signed.length
+      ? 'All concerns signed off'
+      : 'No concerns to review'
+    : hidden
+      ? 'No matching concerns'
+      : 'All open concerns are deferred'
+  const explain = !count
+    ? signed.length
+      ? 'Open a signed decision to review its history or reopen the concern.'
+      : 'Changes to confirmed evidence, objections and earlier answers appear here.'
+    : hidden
+      ? 'Reset filters to see the other open concerns.'
+      : 'Open Deferred to review them now. They still count as open.'
   return (
     <Modal
       title="Review inbox"
       close={() => {
-        if (canLeave()) close()
+        if (pending) return
+        if (protectedNote) ask(true)
+        else close()
       }}
     >
-      <div className="dialog-stack" ref={listRef} data-unsaved={protectedNote}>
-        <div className="ws-row">
-          <strong>
-            {count ? count + (count === 1 ? ' open concern' : ' open concerns') : 'No open concerns'}
-          </strong>
-          <button
-            className="ws-btn"
-            data-focus={start === 'files' ? true : undefined}
-            disabled={pending || protectedNote}
-            onClick={refresh}
-          >
-            Check files
-          </button>
-          <button className="ws-btn" disabled={pending || protectedNote} onClick={checklists}>
-            Review checklists
-          </button>
-        </div>
+      <div className="inbox" data-unsaved={protectedNote} data-detail={!!current}>
+        <header className="inbox-bar">
+          <div className="inbox-count">
+            <strong>{openCount}</strong>
+            <small title={project.title}>{project.title}</small>
+          </div>
+          <div className="inbox-tools">
+            <button
+              className="ws-btn quiet"
+              data-focus={start === 'files' ? true : undefined}
+              disabled={locked}
+              onClick={refresh}
+            >
+              <RotateCcw />
+              Check files
+            </button>
+            <button className="ws-btn" disabled={locked} onClick={checklists}>
+              <ListChecks /> Review checklists
+            </button>
+          </div>
+        </header>
         <div className="review-controls">
+          {current && (
+            <button className="ws-btn quiet compact inbox-back" disabled={locked} onClick={back}>
+              <ArrowLeft /> Back
+            </button>
+          )}
           <select
+            ref={selector}
             aria-label="Filter concerns"
             value={filter}
-            disabled={pending || protectedNote}
+            disabled={locked}
+            data-focus={!focus && start !== 'files' ? true : undefined}
             onChange={(e) => {
-              prefs.apply(e.target.value as keyof typeof filterNames)
-              remember('')
+              if (prefs.apply(e.target.value as Filter)) visit('')
             }}
           >
-            <option value="all">All open</option>
-            <option value="evidence">Changed evidence</option>
-            <option value="objections">Objections</option>
-            <option value="answers">Earlier answers</option>
+            {Object.entries(filterNames).map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
           </select>
           <button
-            className="ws-btn"
-            disabled={pending || protectedNote || position <= 0}
-            onClick={() => visit(keys[position - 1])}
+            className="ws-btn quiet compact"
+            disabled={blocked || !previous}
+            onClick={() => previous && visit(previous)}
           >
+            <ChevronLeft />
             Previous
           </button>
           <small role="status">
-            {position < 0 ? keys.length + ' shown' : position + 1 + ' of ' + keys.length}
+            {prefs.loading
+              ? 'Checking…'
+              : position < 0
+                ? visible.length + ' shown'
+                : position + 1 + ' of ' + visible.length}
           </small>
-          <button
-            className="ws-btn"
-            disabled={pending || protectedNote || !keys[position + 1]}
-            onClick={() => visit(keys[position + 1])}
-          >
+          <button className="ws-btn quiet compact" disabled={blocked || !next} onClick={() => next && visit(next)}>
             Next
+            <ChevronRight />
           </button>
         </div>
-        <div className="ws-row">
-          <label className="ws-choice">
-            <input
-              type="checkbox"
-              checked={prefs.remembered}
-              disabled={pending || protectedNote}
-              onChange={(e) => prefs.remember(e.target.checked)}
-            />
-            Remember filters for this project
-          </label>
-          <button
-            className="ws-btn"
-            disabled={pending || protectedNote}
-            onClick={() => {
-              prefs.reset()
-              remember('')
-            }}
-          >
-            Reset filters
-          </button>
-          <small>
-            {filterNames[filter]} · {count - keys.length - deferred} hidden by filters · {deferred} deferred
-          </small>
+        {(prefs.issue || problem || hint) && (
+          <div className="inbox-notice">
+            {(prefs.issue || problem) && <p role="alert">{prefs.issue || problem}</p>}
+            {hint && <p role="status">{hint}</p>}
+          </div>
+        )}
+        <div className="inbox-body">
+          <section className="inbox-list" aria-label="Review queue">
+            <div
+              className="inbox-rows"
+              ref={listRef}
+              onScroll={(e) => {
+                memory.scroll = e.currentTarget.scrollTop
+              }}
+            >
+              {prefs.loading ? (
+                <p role="status">Checking reminders…</p>
+              ) : (
+                <>
+                  {!visible.length && (
+                    <div className="inbox-empty">
+                      <strong>{empty}</strong>
+                      <p>{explain}</p>
+                    </div>
+                  )}
+                  {visible.map(row)}
+                  {!!later.length && (
+                    <details className="deferred" open={deferred || later.some((r) => r.key === last)}>
+                      <summary>Deferred · {later.length}</summary>
+                      <small>Still open. A new revision brings a concern back.</small>
+                      {later.map(row)}
+                    </details>
+                  )}
+                  {!!signed.length && (
+                    <details open={current?.resolved || signed.some((r) => r.key === last)}>
+                      <summary>Signed off · {signed.length}</summary>
+                      {signed.map(row)}
+                    </details>
+                  )}
+                </>
+              )}
+            </div>
+            <footer className="inbox-prefs">
+              <label className="ws-choice">
+                <input
+                  type="checkbox"
+                  checked={prefs.remembered}
+                  disabled={locked}
+                  onChange={(e) => prefs.remember(e.target.checked)}
+                />
+                Remember filters for this project
+              </label>
+              <div>
+                <small>{prefs.loading ? 'Checking…' : hidden + ' hidden · ' + later.length + ' deferred'}</small>
+                <button
+                  className="ws-btn quiet compact"
+                  disabled={locked}
+                  onClick={() => {
+                    if (prefs.reset()) {
+                      // Reset explicitly starts again at the first outstanding target.
+                      positions.clear()
+                      visit('')
+                      selector.current?.focus()
+                    }
+                  }}
+                >
+                  Reset filters
+                </button>
+              </div>
+            </footer>
+          </section>
+          {current ? (
+            <section key={focus} className="inbox-detail review-box ws-disclosure" aria-label="Current concern">
+              <h3 ref={heading} data-focus={start !== 'files' ? true : undefined} tabIndex={-1}>
+                <span className="inbox-tag">
+                  {String(rows.indexOf(current) + 1).padStart(2, '0')} · {current.reason}
+                </span>
+                {current.title}
+              </h3>
+              <div className="inbox-scope">
+                <small>
+                  {current.stale && <b>Stale decision · </b>}
+                  {current.summary}
+                </small>
+                {date && (
+                  <strong>
+                    {deferred ? 'Deferred to ' : 'Due '}
+                    {reminderDay(date)}
+                  </strong>
+                )}
+                {!current.resolved && (
+                  <button
+                    className="ws-btn compact"
+                    disabled={blocked || !prefs.ready}
+                    onClick={() => toggle(!deferred)}
+                  >
+                    {deferred ? 'Bring back' : 'Defer'}
+                  </button>
+                )}
+              </div>
+              {!current.resolved && (
+                <FollowUp
+                  key={date ?? ''}
+                  locked={blocked || !prefs.ready}
+                  today={prefs.day}
+                  date={date}
+                  change={toggle}
+                />
+              )}
+              {current.resolved && (
+                <p className="inbox-resolved">
+                  <Check size={16} aria-hidden />{' '}
+                  {visible.length
+                    ? visible.length + ' left in this view.'
+                    : count
+                      ? 'Last match signed off. ' + count + ' other concerns remain open.'
+                      : 'All concerns signed off.'}
+                </p>
+              )}
+              {current.concern && (
+                <Routes
+                  initialCompare={start === 'compare' && !last}
+                  concern={current.concern}
+                  project={checked}
+                  update={update}
+                  returning={origin?.concern === focus ? origin : positions.get(focus)}
+                  rememberStop={rememberStop}
+                  superseded={lostNote}
+                  pending={pending}
+                  open={(id) => {
+                    if (!locked) open(id)
+                  }}
+                  inbox={{
+                    editing: (key) => {
+                      edit(key)
+                      report('')
+                    },
+                    position: (stop) => positions.set(focus, stop),
+                    next:
+                      position >= 0 && next
+                        ? () => visit(next, 'Decision recorded. Moved to the next concern.')
+                        : undefined,
+                    completed: (action) => {
+                      if (action === 'Sign off' || action === 'Reopen') {
+                        mark(focus)
+                        requestAnimationFrame(() =>
+                          listRef.current
+                            ?.querySelector('.inbox-row[aria-current=true]')
+                            ?.scrollIntoView({ block: 'nearest' }),
+                        )
+                      }
+                    },
+                  }}
+                />
+              )}
+              {reminder && (
+                <div className="inbox-answer">
+                  <strong>Changed since this answer</strong>
+                  <ul>
+                    {reminder.changes.map((text, i) => (
+                      <li key={i}>{text}</li>
+                    ))}
+                  </ul>
+                  <div className="ws-row">
+                    <button
+                      className="ws-btn primary"
+                      data-return="run"
+                      disabled={locked}
+                      onClick={() => {
+                        memory.resume = 'run'
+                        runs(reminder.run, reminder.task)
+                      }}
+                    >
+                      Compare original answer
+                    </button>
+                    {reminder.finding && checked.items.some((i) => i.id === reminder.finding) && (
+                      <button
+                        className="ws-btn"
+                        data-return="finding"
+                        disabled={locked}
+                        onClick={() => {
+                          memory.resume = 'finding'
+                          open(reminder.finding!)
+                        }}
+                      >
+                        Open finding
+                      </button>
+                    )}
+                  </div>
+                  <p>
+                    Remove this reminder from the project inbox. The answer remains in Runs. This records no
+                    decision.
+                  </p>
+                  <button
+                    className="ws-btn"
+                    disabled={blocked}
+                    onClick={() => {
+                      if (dismissal.current) return
+                      dismissal.current = { key: focus, next: next ?? previous }
+                      update((p) => {
+                        const item = root(p)
+                        item.dismissedAnswers = [...(item.dismissedAnswers ?? []), reminder.digest]
+                      })
+                    }}
+                  >
+                    Keep in Runs
+                  </button>
+                </div>
+              )}
+            </section>
+          ) : (
+            <section className="inbox-welcome">
+              <CircleDashed aria-hidden size={28} />
+              <h3>{prefs.loading ? 'Checking reminders…' : visible.length ? 'Choose a concern' : empty}</h3>
+              {!prefs.loading &&
+                (visible.length ? (
+                  <>
+                    <p>Follow the evidence to each affected passage, then record a decision for that revision.</p>
+                    <button className="ws-btn primary" disabled={locked} onClick={() => visit(visible[0].key)}>
+                      Review first concern <ArrowRight />
+                    </button>
+                  </>
+                ) : (
+                  <p>{explain}</p>
+                ))}
+            </section>
+          )}
         </div>
-        {prefs.issue && <p role="alert">{prefs.issue}</p>}
-        {hint && <p role="status">{hint}</p>}
-        {!keys.length && count > 0 && (
-          <p>No immediate concerns here. Reset filters or open Deferred to review postponed work.</p>
-        )}
-        {problem && <p role="alert">{problem}</p>}
-        {filtered.map(row)}
-        {previousAnswers.map(reminder)}
-        {!!deferred && (
-          <details
-            className="deferred"
-            open={later.some((r) => r.c.key === focus) || deferredAnswers.some((r) => r.digest === focus)}
-          >
-            <summary>Deferred · {deferred}</summary>
-            <small>Still counted as open. A new revision returns to active review.</small>
-            {later.map(row)}
-            {deferredAnswers.map(reminder)}
-          </details>
-        )}
-        {!!resolved.length && (
-          <details open={resolved.some((r) => r.c.key === focus)}>
-            <summary>Signed off · {resolved.length}</summary>
-            {resolved.map(row)}
-          </details>
+        {discard && (
+          <Modal title="Discard review note?" close={() => ask(false)}>
+            <div className="dialog-stack">
+              <p>Closing the inbox discards your note. Recorded decisions stay in the project.</p>
+              <div className="ws-row">
+                <button
+                  data-focus
+                  className="ws-btn primary"
+                  onClick={() => {
+                    ask(false)
+                    focusPane(() =>
+                      document
+                        .querySelector<HTMLTextAreaElement>('.inbox-detail .review-decision textarea')
+                        ?.focus(),
+                    )
+                  }}
+                >
+                  Keep editing
+                </button>
+                <button className="ws-btn danger" onClick={close}>
+                  Discard note and close
+                </button>
+              </div>
+            </div>
+          </Modal>
         )}
       </div>
     </Modal>
   )
-  function reminder(r: Reminder) {
-    return (
-      <details className="review-box" key={r.digest} open={focus === r.digest}>
-        <summary
-          data-concern={r.digest}
-          data-focus={focus === r.digest ? true : undefined}
-          onClick={(e) => {
-            e.preventDefault()
-            if (canLeave()) remember(focus === r.digest ? '' : r.digest)
-          }}
-        >
-          {r.title} · Earlier evidence
-        </summary>
-        <p>{r.changes.join(' · ')}</p>
-        {defer(r.digest)}
-        <button className="ins-text" disabled={pending || protectedNote} onClick={() => runs(r.run, r.task)}>
-          Compare original answer
-        </button>
-        {r.finding && project.items.some((i) => i.id === r.finding) && (
-          <button className="ins-text" disabled={pending || protectedNote} onClick={() => open(r.finding!)}>
-            Open finding
-          </button>
-        )}
-        <button
-          className="ins-button"
-          disabled={pending || protectedNote}
-          onClick={() =>
-            update((p) => {
-              const i = root(p)
-              i.dismissedAnswers = [...(i.dismissedAnswers ?? []), r.digest]
-            })
-          }
-        >
-          Keep in Runs
-        </button>
-      </details>
-    )
-  }
 }

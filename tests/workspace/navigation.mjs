@@ -1,3 +1,5 @@
+import { modelTrigger } from '../model-picker.mjs'
+import { composerAction } from '../composer-actions.mjs'
 import assert from 'node:assert/strict'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import path from 'node:path'
@@ -70,7 +72,7 @@ async function protectLiveAnswer({ page, pid }) {
   nativeFind()
   await search.waitFor()
   await press('Escape')
-  await button(page, 'Add excerpt').click()
+  await composerAction(page, 'Add excerpt')
   const name = field(page, 'Excerpt name')
   await name.fill('Test')
   await name.press('End')
@@ -85,7 +87,7 @@ async function protectLiveAnswer({ page, pid }) {
   await name.fill('')
   await press('Escape')
   await name.waitFor({ state: 'hidden' })
-  await button(page, 'Conversation model').click()
+  await modelTrigger(page, 'Conversation model').click()
   await page.locator('[data-model-picker-content]').waitFor()
   await press('Control+k')
   nativeFind()
@@ -177,9 +179,7 @@ async function busyRun({ page }, { project, copy, branch }) {
   await select.selectOption(branch.id)
   await button(page, '← Return to parent').click()
   await selectedRow(page)
-  console.log(
-    'Passed exact return via keyboard, Explore, What if, saved branch, restart, backup and JSON privacy.',
-  )
+  console.log('Passed exact return via keyboard, Explore, What if, saved branch, restart, backup and JSON privacy.')
   await chooseModel(page, 'ui-slow')
   await box(page).fill('Separate projects')
   await button(page, 'Send').click()
@@ -194,7 +194,12 @@ async function busyRun({ page }, { project, copy, branch }) {
   const wide = await narrow(page)
   assert.ok(await button(page, 'Send').isDisabled())
   assert.equal(await button(page, 'Send').getAttribute('aria-describedby'), 'send-busy')
-  assert.ok((await page.locator('#send-busy').innerText()).includes(project.title))
+  const run = (await history(page, project.id))[0].id.slice(0, 6)
+  const explanation = await page.locator('#send-busy').innerText()
+  assert.ok(explanation.includes('another project (run ' + run + ')'))
+  assert.ok(!explanation.includes(project.title) && !explanation.includes(project.folder))
+  assert.equal(await projectButton(page, project).locator('.project-run').textContent(), 'Run ' + run)
+  assert.equal(await projectButton(page, copy).locator('.project-run').count(), 0)
   await button(page, 'Show run').click()
   await button(page, 'Stop run').click()
   await page.locator('.sim-progress [data-state="Stopped"]').waitFor()
@@ -240,6 +245,21 @@ export async function actions(launch, quit) {
   await page.keyboard.press('Escape')
   assert.ok(await focused(box(page)))
   assert.deepEqual(await box(page).evaluate((el) => [el.selectionStart, el.selectionEnd]), [1, 4])
+  // Simulate a project switch after commands were captured. Re-resolving the
+  // command may never open the other project's inbox.
+  await page.keyboard.press('Control+k')
+  await search.fill('>what changed')
+  await page.locator('.workspace').evaluate((el) => {
+    el.dataset.project = 'removed'
+  })
+  await search.press('Enter')
+  const stale = page.getByRole('dialog', { name: 'Navigation' })
+  await stale.getByText(/no longer available/).waitFor()
+  assert.equal(await page.getByRole('dialog', { name: 'Review inbox' }).count(), 0)
+  await page.locator('.workspace').evaluate((el, id) => {
+    el.dataset.project = id
+  }, p.id)
+  await page.keyboard.press('Escape')
   await action(page, 'what changed')
   await page.getByRole('dialog', { name: 'Review inbox' }).waitFor()
   await page.keyboard.press('Escape')

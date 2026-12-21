@@ -23,9 +23,11 @@ export function Example({ close }: { close: () => void }) {
   const changed = concerns(p, new Map())[0]?.paths.find((path) => path.quote === passage.summary)
   return (
     <Modal title="Try a correction" close={close}>
-      <div className="dialog-stack">
+      <div className="dialog-stack first-example">
         <small>Worked example · Disposable copy · No model calls</small>
-        <strong>Can system size alone explain the change in Q?</strong>
+        <h3>
+          Can system size alone explain the change in <i>Q</i>?
+        </h3>
         <p>No. Even at fixed size, a smaller time step lowered Q.</p>
         <div className="sample-quote">
           <small>Saved in the paper</small>
@@ -33,16 +35,22 @@ export function Example({ close }: { close: () => void }) {
         </div>
         <details>
           <summary>Simulation table · Six rows</summary>
-          <pre className="ws-quote">{data.summary.split('Source:')[0]}</pre>
+          <pre className="ws-quote" tabIndex={0}>
+            {data.summary.split('Source:')[0]}
+          </pre>
         </details>
-        <p>One measurement at L = 80 and h = 0.1 needs a correction.</p>
+        <p>
+          {corrected
+            ? 'Record 6 has changed. Record 5 still reads 1.05625.'
+            : 'Record 6 at L = 80 and h = 0.1000 needs a correction.'}
+        </p>
         {changed ? (
-          <div role="status" className="sample-change">
+          <div role="status" className="sample-change ws-reveal">
             <strong>One linked sentence needs review</strong>
             <p>“{changed.quote}”</p>
             <p>
-              The decreases are now 0.04000 and 0.04750. They differ, but changing time step still changes Q
-              at fixed size.
+              The decreases are now 0.04000 and 0.04750. They differ, but changing time step still changes Q at
+              fixed size.
             </p>
             <small>Prepared explanation for this example. In your project, you decide what to revise.</small>
           </div>

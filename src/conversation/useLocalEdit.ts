@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import type { Anchor } from './quote'
 import { desktop, type Project, type Simulation } from '../platform/desktop'
 import type { Project as Document } from '../model'
 import type { Decision, Draft, Navigation, Session, Turn, Fork, Organization } from './types'
@@ -12,6 +13,7 @@ export type Context = {
   history: Simulation[]
   answer: string
   quote: string
+  anchor?: Anchor
   prepare: (draft: Partial<Draft>) => void
   explore: (fork: Fork, question?: string) => void
 }

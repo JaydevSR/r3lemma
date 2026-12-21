@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { FolderOpen, RefreshCw } from 'lucide-react'
-import { desktop, type FileState } from './platform/desktop'
+import { RefreshCw } from 'lucide-react'
+import { desktop } from './platform/desktop'
+import { useFileChecks } from './useFileChecks'
+import { PathField } from './PathField'
 import { now, uid } from './model'
 import type { FileVersion, Item, Project } from './model'
 import './input-versions.css'
@@ -29,11 +31,9 @@ const message = (reason: unknown) => (reason instanceof Error ? reason.message :
 // Desktop only. Shows recorded versions on code and data items and the explicit
 // per-finding version choices on results. Files are hashed, never executed or sent.
 export function InputVersions({ project, item, edit }: { project: Project; item: Item; edit: Edit }) {
-  const [files, setFiles] = useState<Map<string, FileState>>()
   const [path, setPath] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [checkNumber, requestCheck] = useState(0)
   const mounted = useRef(false)
   useEffect(() => {
     mounted.current = true
@@ -43,58 +43,39 @@ export function InputVersions({ project, item, edit }: { project: Project; item:
   }, [])
   const finding = item.kind === 'Result'
   const find = (id: string) => project.items.find((n) => n.id === id)
-  const linked = project.links.flatMap((l) =>
-    l.from === item.id ? [l.to] : l.to === item.id ? [l.from] : [],
-  )
+  const linked = project.links.flatMap((l) => (l.from === item.id ? [l.to] : l.to === item.id ? [l.from] : []))
   const pins = item.inputVersions ?? []
   const rows = finding
-    ? [
-        ...new Set([...linked.filter((id) => find(id) && isInput(find(id)!)), ...pins.map((p) => p.itemId)]),
-      ].map((id) => {
-        const input = find(id)
-        const pin = pins.find((p) => p.itemId === id)
-        return {
-          id,
-          input,
-          pin,
-          version: input?.versions?.find((v) => v.id === pin?.versionId),
-        }
-      })
-    : []
-  const versions = finding ? rows.flatMap((r) => (r.version ? [r.version] : [])) : (item.versions ?? [])
-  const key = JSON.stringify([...new Set(versions.map((v) => v.path))].sort())
-  useEffect(() => {
-    let active = true
-    const paths: string[] = JSON.parse(key)
-    setError('')
-    setFiles(undefined)
-    if (paths.length)
-      desktop.checkInputs(project.id, paths).then(
-        (states) => {
-          if (active) setFiles(new Map(states.map((s) => [s.path, s])))
-        },
-        (reason) => {
-          if (!active) return
-          setFiles(new Map())
-          setError(message(reason))
+    ? [...new Set([...linked.filter((id) => find(id) && isInput(find(id)!)), ...pins.map((p) => p.itemId)])].map(
+        (id) => {
+          const input = find(id)
+          const pin = pins.find((p) => p.itemId === id)
+          return {
+            id,
+            input,
+            pin,
+            version: input?.versions?.find((v) => v.id === pin?.versionId),
+          }
         },
       )
-    return () => {
-      active = false
-    }
-  }, [project.id, key, checkNumber])
+    : []
+  const versions = finding ? rows.flatMap((r) => (r.version ? [r.version] : [])) : (item.versions ?? [])
+  const { files, checking, error: checkError, restored } = useFileChecks(project.id, versions)
 
   function state(v?: FileVersion): State {
     if (!v) return 'unverified'
-    const file = files?.get(v.path)
-    if (!file) return files ? 'unverified' : 'checking'
+    if (checking) return 'checking'
+    const file = files.get(v.path)
+    if (!file) return 'unverified'
     if (file.state === 'unchecked') return 'unverified'
     if (file.state === 'missing') return 'unavailable'
+    if (!file.sha256) return 'unverified'
     return file.sha256 === v.sha256 ? 'matching' : 'changed'
   }
 
   async function record(event: FormEvent) {
     event.preventDefault()
+    if (busy || !path.trim()) return
     setBusy(true)
     setError('')
     try {
@@ -110,7 +91,6 @@ export function InputVersions({ project, item, edit }: { project: Project; item:
         `Recorded file version ${describe(v)}${v.revision ? ' · Git ' + v.revision.slice(0, 10) : ''}.`,
       )
       setPath('')
-      requestCheck((n) => n + 1)
     } catch (reason) {
       setError(message(reason))
     } finally {
@@ -134,6 +114,7 @@ export function InputVersions({ project, item, edit }: { project: Project; item:
   }
 
   function details(v: FileVersion, s: State) {
+    const current = files.get(v.path)
     return (
       <>
         <small>
@@ -141,15 +122,31 @@ export function InputVersions({ project, item, edit }: { project: Project; item:
         </small>
         <small>
           SHA-256 <code title={v.sha256}>{short(v.sha256)}</code> ·{' '}
-          {v.revision ? (
-            <span title={v.revision}>Git {v.revision.slice(0, 10)}</span>
-          ) : (
-            'No verified Git revision'
-          )}
+          {v.revision ? <span title={v.revision}>Git {v.revision.slice(0, 10)}</span> : 'No verified Git revision'}
         </small>
-        {s === 'unverified' && (
-          <small>Not checked on this computer. Record the file again here to check it.</small>
+        {s === 'matching' && restored?.has(v.id) && (
+          <small className="iv-restored">Recorded bytes restored since an earlier check.</small>
         )}
+        <details className="iv-digests">
+          <summary>Compare file identifiers</summary>
+          <div className="iv-hash">
+            <div>
+              <small>{finding ? 'Pinned version' : 'Recorded version'} · SHA-256</small>
+              <code>{v.sha256}</code>
+            </div>
+            <div>
+              <small>Current file · SHA-256</small>
+              <code>{s === 'matching' || s === 'changed' ? current?.sha256 : labels[s]}</code>
+            </div>
+          </div>
+          {v.revision && (
+            <small>
+              Recorded Git revision <code>{v.revision}</code>
+            </small>
+          )}
+          <p>Only identifiers and file details were recorded. Historical file contents are unavailable.</p>
+        </details>
+        {s === 'unverified' && <small>Not checked on this computer. Record the file again here to check it.</small>}
       </>
     )
   }
@@ -162,8 +159,8 @@ export function InputVersions({ project, item, edit }: { project: Project; item:
     <button
       type="button"
       className="ins-text"
+      disabled={busy || checking}
       onClick={() => {
-        requestCheck((n) => n + 1)
         window.dispatchEvent(new Event('check-inputs'))
       }}
     >
@@ -195,12 +192,7 @@ export function InputVersions({ project, item, edit }: { project: Project; item:
             .reverse()
             .filter((v) => v.id !== pin?.versionId)
           return (
-            <article
-              key={id}
-              className="iv-version"
-              data-state={s}
-              aria-label={'Input ' + (input?.title ?? id)}
-            >
+            <article key={id} className="iv-version" data-state={s} aria-label={'Input ' + (input?.title ?? id)}>
               <div className="ins-between">
                 <strong>{input?.title ?? 'Removed input'}</strong>
                 {badge(s)}
@@ -217,17 +209,24 @@ export function InputVersions({ project, item, edit }: { project: Project; item:
               {input && latest && latest.id !== pin?.versionId && (
                 <button
                   className="ins-text"
+                  disabled={checking}
                   aria-label={`Use version ${short(latest.sha256)} of ${input.title}`}
+                  title={pin ? 'Use the latest recorded version' : 'Use this recorded version'}
                   onClick={() => chooseVersion(input, latest, version)}
                 >
-                  {pin ? 'Use newer version' : 'Use recorded version'} {short(latest.sha256)}
+                  Use version {short(latest.sha256)}
                 </button>
               )}
               {input && !!earlier?.length && (
                 <details className="iv-earlier">
                   <summary>Earlier versions</summary>
                   {earlier.map((v) => (
-                    <button className="ins-text" key={v.id} onClick={() => chooseVersion(input, v, version)}>
+                    <button
+                      className="ins-text"
+                      disabled={checking}
+                      key={v.id}
+                      onClick={() => chooseVersion(input, v, version)}
+                    >
                       Use {short(v.sha256)} · {when(v.recorded)} · {v.path}
                     </button>
                   ))}
@@ -236,7 +235,7 @@ export function InputVersions({ project, item, edit }: { project: Project; item:
             </article>
           )
         })}
-        {error && <p role="alert">{error}</p>}
+        {(error || checkError) && <p role="alert">{error || checkError}</p>}
       </section>
     )
   }
@@ -268,36 +267,33 @@ export function InputVersions({ project, item, edit }: { project: Project; item:
           </article>
         )
       })}
-      <form className="iv-record" onSubmit={record}>
-        <label htmlFor="iv-path">File to record</label>
-        <div className="iv-row">
-          <input
-            id="iv-path"
-            disabled={busy}
+      <form className="iv-record dialog-stack" onSubmit={record} data-busy={busy}>
+        <fieldset disabled={busy}>
+          <PathField
+            label="File to record"
             value={path}
-            required
-            placeholder="managed/data.csv or a full path"
-            onChange={(e) => setPath(e.target.value)}
-          />
-          <button
-            type="button"
-            className="ins-icon"
-            aria-label="Choose file"
-            title="Choose file"
-            disabled={busy}
-            onClick={async () => {
-              const picked = await desktop.chooseInput()
-              if (picked) setPath(picked)
+            change={setPath}
+            busy={busy}
+            pick={desktop.chooseInput}
+            hint="Choose a local file or enter a project path. Only its details and checksum are saved."
+            run={async (pick) => {
+              setBusy(true)
+              setError('')
+              try {
+                await pick()
+              } catch (reason) {
+                setError(message(reason))
+              } finally {
+                setBusy(false)
+              }
             }}
-          >
-            <FolderOpen size={15} />
+          />
+          <button className="ws-btn" disabled={busy || !path.trim()}>
+            Record version
           </button>
-          <button className="ins-button" disabled={busy}>
-            {busy ? 'Recording…' : 'Record version'}
-          </button>
-        </div>
+        </fieldset>
       </form>
-      {error && <p role="alert">{error}</p>}
+      {(error || checkError) && <p role="alert">{error || checkError}</p>}
     </section>
   )
 }

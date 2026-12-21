@@ -1,0 +1,214 @@
+.tree-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--lp-5) var(--lp-8);
+  gap: var(--lp-4);
+  border-bottom: 1px solid var(--lp-line);
+}
+.tree-topline > div {
+  min-width: 0;
+}
+.tree-topline .overline {
+  color: var(--lp-secondary);
+  letter-spacing: normal;
+}
+.tree-topline .ws-btn {
+  flex: none;
+}
+.tree-topline h1 {
+  margin: var(--lp-1) 0 0;
+  font: var(--lp-strong) var(--lp-title);
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+@media (max-width: 860px), (max-height: 620px) {
+  .tree-topline {
+    padding: var(--lp-3) var(--lp-4);
+    gap: var(--lp-2);
+  }
+  .tree-topline h1 {
+    font: var(--lp-strong) var(--lp-heading);
+  }
+}
+.tree-map:focus-visible {
+  outline: none;
+}
+.tree-map:focus-visible .chosen .node-main {
+  outline: var(--lp-ring) solid var(--lp-focus);
+  outline-offset: 3px;
+}
+.branches {
+  position: absolute;
+  pointer-events: none;
+  overflow: visible;
+}
+.branches path {
+  fill: none;
+  stroke: var(--lp-edge);
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+}
+.branches path.lit {
+  stroke: var(--lp-accent);
+  stroke-width: 1.75;
+}
+.tree-node {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 192px;
+  height: 101px;
+}
+.tree-root {
+  width: 240px;
+}
+.node-main {
+  display: grid;
+  grid-template-rows: 16px minmax(0, 1fr) 16px;
+  align-items: center;
+  padding: var(--lp-3) var(--lp-4);
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  background: var(--lp-paper);
+  color: var(--lp-ink);
+  text-align: left;
+  border: 1px solid var(--lp-line);
+  border-radius: var(--lp-radius-md);
+}
+.node-main:hover {
+  border-color: var(--lp-edge);
+}
+.chosen .node-main {
+  background: var(--lp-selected);
+  border-color: var(--lp-accent);
+  outline: 1px solid var(--lp-accent);
+}
+.tree-top,
+.tree-foot,
+.tree-foot > span,
+.node-state {
+  display: flex;
+  align-items: center;
+  gap: var(--lp-1);
+  font: var(--lp-meta);
+  color: var(--lp-secondary);
+}
+.tree-top {
+  justify-content: space-between;
+}
+.node-state {
+  font-weight: var(--lp-medium);
+}
+.node-state.state-1 {
+  color: var(--lp-accent);
+}
+.node-state.state-2 {
+  color: var(--lp-review);
+}
+.node-state.state-3 {
+  color: var(--lp-complete);
+}
+.node-main strong {
+  font: var(--lp-medium) var(--lp-ui);
+  letter-spacing: -0.01em;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.tree-root strong,
+.chosen strong {
+  font-weight: var(--lp-strong);
+}
+.tree-foot {
+  gap: var(--lp-2);
+  min-width: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.tree-foot span {
+  overflow: hidden;
+  min-width: 0;
+}
+.tree-foot svg {
+  flex: none;
+}
+.tree-foot b {
+  font-weight: var(--lp-medium);
+  color: var(--lp-accent);
+}
+.tree-foot span:last-child:not(:first-child) {
+  margin-inline-start: auto;
+  flex: none;
+}
+.node-plus,
+.node-fold {
+  position: absolute;
+  display: grid;
+  place-content: center;
+  top: calc(100% + 5px);
+  width: var(--branch-target);
+  height: var(--branch-target);
+  border-radius: 50%;
+  border: 1px solid var(--lp-line);
+  background: var(--lp-paper);
+  color: var(--lp-secondary);
+}
+.node-plus {
+  right: var(--lp-2);
+}
+.node-fold {
+  left: calc(50% - var(--branch-target) / 2);
+}
+.node-plus svg,
+.node-fold svg {
+  width: 57%;
+  height: 57%;
+  place-self: center;
+  position: absolute;
+  inset: 0;
+  margin: auto;
+}
+/* Bridge the gap while the pointer moves from a node to its Add control. */
+.tree-node:has(.node-plus)::before {
+  content: '';
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 6px;
+}
+.tree-node:not(:hover, :focus-within, .chosen) .node-plus {
+  visibility: hidden;
+}
+.node-fold:hover,
+.node-plus:hover,
+.node-fold[aria-expanded='false'] {
+  background: var(--lp-selected);
+  color: var(--lp-accent);
+  border-color: var(--lp-accent);
+}
+.tree-space[data-overview='true'] :is(.node-plus, .node-fold) {
+  display: none;
+}
+@media (pointer: coarse) {
+  .tree-node :is(.node-plus, .node-fold) {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .chosen .node-main {
+    border: 2px solid Highlight;
+  }
+  .branches path {
+    stroke: CanvasText;
+  }
+  .branches path.lit {
+    stroke: Highlight;
+  }
+}

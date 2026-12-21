@@ -1,9 +1,10 @@
-import { useMemo } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
+import { ArrowUpRight, RotateCcw } from 'lucide-react'
 import { destination } from './model-picker/choices'
 import type { Simulation } from './platform/desktop'
+import { TokenFields, TokenLine } from './Usage'
 import {
   groupUsage,
-  metrics,
   initialUsage,
   projectUsage,
   usageTotals,
@@ -14,29 +15,6 @@ import {
 const groupLabels = { day: 'Local day', target: 'Destination', role: 'Request role' }
 const dimensions = Object.keys(groupLabels) as UsageGroup[]
 
-function Totals({ rows }: { rows: ReturnType<typeof projectUsage> }) {
-  const totals = usageTotals(rows)
-  return (
-    <>
-      <strong>
-        {totals.reported} of {totals.count} provider launches reported tokens · {totals.simulated} simulated
-      </strong>
-      {!!totals.count && (
-        <div className="usage-metrics">
-          {totals.fields.map(({ field, reported, total }) => (
-            <div key={field}>
-              {metrics[field]} · {total?.toLocaleString() ?? 'Unknown'}
-              <small>
-                {reported} of {totals.count} reported
-              </small>
-            </div>
-          ))}
-        </div>
-      )}
-    </>
-  )
-}
-
 export function ProjectUsage({
   project,
   runs,
@@ -44,6 +22,7 @@ export function ProjectUsage({
   filters,
   setFilters,
   open,
+  returning,
 }: {
   project: string
   runs: Simulation[]
@@ -51,7 +30,9 @@ export function ProjectUsage({
   filters: UsageFilters
   setFilters: (filters: UsageFilters) => void
   open: (run: string, index: number) => void
+  returning?: { run: string; index: number }
 }) {
+  const panel = useRef<HTMLElement>(null)
   const rows = useMemo(() => projectUsage(project, runs), [runs, project])
   const targets = new Map(
     rows.map((row) => [
@@ -60,31 +41,32 @@ export function ProjectUsage({
         (row.change ? ' · Session group ' + row.change : ''),
     ]),
   )
-  const title = (key: UsageGroup, value: string) => (key === 'target' ? targets.get(value) : value)
+  const title = (key: UsageGroup, value: string) =>
+    key === 'target' ? (targets.get(value) ?? 'Unavailable destination') : value
   const { groups, matches } = groupUsage(rows, filters)
+  const totals = usageTotals(matches)
+  const active = dimensions.some((d) => filters[d])
+  useLayoutEffect(() => {
+    const selected = panel.current?.querySelector<HTMLElement>('[aria-current=true]')
+    if (selected) {
+      selected.focus({ preventScroll: true })
+      selected.scrollIntoView({ block: 'nearest' })
+    } else panel.current?.querySelector('select')?.focus()
+  }, [])
   return (
-    <section className="project-usage dialog-stack" aria-label="Project usage">
-      <p>
-        Launches recorded in this project, in local time. Each field sums only reported values. Cached fields
-        can overlap input. No billing estimates or account limits.
-      </p>
-      <small>
-        {pasted} pasted replies in this project, excluded from launches. Older worker launches can have an
-        unknown day.
-      </small>
-      {rows.some((r) => r.change > 0) && (
-        <small>
-          Session groups reflect recorded sign-in changes across a run. Identities and changes outside the app
-          are unknown.
-        </small>
-      )}
+    <section className="project-usage" ref={panel} aria-label="Project usage">
       <div className="usage-filters">
         {dimensions.map((key) => (
           <label key={key} className="ws-field">
             {groupLabels[key]}
-            <select value={filters[key]} onChange={(e) => setFilters({ ...filters, [key]: e.target.value })}>
+            <select
+              className="ws-input"
+              title={filters[key] ? title(key, filters[key]) : 'All'}
+              value={filters[key]}
+              onChange={(e) => setFilters({ ...filters, [key]: e.target.value })}
+            >
               <option value="">All</option>
-              {Array.from(new Set(rows.map((r) => r[key])))
+              {Array.from(new Set(rows.map((r) => r[key]).concat(filters[key] || [])))
                 .sort()
                 .map((v) => (
                   <option key={v} value={v}>
@@ -97,6 +79,7 @@ export function ProjectUsage({
         <label className="ws-field">
           Group by
           <select
+            className="ws-input"
             value={filters.group}
             onChange={(e) => setFilters({ ...filters, group: e.target.value as UsageGroup })}
           >
@@ -108,43 +91,69 @@ export function ProjectUsage({
           </select>
         </label>
       </div>
-      <div className="ws-row">
-        <button className="ws-btn" onClick={() => setFilters(initialUsage)}>
+      <div className="usage-caption">
+        <strong role="status">
+          {matches.length} matching {matches.length === 1 ? 'launch' : 'launches'}
+        </strong>
+        <span>
+          {totals.reported} of {totals.count} provider launches reported tokens · {totals.simulated} simulated
+        </span>
+        <button
+          className="ws-btn quiet compact"
+          disabled={!active && filters.group === initialUsage.group}
+          onClick={() => setFilters(initialUsage)}
+        >
+          <RotateCcw />
           Clear filters
         </button>
-        <span role="status">{matches.length} matching launches</span>
       </div>
-      <Totals rows={matches} />
-      {Array.from(groups).map(([key, launches]) => (
-        <details open key={JSON.stringify([filters.group, key])}>
-          <summary>
-            {title(filters.group, key)} · {launches.length}
-          </summary>
-          {groups.size > 1 && <Totals rows={launches} />}
-          {launches.map((r) => (
-            <button
-              type="button"
-              className="ws-btn usage-attempt"
-              key={r.id + ':' + r.index}
-              onClick={() => open(r.id, r.index)}
-            >
-              <span>
-                {r.attempt.title} · {r.attempt.state} · {r.id.slice(0, 6)} #{r.index + 1}
-              </span>
-              <small>
-                {r.day} · {targets.get(r.target)} · {r.role}
-              </small>
-              {!r.simulated && (
-                <small>
-                  {usageTotals([r])
-                    .fields.map((f) => metrics[f.field] + ' ' + (f.total?.toLocaleString() ?? 'unknown'))
-                    .join(' · ')}
-                </small>
-              )}
-            </button>
-          ))}
-        </details>
-      ))}
+      <div className="usage-body" tabIndex={0} role="region" aria-label="Launches and token totals">
+        <TokenFields rows={matches} />
+        <p>
+          Provider tokens, summed only where reported. Cache reads can overlap the input. No estimated charges or
+          account limits.
+        </p>
+        <small>
+          Local time · {pasted} pasted {pasted === 1 ? 'reply' : 'replies'} excluded from launches. Older worker
+          launches may have an unknown day.
+        </small>
+        {rows.some((r) => r.change > 0) && (
+          <small>
+            Session groups reflect sign-in changes recorded by the app. Identities and changes outside the app are
+            unknown.
+          </small>
+        )}
+        {!matches.length && (
+          <h3>{active ? 'No launches match these filters.' : 'No calls recorded for this project.'}</h3>
+        )}
+        {Array.from(groups).map(([key, launches]) => (
+          <details open key={JSON.stringify([filters.group, key])}>
+            <summary>
+              {title(filters.group, key)} · {launches.length}
+            </summary>
+            {groups.size > 1 && <TokenFields rows={launches} />}
+            {launches.map((r) => (
+              <button
+                type="button"
+                className="usage-attempt"
+                key={r.id + ':' + r.index}
+                aria-current={returning?.run === r.id && returning.index === r.index ? 'true' : undefined}
+                onClick={() => open(r.id, r.index)}
+              >
+                <span>
+                  <strong>{r.attempt.title}</strong>
+                  <small>
+                    {r.attempt.state} · {r.day} · {r.role} · {r.id.slice(0, 8)} #{r.index + 1}
+                  </small>
+                  <small>{targets.get(r.target)}</small>
+                </span>
+                <TokenLine attempt={r.attempt} />
+                <ArrowUpRight size={16} aria-hidden />
+              </button>
+            ))}
+          </details>
+        ))}
+      </div>
     </section>
   )
 }

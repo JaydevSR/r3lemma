@@ -4,6 +4,7 @@ import type { ReviewProps } from './Assessment'
 import type { Simulation, WorkScope } from './platform/desktop'
 import { destination } from './ProviderChoice'
 import { assessment } from './review'
+import { CompareCritique } from './conversation/CompareAnswers'
 
 type Props = Pick<ReviewProps, 'item' | 'pending' | 'update'> & {
   history: Simulation[]
@@ -11,6 +12,7 @@ type Props = Pick<ReviewProps, 'item' | 'pending' | 'update'> & {
   review: (scope: WorkScope) => void
 }
 export function SecondOpinion({ item, pending, update, runs, review, history }: Props) {
+  const [compare, show] = useState<string>()
   const origin = item.origin
   const run = history.find((r) => r.id === origin?.runId && !r.delegatedFrom)
   const worker = run?.attempts.find(
@@ -18,9 +20,7 @@ export function SecondOpinion({ item, pending, update, runs, review, history }: 
   )
   if (!origin || !worker || !run || typeof worker.response !== 'string')
     return (
-      <small>
-        Second opinions require the original completed worker. You can still raise a human objection.
-      </small>
+      <small>Second opinions require the original completed worker. You can still raise a human objection.</small>
     )
   const reviews = history.filter(
     (r) => r.delegatedFrom?.runId === origin.runId && r.delegatedFrom.taskId === origin.taskId,
@@ -29,12 +29,10 @@ export function SecondOpinion({ item, pending, update, runs, review, history }: 
     <details className="review-box">
       <summary>Second opinions · {reviews.length}</summary>
       <p>
-        Review the original answer from {new Date(run.started).toLocaleString()}. Later evidence and finding
-        edits are excluded.
+        Review the original answer from {new Date(run.started).toLocaleString()}. Later evidence and finding edits
+        are excluded.
       </p>
-      {assessment(item).claim !== worker.response && (
-        <strong>The current claim differs from this answer.</strong>
-      )}
+      {assessment(item).claim !== worker.response && <strong>The current claim differs from this answer.</strong>}
       <div className="evidence-text">{worker.response}</div>
       <button className="ins-text" onClick={() => runs(run.id, origin.taskId)}>
         Open original result
@@ -51,6 +49,18 @@ export function SecondOpinion({ item, pending, update, runs, review, history }: 
           <button className="ins-text" onClick={() => runs(r.id)}>
             {destination(r.settings.model)} · {r.state} ↗
           </button>
+          <button className="ws-btn compact" onClick={() => show(r.id)}>
+            Compare with original
+          </button>
+          {compare === r.id && (
+            <CompareCritique
+              original={run}
+              review={r}
+              task={origin.taskId}
+              open={runs}
+              close={() => show(undefined)}
+            />
+          )}
           {r.state === 'Completed' && typeof r.attempts[0]?.response === 'string' && (
             <Excerpt
               text={r.attempts[0].response}

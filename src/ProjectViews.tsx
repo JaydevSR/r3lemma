@@ -1,15 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import {
-  BookOpen,
-  GitFork,
-  Layers,
-  ListChecks,
-  Network,
-  Pencil,
-  Plus,
-  Search,
-  MessagesSquare,
-} from 'lucide-react'
+import { CircleDashed, Layers, ListChecks, Pencil, Search } from 'lucide-react'
+import { readLine } from './conversation/readingPosition'
 import { Conversation } from './conversation/Conversation'
 import { initialView, useRememberView } from './desktop/layout'
 import { Topics } from './conversation/Topics'
@@ -18,16 +9,19 @@ import type { Jump, Session } from './conversation/types'
 import { readPassage } from './conversation/quote'
 import type { Project as Snapshot } from './platform/desktop'
 import { Tree } from './Tree'
+import { ViewTabs } from './ViewTabs'
 import { Inspector } from './Inspector'
-import { Knowledge, References } from './Knowledge'
+import { Knowledge } from './Knowledge'
+import { References } from './ReferenceLibrary'
 import { Add, Links, Modal } from './Dialogs'
 import { ProjectSearch } from './ProjectSearch'
 import { WorkReview } from './WorkReview'
-import { HistoryButton, RunHistory, type Activity } from './Simulation'
+import { HistoryButton, type Activity } from './Simulation'
+import { RunHistory } from './RunHistory'
 import { Objection } from './DecisionPanel'
-import { ReviewInbox, type Reminder } from './ReviewInbox'
+import { ReviewInbox, type Reminder, type InboxMemory } from './ReviewInbox'
 import { progress } from './decisions'
-import { Impact, useImpact } from './ImpactPanel'
+import { Impact, useImpact, type ReviewStop } from './ImpactPanel'
 import { AssessmentEditor } from './Assessment'
 import { ResultEvidence } from './ResultEvidence'
 import { marked, root } from './workspace'
@@ -94,12 +88,12 @@ export function ProjectViews({
   const latest = activity.latest?.projectId === project.id ? activity.latest : undefined
   const alert =
     latest &&
-    (activity.error
-      ? 'Retry save'
-      : ['Failed', 'Needs review'].includes(latest.state)
-        ? latest.state
-        : undefined)
+    (activity.error ? 'Retry save' : ['Failed', 'Needs review'].includes(latest.state) ? latest.state : undefined)
   const [inbox, showInbox] = useState(false)
+  const inboxMemory = useRef<InboxMemory>({})
+  useEffect(() => {
+    if (!inbox) inboxMemory.current = {}
+  }, [inbox])
   const [checklistReturn, returnToList] = useState<ReviewKind>()
   const [focus, remember] = useState('')
   const [reports, report] = useState<Reminder[]>([])
@@ -158,7 +152,7 @@ export function ProjectViews({
     view(returnTo.tab)
     rememberView(undefined)
   }
-  function go(turnId: string, quote = '', anchor?: Jump['anchor'], question = false) {
+  function go(turnId: string, quote = '', anchor?: Jump['anchor'], question = false, runId?: string) {
     const target = snapshot.journal.turns.find((t) => t.id === turnId)
     if (!target) return
     session.memory.selected.set(project.id, target.threadId)
@@ -166,7 +160,7 @@ export function ProjectViews({
     visit([])
     close()
     showInbox(false)
-    requestTurn({ turnId, quote, anchor, question })
+    requestTurn({ turnId, quote, anchor, question, runId })
     view(3)
   }
   const [section, selectSection] = useState((initial.tab === 0 && initial.target) || top.id)
@@ -175,12 +169,13 @@ export function ProjectViews({
   const here = session.visits.current
   const lastThread =
     here?.project === project.id && here.view === 3 ? here.thread : session.memory.selected.get(project.id)
-  const positionError = useRememberView(
-    project.id,
-    tab,
-    [section, graph, reference, lastThread][tab] || undefined,
-  )
+  const positionError = useRememberView(project.id, tab, [section, graph, reference, lastThread][tab] || undefined)
   const [trail, visit] = useState<string[]>([])
+  const reviewTrail = useRef(new Map<number, ReviewStop>())
+  const reviewPosition = {
+    returning: reviewTrail.current.get(trail.length),
+    rememberStop: (stop: ReviewStop) => reviewTrail.current.set(trail.length, stop),
+  }
   const [dialog, setDialog] = useState<Dialog>()
   const item = project.items.find((i) => i.id === trail.at(-1))
   useEffect(() => {
@@ -205,8 +200,11 @@ export function ProjectViews({
   function review(scope: WorkScope) {
     setDialog({ mode: 'work', scope })
   }
+  const runReturn = useRef<{ id: string; task?: string } | undefined>(undefined)
   function runs(runId?: string, taskId?: string) {
-    setDialog({ mode: 'runs', runId, taskId })
+    const returning = !runId ? runReturn.current : undefined
+    runReturn.current = undefined
+    setDialog({ mode: 'runs', runId: runId ?? returning?.id, taskId: taskId ?? returning?.task })
   }
   useEffect(() => {
     const target = session.resume
@@ -245,6 +243,7 @@ export function ProjectViews({
     open(id)
   }
   function dismiss() {
+    reviewTrail.current.delete(trail.length)
     if (item && session.visits.current?.item === item.id) session.visits.returned(project.id)
     const previous = project.items.find((i) => i.id === trail.at(-2))
     if (previous?.kind === 'Section' && tab === 0) selectSection(previous.id)
@@ -255,12 +254,13 @@ export function ProjectViews({
     }
   }
   function openFromConversation(id: string, origin?: Jump) {
-    if (origin)
-      session.visits.capture({ ...origin, offset: document.querySelector('.discussion-log')?.scrollTop })
+    const list = document.querySelector<HTMLElement>('.discussion-log')
     returnFromItem.current = origin && {
       ...origin,
-      offset: document.querySelector('.discussion-log')?.scrollTop,
+      offset: origin.offset ?? list?.scrollTop,
+      line: origin.line ?? (list ? readLine(list) : undefined),
     }
+    if (returnFromItem.current) session.visits.capture(returnFromItem.current)
     openMatch(id)
   }
   function search() {
@@ -271,13 +271,15 @@ export function ProjectViews({
     const turn = selected ?? document.querySelector<HTMLElement>('.turn:focus-within')
     const answer = selection?.anchorNode?.parentElement?.closest<HTMLElement>('.answer')
     const passage = answer && readPassage(answer, answer.textContent ?? '', answer.dataset.run || null)
+    const log = document.querySelector<HTMLElement>('.discussion-log')
     searchOrigin.current = {
       tab,
       thread: session.memory.selected.get(project.id) ?? snapshot.journal.turns.at(-1)?.threadId ?? '',
       turnId: turn?.dataset.turn ?? '',
       quote: passage?.quote ?? '',
       anchor: passage?.anchor,
-      offset: document.querySelector('.discussion-log')?.scrollTop,
+      offset: log?.scrollTop,
+      line: log ? readLine(log) : undefined,
     }
     if (tab === 3 && searchOrigin.current.turnId) session.visits.capture(searchOrigin.current)
     setDialog({ mode: 'search', actions: commandChoices() })
@@ -288,10 +290,7 @@ export function ProjectViews({
   useEffect(() => {
     if (item || dialog || blocked || inbox) return
     const frame = requestAnimationFrame(() => {
-      if (
-        modalOpen() ||
-        (document.activeElement !== document.body && !document.activeElement?.closest('.views'))
-      )
+      if (modalOpen() || (document.activeElement !== document.body && !document.activeElement?.closest('.views')))
         return
       document.querySelector<HTMLElement>('.tree-map, .kg-viewport')?.focus({ preventScroll: true })
     })
@@ -370,44 +369,33 @@ export function ProjectViews({
     <>
       <header className="appbar" inert={!!item}>
         {menu}
-        <div className="project-title" title={snapshot.title + '\n' + snapshot.folder}>
-          <span>{tab === 3 ? snapshot.title : project.title}</span>
-        </div>
-        <nav className="views" aria-label="Views">
-          {[GitFork, Network, BookOpen, MessagesSquare].map((Icon, i) => (
-            <button
-              key={i}
-              title={views[i] + ' (' + (i + 1) + ')'}
-              aria-label={views[i]}
-              aria-current={tab === i ? 'page' : undefined}
-              disabled={!canNavigate}
-              onClick={() => view(i)}
-            >
-              <Icon size={15} />
-              <span>{views[i]}</span>
-            </button>
-          ))}
-        </nav>
-        <button
-          className="ws-icon"
-          aria-label="Find in project"
-          {...keyHint('search')}
-          disabled={!canNavigate}
-          onClick={search}
-        >
-          <Search />
-        </button>
-        <button
-          className="ws-btn"
-          title={problem || 'Review inbox'}
-          aria-label="Review inbox"
-          onClick={() => showInbox(true)}
-        >
-          Review · {problem ? '?' : outstanding}
-        </button>
+        <ViewTabs titles={views} current={tab} disabled={!canNavigate} switchTo={view} />
+        {menu && (
+          <button
+            className="ws-icon"
+            aria-label="Find in project"
+            {...keyHint('search')}
+            disabled={!canNavigate}
+            onClick={search}
+          >
+            <Search />
+          </button>
+        )}
+        <span className="review-link" data-pending={!!outstanding || !!problem}>
+          <button
+            className="ws-btn quiet compact"
+            title={problem || 'Review inbox'}
+            aria-label="Review inbox"
+            aria-description={problem || outstanding + ' outstanding'}
+            onClick={() => showInbox(true)}
+          >
+            <CircleDashed aria-hidden /> Review
+          </button>
+          <span aria-hidden>{problem ? '?' : outstanding}</span>
+        </span>
         <HistoryButton latest={latest} alert={alert} open={() => runs()} />
         <button
-          className="ws-btn batch"
+          className="ws-btn quiet compact batch"
           title="Review batch"
           aria-label={`Review batch · ${count}`}
           onClick={() => review({ kind: 'batch' })}
@@ -453,17 +441,8 @@ export function ProjectViews({
               <button className="ws-btn" disabled={pending} onClick={editQuestion}>
                 <Pencil /> Edit question
               </button>
-              <button className="ws-btn" onClick={() => add(section)}>
-                <Plus /> Add section
-              </button>
             </div>
-            <Topics
-              project={snapshot}
-              session={session}
-              blocked={blocked || pending}
-              open={openMatch}
-              go={go}
-            />
+            <Topics project={snapshot} session={session} blocked={blocked || pending} open={openMatch} go={go} />
             <Tree
               project={project}
               selected={section}
@@ -487,13 +466,17 @@ export function ProjectViews({
         ) : tab === 1 ? (
           <Knowledge {...common} />
         ) : (
-          <References {...common} />
+          <References {...common} inspecting={!!item} />
         )}
       </div>
       {inbox && !dialog && !item && (
         <ReviewInbox
+          {...reviewPosition}
+          memory={inboxMemory.current}
           start={checklistReturn}
           checklists={() => {
+            remember('')
+            reviewTrail.current.delete(0)
             showInbox(false)
             returnToList(undefined)
             setDialog({ mode: 'checklists' })
@@ -504,16 +487,17 @@ export function ProjectViews({
           close={() => {
             showInbox(false)
             remember('')
+            reviewTrail.current.delete(0)
           }}
           runs={runs}
           refresh={impact.refresh}
-          pending={pending}
+          pending={pending || impact.checking}
           update={update}
           list={impact.list}
           reminders={reminders}
           focus={focus}
           remember={remember}
-          problem={problem}
+          problem={problem || impact.error || ''}
         />
       )}
       {item && (
@@ -523,6 +507,7 @@ export function ProjectViews({
           item={item}
           update={update}
           requireRootQuestion
+          pending={pending}
           askDiscard={askDiscard}
           onRuns={runs}
           sourceEvidence={(follow) => (
@@ -534,7 +519,18 @@ export function ProjectViews({
                 <div key={p.id} className="kept">
                   <p>{p.quote}</p>
                   {snapshot.journal.turns.some((t) => t.id === p.turnId) ? (
-                    <button className="ws-btn" onClick={() => go(p.turnId, p.quote)}>
+                    <button
+                      className="ws-btn"
+                      onClick={() =>
+                        go(
+                          p.turnId,
+                          p.quote,
+                          session.memory.keptOrigins.get(project.id + '/' + p.id),
+                          false,
+                          p.runId,
+                        )
+                      }
+                    >
                       Original answer
                     </button>
                   ) : (
@@ -543,21 +539,16 @@ export function ProjectViews({
                 </div>
               ))}
               <Impact
+                {...reviewPosition}
                 project={project}
                 item={item}
                 list={impact.list}
                 update={update}
-                pending={pending}
+                pending={pending || impact.checking}
                 open={follow}
               />
               {['Result', 'Section'].includes(item.kind) && (
-                <AssessmentEditor
-                  item={item}
-                  project={project}
-                  update={update}
-                  pending={pending}
-                  open={follow}
-                />
+                <AssessmentEditor item={item} project={project} update={update} pending={pending} open={follow} />
               )}
               {item.kind === 'Result' && <Objection item={item} update={update} pending={pending} />}
               {item.kind === 'Result' && (
@@ -567,7 +558,7 @@ export function ProjectViews({
                   project={project}
                   list={impact.list}
                   revision={revision}
-                  pending={pending}
+                  pending={pending || impact.checking}
                 />
               )}
               {item.kind === 'Result' && (
@@ -582,7 +573,7 @@ export function ProjectViews({
               )}
               {item.kind === 'Result' && item.origin && (
                 <ResultEvidence
-                  key={revision}
+                  revision={revision}
                   projectId={project.id}
                   runId={item.origin.runId}
                   taskId={item.origin.taskId}
@@ -609,7 +600,7 @@ export function ProjectViews({
           runs={history}
           revision={revision}
           close={close}
-          pending={pending}
+          pending={pending || impact.checking}
           open={(kind, target) => {
             returnToList(kind)
             if (kind === 'inspect') openMatch(target.action)
@@ -630,18 +621,22 @@ export function ProjectViews({
           key={project.id}
           usage={dialog.usage}
           pasted={snapshot.journal.turns.filter((t) => t.externalAnswer != null).length}
-          go={go}
+          go={(id, run) => go(id, '', undefined, false, run)}
           project={project}
           activity={activity}
           runId={dialog.runId}
           taskId={dialog.taskId}
           pending={pending}
           review={review}
-          open={openMatch}
+          open={(id, from, document) => {
+            runReturn.current = from
+            openMatch(id, document)
+          }}
           close={close}
         />
       ) : dialog?.mode === 'work' ? (
         <WorkReview
+          display={session.display}
           running={activity.latest?.state === 'Working'}
           started={(run) => {
             activity.started(run)
@@ -661,6 +656,11 @@ export function ProjectViews({
             {dialog.mode === 'search' ? (
               <ProjectSearch
                 actions={dialog.actions}
+                unavailable={session.navigationProblem}
+                current={[section, graph, reference, searchOrigin.current?.turnId || here?.jump?.turnId][tab]}
+                available={(id, turn) =>
+                  turn ? snapshot.journal.turns.some((t) => t.id === id) : project.items.some((i) => i.id === id)
+                }
                 close={close}
                 id={project.id}
                 open={openMatch}

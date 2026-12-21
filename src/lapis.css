@@ -1,0 +1,179 @@
+/* Opt in at the common ancestor of the shell and its portals.
+   The host resolves System to data-theme="light" or "dark". */
+:where([data-lapis]) {
+  color-scheme: light;
+  --lp-paper: #ffffff;
+  --lp-rail: #f4f6fa;
+  --lp-surface: #f7f8fb;
+  --lp-hover: #e9edf5;
+  --lp-press: #dfe5f1;
+  --lp-line: #dde3ed;
+  --lp-edge: #6e7c94;
+  --lp-ink: #17233c;
+  --lp-secondary: #48566f;
+  --lp-muted: #56657e;
+  --lp-accent: #1b3caa;
+  --lp-accent-hover: #16328f;
+  --lp-accent-press: #122968;
+  --lp-on-accent: #fff;
+  --lp-selected: #e6edff;
+  --lp-focus: #295dcb;
+  --lp-complete: #116853;
+  --lp-complete-bg: #e4f6ef;
+  --lp-review: #895000;
+  --lp-review-bg: #fff3d8;
+  --lp-danger: #a5273c;
+  --lp-danger-bg: #fff0f2;
+  --lp-pyrite: #c18c2f;
+  --lp-link: #2452ba;
+  --lp-grid: #d9e0ed;
+  --lp-scrim: rgb(16 31 67 / 24%);
+  --lp-lift: 0 1px 3px rgb(22 39 76 / 6%), 0 6px 20px rgb(22 39 76 / 5%);
+  --lp-float: 0 2px 6px rgb(22 39 76 / 6%), 0 16px 48px rgb(22 39 76 / 14%);
+  --lp-dialog: 0 4px 12px rgb(15 31 63 / 7%), 0 24px 72px rgb(15 31 63 / 19%);
+
+  --lp-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --lp-serif: 'CMU Serif', Georgia, 'Times New Roman', serif;
+  --lp-mono: ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Consolas, monospace;
+  --lp-regular: 400;
+  --lp-medium: 500;
+  --lp-strong: 600;
+  --lp-meta: 12px/16px var(--lp-sans);
+  --lp-label: 13px/20px var(--lp-sans);
+  --lp-ui: 14px/20px var(--lp-sans);
+  --lp-body: var(--reading-size, 15px) / 1.6 var(--lp-sans);
+  --lp-field: 16px/24px var(--lp-sans);
+  --lp-heading: 18px/24px var(--lp-sans);
+  --lp-title: 24px/32px var(--lp-sans);
+  --lp-question: 32px/1.2 var(--lp-serif);
+  --lp-code: 13px/20px var(--lp-mono);
+  --lp-measure: var(--reading-width, 720px);
+
+  --lp-1: 4px;
+  --lp-2: 8px;
+  --lp-3: 12px;
+  --lp-4: 16px;
+  --lp-5: 20px;
+  --lp-6: 24px;
+  --lp-8: 32px;
+  --lp-10: 40px;
+  --lp-12: 48px;
+  --lp-16: 64px;
+  --lp-radius-xs: 4px;
+  --lp-radius-sm: 8px;
+  --lp-radius-md: 12px;
+  --lp-radius-lg: 16px;
+  --lp-target: 24px;
+  --lp-compact: 28px;
+  --lp-control: 32px;
+  --lp-action: 36px;
+  --lp-input: 40px;
+  --lp-ring: 2px;
+
+  --lp-response: 90ms;
+  --lp-reveal: 140ms;
+  --lp-panel: 200ms;
+  --lp-trace: 260ms;
+  --lp-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --lp-move: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --lp-exit: cubic-bezier(0.4, 0, 1, 1);
+}
+
+:where([data-lapis][data-theme='dark']) {
+  color-scheme: dark;
+  --lp-paper: #161c28;
+  --lp-rail: #111621;
+  --lp-surface: #1c2433;
+  --lp-hover: #263248;
+  --lp-press: #303e56;
+  --lp-line: #323d51;
+  --lp-edge: #8494b0;
+  --lp-ink: #f0f3fb;
+  --lp-secondary: #c5cee0;
+  --lp-muted: #aab9cf;
+  --lp-accent: #91b9ff;
+  --lp-accent-hover: #b0cdff;
+  --lp-accent-press: #76a6fc;
+  --lp-on-accent: #101f43;
+  --lp-selected: #23395f;
+  --lp-focus: #9dc2ff;
+  --lp-complete: #79dfc0;
+  --lp-complete-bg: #143831;
+  --lp-review: #f3c563;
+  --lp-review-bg: #3a2d18;
+  --lp-danger: #ff9eab;
+  --lp-danger-bg: #422430;
+  --lp-pyrite: #f3c563;
+  --lp-link: #9fbdff;
+  --lp-grid: #334159;
+  --lp-scrim: rgb(3 7 15 / 58%);
+  --lp-lift: 0 1px 4px rgb(0 0 0 / 16%), 0 8px 20px rgb(0 0 0 / 12%);
+  --lp-float: 0 2px 8px rgb(0 0 0 / 24%), 0 16px 48px rgb(0 0 0 / 30%);
+  --lp-dialog: 0 4px 12px rgb(0 0 0 / 26%), 0 24px 72px rgb(0 0 0 / 42%);
+}
+
+:where([data-lapis][data-contrast='true']) {
+  --lp-ink: #080e1e;
+  --lp-secondary: #1b2642;
+  --lp-muted: #303e57;
+  --lp-line: #718099;
+  --lp-edge: #384967;
+  --lp-focus: #102c9f;
+  --lp-ring: 3px;
+  --lp-grid: #c6cedd;
+}
+:where([data-lapis][data-theme='dark'][data-contrast='true']) {
+  --lp-paper: #080e19;
+  --lp-rail: #030712;
+  --lp-ink: #fff;
+  --lp-secondary: #f3f6ff;
+  --lp-muted: #e3ebfa;
+  --lp-line: #92a2bd;
+  --lp-edge: #bccce5;
+  --lp-focus: #c6deff;
+  --lp-grid: #455371;
+}
+
+@media (pointer: coarse) {
+  :where([data-lapis]) {
+    --lp-target: 44px;
+    --lp-compact: 44px;
+    --lp-control: 44px;
+    --lp-action: 44px;
+    --lp-input: 44px;
+  }
+}
+@media (forced-colors: active) {
+  [data-lapis] {
+    --lp-paper: Canvas;
+    --lp-rail: Canvas;
+    --lp-surface: Canvas;
+    --lp-hover: Canvas;
+    --lp-press: Canvas;
+    --lp-line: CanvasText;
+    --lp-edge: ButtonText;
+    --lp-ink: CanvasText;
+    --lp-secondary: CanvasText;
+    --lp-muted: CanvasText;
+    --lp-accent: Highlight;
+    --lp-accent-hover: Highlight;
+    --lp-accent-press: Highlight;
+    --lp-on-accent: HighlightText;
+    --lp-selected: Canvas;
+    --lp-focus: Highlight;
+    --lp-link: LinkText;
+    --lp-complete: CanvasText;
+    --lp-complete-bg: Canvas;
+    --lp-review: CanvasText;
+    --lp-review-bg: Canvas;
+    --lp-danger: CanvasText;
+    --lp-danger-bg: Canvas;
+    --lp-pyrite: CanvasText;
+    /* Spatial views hide the decorative tile in this mode. Keep its saved
+       theme color intact for the return from forced colors. */
+    --lp-scrim: transparent;
+    --lp-lift: none;
+    --lp-float: none;
+    --lp-dialog: none;
+  }
+}

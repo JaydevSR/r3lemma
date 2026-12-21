@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, FolderOpen, LoaderCircle, Plus, X } from 'lucide-react'
+import { usePaneFocus } from './usePaneFocus'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, Check, LoaderCircle, Plus, X } from 'lucide-react'
 import { Capacity } from './Usage'
 import { Modal } from './Dialogs'
-import { DraftEditor } from './DraftEditor'
+import { PathField } from './PathField'
+import { DraftEditor, type DraftPosition } from './DraftEditor'
 import { missingDefault } from './model-picker/choices'
 import { ProviderChoice, choiceError, destination, isSimulated, useProviders } from './ProviderChoice'
 import {
@@ -16,23 +18,33 @@ import {
 } from './platform/desktop'
 import type { Candidate } from './conversation/types'
 import { FileSelection } from './conversation/BringWork'
-import { asSource, inspectFolder } from './ProjectSources'
-import { BriefFiles, FileSummary, projectMaterial, unsavedLinks } from './AssistedFiles'
+import { projectNotes, inspectFolder } from './ProjectSources'
+import {
+  BriefFiles,
+  FileSummary,
+  projectMaterial,
+  typedMaterial,
+  complete,
+  unsavedLinks,
+  type TextChoice,
+} from './AssistedFiles'
 import './assisted-project.css'
 
 type Fields = { title: string; question: string; folder: string; sources?: ProjectSource[] }
-type ExcerptInput = Excerpt & { included: boolean }
 type Version = {
   id: string
   model: string
   outline: Outline
   sources: Excerpt[]
+  notes: TextChoice[]
   files: FileChoice[]
+  position: DraftPosition
+  edited?: boolean
   request: string
 }
 type Props = {
   initial: Fields
-  opened: (project: Project) => void
+  opened: (project: Project, origin: { kind: 'create'; notes: number }) => void
   close: () => void
   manual: (fields: Fields) => void
 }
@@ -45,7 +57,7 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
   const [folder, setFolder] = useState(initial.folder)
   const [contribution, setContribution] = useState('')
   const [constraints, setConstraints] = useState('')
-  const [excerpts, setExcerpts] = useState<ExcerptInput[]>([])
+  const [excerpts, setExcerpts] = useState<TextChoice[]>([])
   const [files, changeFiles] = useState<FileChoice[]>(
     () => initial.sources?.map((source) => ({ source, include: false, keep: true })) ?? [],
   )
@@ -65,38 +77,59 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
   const [preview, setPreview] = useState<DraftPreview>()
   const [versions, setVersions] = useState<Version[]>([])
   const [index, select] = useState(0)
-  const [view, setView] = useState<'brief' | 'preview' | 'edit'>('brief')
+  const [view, setView] = useState<'brief' | 'preview' | 'edit' | 'install'>('brief')
+  const [message, announce] = useState('')
+  const [stopping, stop] = useState(false)
+  const task = useRef<HTMLDivElement>(null)
+  const addExcerpt = useRef<HTMLButtonElement>(null)
+  const focusPane = usePaneFocus()
+  const operation = useRef(false)
+  useLayoutEffect(() => {
+    const target = task.current?.querySelector<HTMLElement>('[data-step-focus]')
+    target?.focus({ preventScroll: true })
+  }, [view])
   const [error, fail] = useState('')
   const [busy, setBusy] = useState(false)
   const [running, setRunning] = useState(false)
   const [calls, setCalls] = useState(0)
-  const [leave, setLeave] = useState<'close' | 'manual'>()
+  const [leave, setLeave] = useState<'close' | 'manual' | 'discard'>()
   const pending = useRef<string | undefined>(undefined)
   const installed = useProviders()
   const tokens = useRef(new Set<string>())
-  const saving = useRef(false)
   const current = versions[index]
-  const conflicts = current ? unsavedLinks(current.files, current.outline) : []
-  const needsConfirmation = current?.files.length && current !== confirmed
+  const conflicts = current ? unsavedLinks(current.files, current.notes, current.outline) : []
+  const needsConfirmation =
+    !!current &&
+    (current.files.length > 0 || current.notes.some((n) => n.keep || n.included)) &&
+    current !== confirmed
+  const root = current?.outline.sections.find((s) => s.parentId === null)
+  const reviewing = view === 'edit' || view === 'install'
+  const objective = reviewing ? root?.purpose : question
+  const step = ['brief', 'preview', 'edit', 'install'].indexOf(view)
+  const incoming =
+    (reviewing && current ? current.files : files).filter((f) => f.include).length +
+    (reviewing && current ? current.notes : excerpts).filter((n) => n.included && complete(n)).length
+  const kept =
+    reviewing && current
+      ? current.sources.length
+      : files.filter((f) => f.keep).length + excerpts.filter((n) => n.keep && complete(n)).length
+  const invalid =
+    excerpts.some((n) => (n.keep || n.included) && !complete(n)) ||
+    files.some((f) => (f.include || f.keep) && !f.source.title.trim())
   const blocked =
     !chosen && !inherited
       ? 'Loading defaults…'
       : (!chosen && missingDefault(model, installed)) || choiceError(model, installed)
   const dirty = Boolean(
     title ||
-    question ||
-    folder ||
-    contribution ||
-    constraints ||
-    excerpts.length ||
-    versions.length ||
-    files.length,
+      question ||
+      folder ||
+      contribution ||
+      constraints ||
+      excerpts.length ||
+      versions.length ||
+      files.length,
   )
-  const sources = excerpts
-    .filter((s) => s.included && s.title.trim() && s.text.trim())
-    .map(({ id, title, text, kind }) => ({ id, title, text, kind }))
-  const omitted = excerpts.filter((s) => !sources.some((e) => e.id === s.id))
-
   function release(id: string) {
     tokens.current.delete(id)
     void desktop.discardDraft(id).catch(() => {})
@@ -109,44 +142,57 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
   }, [])
 
   function back() {
+    if (running || operation.current) return
     if (preview) release(preview.id)
+    confirm(undefined)
+    announce('')
     fail('')
     setPreview(undefined)
     setView('brief')
   }
-  function editExcerpt(id: string, patch: Partial<ExcerptInput>) {
+  function editExcerpt(id: string, patch: Partial<TextChoice>) {
     setExcerpts(excerpts.map((s) => (s.id === id ? { ...s, ...patch } : s)))
   }
 
-  async function pick(paths?: string[]) {
-    if (busy || running || view !== 'brief') return
+  async function run(action: () => Promise<void>) {
+    if (running || operation.current) return
+    operation.current = true
     setBusy(true)
     fail('')
+    announce('')
     try {
-      list(await inspectFolder(paths))
-    } catch (e) {
-      fail(String(e))
+      await action()
+    } catch (reason) {
+      fail(reason instanceof Error ? reason.message : String(reason))
     } finally {
+      operation.current = false
       setBusy(false)
     }
   }
-  function revise(outline: Outline) {
-    setVersions(versions.map((v, i) => (i === index ? { ...v, outline } : v)))
+  function pick(paths?: string[]) {
+    if (view === 'brief') void run(async () => list(await inspectFolder(paths)))
+  }
+  function revise(outline: Outline, position: DraftPosition) {
+    setVersions((all) =>
+      all.map((v, i) => (i === index ? { ...v, outline, position, edited: v.edited || v.outline !== outline } : v)),
+    )
+    confirm(undefined)
     fail('')
   }
 
-  async function review() {
-    if (blocked || busy) return
-    setBusy(true)
-    fail('')
-    try {
+  function review() {
+    if (view !== 'brief' || blocked || invalid || !title.trim() || !question.trim()) return
+    void run(async () => {
       const request = await desktop.previewDraft(
         {
           title: title.trim(),
           question: question.trim(),
           contribution,
           constraints,
-          sources,
+          sources: [],
+          textSources: excerpts
+            .filter((n) => n.included || n.keep)
+            .map((n) => ({ source: typedMaterial(n), include: n.included, keep: n.keep })),
           fileSources: files.filter((f) => f.keep || f.include),
           inherit: !chosen,
         },
@@ -156,15 +202,11 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
       tokens.current.add(request.id)
       setPreview(request)
       setView('preview')
-    } catch (reason) {
-      fail(String(reason))
-    } finally {
-      setBusy(false)
-    }
+    })
   }
 
   async function generate() {
-    if (!preview || pending.current || running) return
+    if (!preview || pending.current || running || busy || view !== 'preview' || leave) return
     const { id } = preview
     pending.current = id
     setRunning(true)
@@ -174,7 +216,10 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
       if (result.launched) setCalls((n) => n + 1)
       if (pending.current !== id) return
       if ('message' in result) throw new Error(result.message)
-      const available = [...sources, ...files.filter((f) => f.keep).map(projectMaterial)]
+      const available = [
+        ...excerpts.filter((e) => e.keep).map(typedMaterial),
+        ...files.filter((f) => f.keep).map(projectMaterial),
+      ]
       setVersions([
         ...versions,
         {
@@ -183,6 +228,8 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
           sources: available,
           model: preview.model,
           files,
+          notes: excerpts,
+          position: {},
           request: preview.text,
         },
       ])
@@ -193,7 +240,11 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
       release(id)
       setView('brief')
     } finally {
-      if (pending.current !== id) setView('brief')
+      if (pending.current !== id) {
+        setView('brief')
+        announce('Generation canceled. Your brief was kept.')
+      }
+      stop(false)
       pending.current = undefined
       setPreview(undefined)
       setRunning(false)
@@ -204,22 +255,34 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
     if (!pending.current) return
     const id = pending.current
     pending.current = undefined
+    stop(true)
     release(id)
   }
 
-  async function approve() {
-    if (!current || saving.current || conflicts.length || needsConfirmation) return
-    saving.current = true
-    setBusy(true)
-    fail('')
-    try {
-      opened(await desktop.approveDraft(current.id, folder.trim(), current.outline))
-    } catch (reason) {
-      fail(String(reason))
-    } finally {
-      saving.current = false
-      setBusy(false)
-    }
+  function approve() {
+    if (!current || view !== 'install' || !folder.trim() || conflicts.length || needsConfirmation || leave) return
+    void run(async () => {
+      const project = await desktop.approveDraft(current.id, folder.trim(), current.outline)
+      opened(project, { kind: 'create', notes: current.sources.length })
+    })
+  }
+  function discard() {
+    release(current.id)
+    setVersions(versions.filter((v) => v !== current))
+    select(0)
+    setLeave(undefined)
+    back()
+  }
+  function dismiss() {
+    if (running || operation.current) return
+    if (leave) setLeave(undefined)
+    else if (view === 'install') {
+      confirm(undefined)
+      fail('')
+      setView('edit')
+    } else if (view === 'preview') back()
+    else if (dirty) setLeave('close')
+    else close()
   }
 
   if (rows)
@@ -229,76 +292,77 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
         forProject
         close={() => list(undefined)}
         attach={(picked) => {
-          changeFiles([...files, ...picked.map((p) => ({ source: asSource(p), include: false, keep: true }))])
+          changeFiles([
+            ...files,
+            ...projectNotes(
+              picked,
+              files.map((f) => f.source),
+            ).map((source) => ({ source, include: false, keep: true })),
+          ])
           list(undefined)
         }}
       />
     )
 
   const location = (
-    <div className="ws-field">
-      <label htmlFor="assisted-folder">Project folder</label>
-      <div className="ws-row">
-        <input id="assisted-folder" value={folder} onChange={(e) => setFolder(e.target.value)} />
-        <button
-          className="ws-btn"
-          type="button"
-          onClick={async () => {
-            setBusy(true)
-            try {
-              const selected = await desktop.chooseFolder()
-              if (selected) setFolder(selected)
-            } catch (reason) {
-              fail(String(reason))
-            } finally {
-              setBusy(false)
-            }
-          }}
-        >
-          <FolderOpen /> Browse
-        </button>
-      </div>
-    </div>
+    <PathField
+      label="Project folder"
+      value={folder}
+      optional={view === 'brief'}
+      change={(value) => {
+        if (value !== folder) confirm(undefined)
+        setFolder(value)
+        fail('')
+      }}
+      pick={desktop.chooseFolder}
+      run={run}
+      busy={busy}
+      hint={
+        view === 'brief'
+          ? 'Optional until approval. Kept off the request.'
+          : 'Choose an existing folder outside any selected source folder.'
+      }
+    />
   )
 
+  const heading = ['New project', 'Review initialization request', 'Review project draft', 'Approve project'][step]
+  const edited = current?.edited
+  const sections = current?.outline.sections.length ?? 0
+  const tasks = current?.outline.sections.reduce((n, s) => n + s.tasks.length, 0) ?? 0
+  const size = sections + (sections === 1 ? ' section' : ' sections')
+  const summary = reviewing
+    ? size + ' · ' + kept + (kept === 1 ? ' kept source' : ' kept sources')
+    : (view === 'preview' ? 'One launch · ' : '') + destination(preview?.model ?? model)
   return (
-    <Modal
-      title={
-        view === 'edit'
-          ? 'Review project draft'
-          : view === 'preview'
-            ? 'Review initialization request'
-            : 'New project'
-      }
-      close={
-        busy || running
-          ? undefined
-          : () => (leave ? setLeave(undefined) : dirty ? setLeave('close') : close())
-      }
-    >
-      <div className="dialog-stack assisted" data-draft-calls={calls} data-busy={busy} data-unsaved={dirty}>
-        {leave ? (
-          <>
-            <p>
-              {leave === 'close'
-                ? 'Discard this brief and all draft versions?'
-                : 'Return to manual creation? Keep the name, question, folder and files marked Keep in project. Discard the rest of the brief and versions.'}
-            </p>
-            <div className="ws-actions">
-              <button className="ws-btn" onClick={() => (leave === 'close' ? close() : manual(manualFields))}>
-                {leave === 'close' ? 'Discard all' : 'Continue manually'}
-              </button>
-              <button className="ws-btn primary" onClick={() => setLeave(undefined)}>
-                Keep editing
-              </button>
+    <>
+      <Modal title={heading} close={busy || running ? undefined : dismiss}>
+        <div
+          ref={task}
+          className={'assisted step-' + view}
+          data-draft-calls={calls}
+          data-busy={busy || running}
+          data-unsaved={dirty}
+        >
+          <header className="setup-context" tabIndex={-1} data-step-focus={view !== 'brief' || undefined}>
+            <ol aria-label="Project setup steps">
+              {['Brief', 'Request', 'Outline', 'Install'].map((name, i) => (
+                <li key={name} aria-current={i === step ? 'step' : undefined} data-past={i < step || undefined}>
+                  <span aria-hidden>{i < step ? <Check size={14} /> : i + 1}</span> {name}
+                </li>
+              ))}
+            </ol>
+            <div className="setup-objective">
+              <span title={objective}>{objective?.trim() || 'New research question'}</span>
+              <small>
+                {incoming} {reviewing ? 'sent' : 'to send'} · {kept} to keep
+              </small>
             </div>
-          </>
-        ) : (
-          <>
+          </header>
+          <div className="setup-scroll dialog-stack" key={view}>
             {view === 'brief' && (
-              <fieldset disabled={busy} className="dialog-stack">
+              <fieldset disabled={busy} className="dialog-stack setup-brief">
                 <div className="ws-row">
-                  <div className="creation-mode">
+                  <div className="creation-mode" role="group" aria-label="Project setup">
                     <button
                       className="ws-btn"
                       aria-pressed="false"
@@ -335,6 +399,7 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
                     Project name
                     <input
                       data-focus
+                      data-step-focus
                       value={title}
                       maxLength={200}
                       onChange={(e) => setTitle(e.target.value)}
@@ -355,17 +420,28 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
                   </label>
                 </div>
                 <div className="ws-row">
-                  <strong>
-                    Supporting excerpts · {sources.length + files.filter((f) => f.include).length} included
-                  </strong>
+                  <h3>
+                    Typed excerpts <span>· {excerpts.length || 'Optional'}</span>
+                  </h3>
                   <button
                     className="ws-btn"
-                    onClick={() =>
+                    ref={addExcerpt}
+                    onClick={() => {
                       setExcerpts([
                         ...excerpts,
-                        { id: crypto.randomUUID(), title: '', text: '', kind: 'Note', included: false },
+                        {
+                          id: crypto.randomUUID(),
+                          title: '',
+                          text: '',
+                          kind: 'Note',
+                          included: false,
+                          keep: false,
+                        },
                       ])
-                    }
+                      focusPane(() =>
+                        task.current?.querySelectorAll<HTMLInputElement>('[data-note]')[excerpts.length]?.focus(),
+                      )
+                    }}
                   >
                     <Plus /> Add excerpt
                   </button>
@@ -373,21 +449,38 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
                 {excerpts.map((s, i) => {
                   const name = 'Excerpt ' + (i + 1)
                   return (
-                    <div key={s.id} className="brief-excerpt">
-                      <div className="ws-row">
+                    <div key={s.id} className="brief-excerpt dialog-stack">
+                      <div className="ws-row brief-permission">
+                        <label className="ws-choice">
+                          <input
+                            type="checkbox"
+                            checked={s.keep}
+                            aria-label={'Keep excerpt ' + (i + 1) + ' in project'}
+                            onChange={(e) => editExcerpt(s.id, { keep: e.target.checked })}
+                          />
+                          Keep in project
+                        </label>
                         <label className="ws-choice">
                           <input
                             type="checkbox"
                             checked={s.included}
+                            aria-label={'Include excerpt ' + (i + 1)}
                             onChange={(e) => editExcerpt(s.id, { included: e.target.checked })}
                           />
-                          Include excerpt {i + 1}
+                          Send for this outline
                         </label>
                         <button
                           className="ws-icon"
                           aria-label={'Remove excerpt ' + (i + 1)}
                           title={'Remove excerpt ' + (i + 1)}
-                          onClick={() => setExcerpts(excerpts.filter((e) => e.id !== s.id))}
+                          onClick={() => {
+                            setExcerpts(excerpts.filter((e) => e.id !== s.id))
+                            focusPane(() => {
+                              const rows = task.current?.querySelectorAll<HTMLInputElement>('[data-note]')
+                              const next = rows?.[i] ?? rows?.[i - 1] ?? addExcerpt.current
+                              next?.focus()
+                            })
+                          }}
                         >
                           <X />
                         </button>
@@ -396,6 +489,7 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
                         <label className="ws-field">
                           {name} title
                           <input
+                            data-note
                             value={s.title}
                             onChange={(e) => editExcerpt(s.id, { title: e.target.value })}
                           />
@@ -412,17 +506,20 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
                         </label>
                         <label className="ws-field brief-question">
                           {name} text
-                          <textarea
-                            value={s.text}
-                            onChange={(e) => editExcerpt(s.id, { text: e.target.value })}
-                          />
+                          <textarea value={s.text} onChange={(e) => editExcerpt(s.id, { text: e.target.value })} />
                         </label>
                       </div>
+                      {(s.included || s.keep) && !complete(s) && (
+                        <small>Add a title and text, or clear both choices.</small>
+                      )}
+                      {s.included && !s.keep && (
+                        <small>The outline can still quote sent text. Check the proposal before approval.</small>
+                      )}
                     </div>
                   )
                 })}
                 <BriefFiles files={files} change={changeFiles} pick={pick} disabled={busy || !!leave} />
-                <div className="sim-editor">
+                <div className="brief-model">
                   <span>Draft model · {chosen ? 'Selected' : 'Personal default'}</span>
                   {chosen && (
                     <button
@@ -438,6 +535,7 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
                   )}
                   <ProviderChoice
                     label="Draft"
+                    origin={chosen ? 'Selected for this draft' : 'Personal default'}
                     value={model}
                     simulated={[simulator]}
                     providers={installed}
@@ -465,43 +563,38 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
             )}
             {view === 'preview' && preview && (
               <>
-                <Capacity text={preview.text} models={[preview.model]} providers={installed} />
-                <strong>{destination(preview.model)} · One launch</strong>
-                <p>
-                  {isSimulated(preview.model)
-                    ? 'Local simulation. No external request.'
-                    : preview.model.startsWith('local:')
-                      ? 'Only this loopback server receives the request. Use a server you trust.'
-                      : 'This hosted request can consume credits. Model access is unverified.'}{' '}
-                  Text only. No tools or files.
-                </p>
+                <div className="request-purpose">
+                  <strong>{destination(preview.model)} · One launch</strong>
+                  <p>
+                    {isSimulated(preview.model)
+                      ? 'Local simulation. No external request.'
+                      : preview.model.startsWith('local:')
+                        ? 'Only this loopback server receives the request. Use a server you trust.'
+                        : 'This hosted request can consume credits. Model access is unverified.'}{' '}
+                    The request includes text only. Approval to create the project comes later.
+                  </p>
+                  <Capacity text={preview.text} models={[preview.model]} providers={installed} />
+                </div>
+                <FileSummary files={files} notes={excerpts} />
                 <label className="ws-field">
                   Initialization request
-                  <textarea readOnly rows={15} value={preview.text} />
+                  <textarea className="request-verbatim" readOnly rows={13} value={preview.text} />
                 </label>
-                <FileSummary files={files} />
               </>
             )}
-            {view !== 'edit' && !!omitted.length && (
-              <div className="brief-omitted">
-                <strong>Omitted from the request</strong>
-                {omitted.map((s) => (
-                  <div key={s.id}>
-                    {s.title || 'Untitled excerpt'} · {s.included ? 'Missing title or text' : 'Not selected'}
-                  </div>
-                ))}
-              </div>
-            )}
             {view === 'edit' && current && (
-              <fieldset className="dialog-stack" disabled={busy}>
-                <div className="ws-row">
-                  <strong>{destination(current.model)} · Proposed outline</strong>
+              <>
+                <div className="proposal-head">
+                  <strong>
+                    Proposed outline <span>· Unverified</span>
+                  </strong>
                   {versions.length > 1 && (
                     <label className="ws-field brief-version">
                       Draft version
                       <select
                         value={index}
                         onChange={(e) => {
+                          confirm(undefined)
                           select(Number(e.target.value))
                           fail('')
                         }}
@@ -509,39 +602,54 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
                         {versions.map((v, i) => (
                           <option key={v.id} value={i}>
                             Version {i + 1}
+                            {v.edited ? ' · Edited' : ''}
                           </option>
                         ))}
                       </select>
                     </label>
                   )}
+                  <details className="proposal-sources">
+                    <summary>Original request for this version</summary>
+                    <div className="dialog-stack">
+                      <strong>{destination(current.model)}</strong>
+                      <FileSummary files={current.files} notes={current.notes} outline={current.outline} />
+                      <textarea
+                        rows={7}
+                        className="request-verbatim"
+                        readOnly
+                        aria-label="Original initialization request"
+                        value={current.request}
+                      />
+                    </div>
+                  </details>
                 </div>
-                <details>
-                  <summary>Original request for this version</summary>
-                  <textarea
-                    rows={8}
-                    readOnly
-                    aria-label="Original initialization request"
-                    value={current.request}
-                  />
-                </details>
-                <FileSummary files={current.files} outline={current.outline} />
-                <small>
-                  Proposed claims and hypotheses are unverified. Check the evidence and edit the outline
-                  before approving.
-                </small>
                 {!!conflicts.length && (
-                  <div role="alert">
-                    The outline links to {conflicts.length} file excerpt(s) excluded from the project. Remove
-                    these links or regenerate with different file choices.
+                  <div role="alert" className="proposal-conflict">
+                    <span>
+                      The outline links to {conflicts.length}{' '}
+                      {current.files.some((f) => conflicts.includes(f.source.excerpt.id)) ? 'file ' : ''}excerpt
+                      {conflicts.length > 1 ? 's' : ''} excluded from the project. Remove these links or generate
+                      another version.
+                    </span>
                     <button
                       className="ws-btn"
                       onClick={() =>
-                        revise({
-                          sections: current.outline.sections.map((s) => ({
-                            ...s,
-                            sourceIds: s.sourceIds.filter((id) => !conflicts.includes(id)),
-                          })),
-                        })
+                        revise(
+                          {
+                            sections: current.outline.sections.map((s) => ({
+                              ...s,
+                              sourceIds: s.sourceIds.filter((id) => !conflicts.includes(id)),
+                            })),
+                          },
+                          {
+                            ...current.position,
+                            undo: {
+                              outline: current.outline,
+                              selected: current.position.selected ?? root!.id,
+                              label: 'link removal',
+                            },
+                          },
+                        )
                       }
                     >
                       Remove excluded links
@@ -550,84 +658,178 @@ export function AssistedProject({ initial, opened, close, manual }: Props) {
                 )}
                 <DraftEditor
                   key={current.id}
+                  position={current.position}
                   sources={current.sources}
                   outline={current.outline}
                   change={revise}
                 />
+              </>
+            )}
+            {view === 'install' && current && root && (
+              <fieldset disabled={busy} className="dialog-stack approval-review">
+                <div className="install-summary">
+                  <small>
+                    Version {index + 1}
+                    {edited ? ' · Edited' : ''} · {destination(current.model)}
+                  </small>
+                  <h3>{root.title}</h3>
+                  <p>{root.purpose}</p>
+                  <p>
+                    {size} · {tasks} {tasks === 1 ? 'unmarked task' : 'unmarked tasks'}. Claims and hypotheses
+                    remain unverified.
+                  </p>
+                </div>
                 {location}
-                {!!current.files.length && (
-                  <label className="ws-choice">
+                <FileSummary files={current.files} notes={current.notes} outline={current.outline} />
+                {(current.files.length > 0 || current.notes.some((n) => n.keep || n.included)) && (
+                  <label className="ws-choice approve-notes">
                     <input
                       type="checkbox"
                       checked={confirmed === current}
-                      disabled={!!conflicts.length}
+                      disabled={!folder.trim() || !!conflicts.length}
                       onChange={(e) => confirm(e.target.checked ? current : undefined)}
                     />
-                    I reviewed the outline and which file notes will be saved
+                    I reviewed the outline and which sources will be saved
                   </label>
                 )}
+                <p>
+                  Approval saves this version locally and discards the alternatives. It starts no tasks and makes no
+                  further model request.
+                </p>
               </fieldset>
             )}
-            {error && <p role="alert">{error}</p>}
-            <div className="ws-actions brief-actions">
-              <small aria-live="polite">
-                {calls} {calls === 1 ? 'launch' : 'launches'} ·{' '}
-                {running ? 'Generating…' : 'No project saved yet'}
-              </small>
+          </div>
+          <footer className="setup-footer">
+            {error && (
+              <p role="alert" tabIndex={0}>
+                {error}
+                {view === 'install' && ' Your draft is still here.'}
+              </p>
+            )}
+            {message && <p role="status">{message}</p>}
+            <div className="brief-actions">
+              <div className="setup-consequence">
+                <strong title={view === 'install' ? folder : summary}>
+                  {view === 'install' ? <bdi dir="ltr">{folder.trim() || 'Choose a project folder'}</bdi> : summary}
+                </strong>
+                <small aria-live="polite">
+                  {calls} {calls === 1 ? 'launch' : 'launches'} ·{' '}
+                  {stopping
+                    ? 'Canceling…'
+                    : running
+                      ? 'Generating…'
+                      : view === 'install'
+                        ? 'Save locally only'
+                        : 'No project saved yet'}
+                </small>
+              </div>
               {running ? (
-                <button className="ws-btn" onClick={cancel}>
-                  <LoaderCircle className="spin" /> Cancel generation
+                <button className="ws-btn" disabled={stopping} onClick={cancel}>
+                  <LoaderCircle aria-hidden className="spin" /> Cancel generation
                 </button>
               ) : (
                 <>
-                  {view !== 'brief' && (
+                  {view === 'edit' && current && (
+                    <button
+                      className="ws-btn danger quiet"
+                      disabled={busy}
+                      onClick={() => (current.edited ? setLeave('discard') : discard())}
+                    >
+                      Discard draft
+                    </button>
+                  )}
+                  {view === 'brief' && (
+                    <button className="ws-btn" disabled={busy} onClick={dismiss}>
+                      Cancel
+                    </button>
+                  )}
+                  {(view === 'preview' || view === 'edit') && (
                     <button className="ws-btn" disabled={busy} onClick={back}>
-                      <ArrowLeft /> Back to brief
+                      <ArrowLeft aria-hidden /> Back to brief
+                    </button>
+                  )}
+                  {view === 'install' && (
+                    <button className="ws-btn" disabled={busy} onClick={dismiss}>
+                      <ArrowLeft aria-hidden /> Back to draft
                     </button>
                   )}
                   {view === 'brief' && (
                     <button
                       className="ws-btn primary"
-                      disabled={busy || !!blocked || !title.trim() || !question.trim()}
+                      disabled={busy || !!blocked || invalid || !title.trim() || !question.trim()}
                       onClick={review}
                     >
-                      Preview request <ArrowRight />
+                      Preview request <ArrowRight aria-hidden />
                     </button>
                   )}
                   {view === 'preview' && (
-                    <button className="ws-btn primary" onClick={generate}>
+                    <button className="ws-btn primary" disabled={busy} onClick={generate}>
                       {versions.length ? 'Regenerate draft' : 'Generate draft'}
                     </button>
                   )}
                   {view === 'edit' && current && (
-                    <>
-                      <button
-                        className="ws-btn"
-                        disabled={busy}
-                        onClick={() => {
-                          release(current.id)
-                          setVersions(versions.filter((v) => v !== current))
-                          select(0)
-                          back()
-                        }}
-                      >
-                        Discard draft
-                      </button>
-                      <button
-                        className="ws-btn primary"
-                        disabled={busy || !folder.trim() || !!needsConfirmation || !!conflicts.length}
-                        onClick={approve}
-                      >
-                        Approve project
-                      </button>
-                    </>
+                    <button
+                      className="ws-btn primary"
+                      disabled={busy || !!conflicts.length}
+                      onClick={() => {
+                        fail('')
+                        confirm(undefined)
+                        setView('install')
+                      }}
+                    >
+                      Review installation <ArrowRight aria-hidden />
+                    </button>
+                  )}
+                  {view === 'install' && current && (
+                    <button
+                      className="ws-btn primary"
+                      disabled={busy || !folder.trim() || !!needsConfirmation || !!conflicts.length}
+                      onClick={approve}
+                    >
+                      Approve project
+                    </button>
                   )}
                 </>
               )}
             </div>
-          </>
-        )}
-      </div>
-    </Modal>
+          </footer>
+        </div>
+      </Modal>
+      {leave && (
+        <Modal
+          title={
+            leave === 'manual'
+              ? 'Return to manual creation?'
+              : leave === 'discard'
+                ? 'Discard this version?'
+                : 'Discard this brief?'
+          }
+          close={() => setLeave(undefined)}
+        >
+          <div className="dialog-stack">
+            <p>
+              {leave === 'close'
+                ? 'The brief and all draft versions will be lost.'
+                : leave === 'manual'
+                  ? 'Keep the name, question, folder and files marked Keep in project. All other material and draft versions will be lost.'
+                  : 'All edits to this version will be lost. The brief and other versions will remain.'}
+            </p>
+            <div className="ws-actions">
+              <button
+                className="ws-btn danger"
+                onClick={() =>
+                  leave === 'close' ? close() : leave === 'discard' ? discard() : manual(manualFields)
+                }
+              >
+                {leave === 'close' ? 'Discard all' : leave === 'discard' ? 'Discard version' : 'Continue manually'}
+              </button>
+              <button className="ws-btn primary" data-focus onClick={() => setLeave(undefined)}>
+                Keep editing
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </>
   )
 }

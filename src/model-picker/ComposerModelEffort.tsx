@@ -1,12 +1,22 @@
 // Adapted from T3 Code v0.1.16, chat/ComposerModelEffort.tsx.
 // Copyright (c) 2026 T3 Tools Inc. See THIRD_PARTY_NOTICES.md.
-import { Check, LockKeyhole, Zap } from 'lucide-react'
+import { Check, LockKeyhole, SlidersHorizontal, Zap } from 'lucide-react'
 import type { KeyboardEvent } from 'react'
+import { Popover } from '@base-ui/react/popover'
 import type { ModelInfo } from '../platform/desktop'
+import { EffortGlyph } from './EffortGlyph'
 import { effortLabel, options, parse, unsupported } from './choices'
 
 function moveBetweenRows(e: KeyboardEvent, previous: string, next: string) {
-  if (e.key !== previous && e.key !== next) return
+  if (
+    e.nativeEvent.isComposing ||
+    e.altKey ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.shiftKey ||
+    (e.key !== previous && e.key !== next)
+  )
+    return
   e.preventDefault()
   const rows = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role=radio]'))
   const from = rows.indexOf(document.activeElement as HTMLButtonElement)
@@ -15,7 +25,7 @@ function moveBetweenRows(e: KeyboardEvent, previous: string, next: string) {
   target?.click()
 }
 
-function ColumnRow(props: { label: string; selected: boolean; onPick: () => void }) {
+function ColumnRow(props: { count: number; index: number; label: string; selected: boolean; onPick: () => void }) {
   return (
     <button
       type="button"
@@ -26,6 +36,7 @@ function ColumnRow(props: { label: string; selected: boolean; onPick: () => void
       className="model-option-row"
       onClick={props.onPick}
     >
+      <EffortGlyph count={props.count} filled={props.index} />
       <span>{props.label}</span>
       {props.selected && <Check size={14} aria-hidden />}
     </button>
@@ -63,9 +74,12 @@ export function EffortColumn({ value, info, onChange }: Props) {
         <span title={model}>{info?.name || model}</span>
       </div>
       {stale ? (
-        <button className="model-option-row" type="button" onClick={() => onChange(base)}>
-          Reset model options
-        </button>
+        <div className="model-empty">
+          <p>These saved options are unavailable for this model.</p>
+          <button className="ws-btn" type="button" onClick={() => onChange(base)}>
+            Reset model options
+          </button>
+        </div>
       ) : info?.efforts.length ? (
         <div
           role="radiogroup"
@@ -73,9 +87,11 @@ export function EffortColumn({ value, info, onChange }: Props) {
           className="model-levels"
           onKeyDown={(e) => moveBetweenRows(e, 'ArrowUp', 'ArrowDown')}
         >
-          {['', ...info.efforts].map((level) => (
+          {['', ...info.efforts].map((level, index) => (
             <ColumnRow
               key={level}
+              count={info.efforts.length}
+              index={index}
               label={level ? effortLabel(level) : 'Provider default'}
               selected={effort === level}
               onPick={() => onChange(base + options(level, priority))}
@@ -83,17 +99,29 @@ export function EffortColumn({ value, info, onChange }: Props) {
           ))}
         </div>
       ) : (
-        <div className="model-empty">{model ? 'No effort levels' : 'Choose a model'}</div>
+        <div className="model-empty">
+          {!model
+            ? 'Choose a model'
+            : info
+              ? 'No effort levels'
+              : parse(value).provider === 'sim'
+                ? 'Simulation runs locally.'
+                : 'Manual ID · Options unavailable'}
+        </div>
       )}
     </>
   )
 }
 
-export function PickerFooter({ value, info, onChange, close }: Props & { close: () => void }) {
+export function PickerFooter({ value, info, onChange, adjust }: Props & { adjust?: () => void }) {
   const { base, effort, priority } = parse(value)
   return (
     <div className="model-footer">
-      {info?.priority && !unsupported(value, info) ? (
+      {adjust ? (
+        <button type="button" className="ws-btn quiet compact" onClick={adjust}>
+          <SlidersHorizontal size={16} aria-hidden /> Model options
+        </button>
+      ) : info?.priority && !unsupported(value, info) ? (
         <>
           <div
             role="radiogroup"
@@ -120,9 +148,9 @@ export function PickerFooter({ value, info, onChange, close }: Props & { close: 
           Text only
         </span>
       )}
-      <button className="model-done" type="button" onClick={close}>
+      <Popover.Close className="model-done" type="button">
         Done
-      </button>
+      </Popover.Close>
     </div>
   )
 }

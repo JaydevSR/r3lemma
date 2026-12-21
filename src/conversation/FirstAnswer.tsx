@@ -41,10 +41,10 @@ export function FirstAnswer({
   }
   return (
     <Modal title="Ways to start" close={close}>
-      <div className="dialog-stack">
+      <div className="dialog-stack first-steps">
         <p>
-          Your question and attachments stay here while you decide. Use Save locally in the question box to
-          keep a private copy without a model.
+          Your question and attachments stay here while you decide. Use Save locally in the question box to keep a
+          private copy without a model.
         </p>
         <div>
           <button data-focus className="ws-btn" onClick={() => open('example')}>
@@ -57,8 +57,8 @@ export function FirstAnswer({
             Use my agent
           </button>
           <p>
-            {!hasQuestion && 'Write a question first. '}Review your question and excerpts before copying to
-            the system clipboard. You choose where to paste them. Return here and use Paste answer.
+            {!hasQuestion && 'Write a question first. '}Review your question and excerpts before copying to the
+            system clipboard. You choose where to paste them. Return here and use Paste answer.
           </p>
         </div>
         <div>
@@ -66,8 +66,8 @@ export function FirstAnswer({
             Connect a model
           </button>
           <p>
-            Check a provider, choose a model and return to your draft. Send shares the previewed request with
-            that destination. Charges may apply.
+            Check a provider, choose a model and return to your draft. Send shares the previewed request with that
+            destination. Charges may apply.
           </p>
         </div>
         {connecting && (

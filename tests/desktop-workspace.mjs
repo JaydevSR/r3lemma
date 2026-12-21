@@ -1,13 +1,25 @@
 import assert from 'node:assert/strict'
+import { connections, compactPicker, composition, controls, layers, frame } from './workspace/appearance.mjs'
 import { regression, actions, find, travel, outline, keys } from './workspace/navigation.mjs'
-import { personal, shelf, layout, presets, portable } from './workspace/preferences.mjs'
-import { sources, ask, recall, parked, paste, prompts } from './workspace/composer.mjs'
-import { kept, budget, omissions } from './workspace/requests.mjs'
-import { evidence, comparison, checklist, presentation } from './workspace/review.mjs'
+import { offlineReview } from './workspace/presentation.mjs'
+import { planBatch } from './workspace/plan.mjs'
+import { reviewPaths, pinnedDecision, reviewQueue } from './workspace/decisions.mjs'
+import { readingPreview, personal, shelf, layout, presets, portable } from './workspace/preferences.mjs'
+import { insertions, sources, materials, ask, recall, parked, paste, prompts } from './workspace/composer.mjs'
+import { kept, budget, omissions, savedReply } from './workspace/requests.mjs'
+import {
+  evidence,
+  recheckEvidence,
+  comparison,
+  comparisonReading,
+  checklist,
+  presentation,
+} from './workspace/review.mjs'
 import { paired, pairRecovery, pairChanges, pairInFlight, pairPassage } from './workspace/paired.mjs'
-import { tables, manual, assisted } from './workspace/sources.mjs'
-import { math, csv, pdf, passage } from './workspace/reading.mjs'
-import { alerts, usage, first } from './workspace/activity.mjs'
+import { tables, records, manual, locations, assisted, reviewChoices } from './workspace/sources.mjs'
+import { readingAnchor, passageReturn, math, csv, pdf, passage, paperReview } from './workspace/reading.mjs'
+import { treeMap, deepTree, inspector, graphMap, referenceLibrary } from './workspace/maps.mjs'
+import { alerts, usage, runDelivery, first } from './workspace/activity.mjs'
 
 export async function testWorkspace(launch, quit) {
   const requested = process.argv
@@ -15,32 +27,58 @@ export async function testWorkspace(launch, quit) {
     ?.slice(8)
     .split(',')
   const suites = {
+    controls,
+    composition,
+    compactPicker,
+    connections,
+    layers,
+    frame,
     regression,
     actions,
     personal,
+    readingPreview,
     find,
     travel,
     outline,
     keys,
     shelf,
     layout,
+    treeMap,
+    deepTree,
+    inspector,
+    graphMap,
+    referenceLibrary,
     presets,
     sources,
+    materials,
     ask,
     recall,
     parked,
     budget,
     paste,
     prompts,
+    insertions,
     evidence,
+    recheckEvidence,
+    reviewPaths,
+    reviewQueue,
+    pinnedDecision,
+    planBatch,
     tables,
+    records,
     alerts,
     usage,
+    runDelivery,
     first,
     manual,
+    locations,
     math,
+    readingAnchor,
+    passageReturn,
     pdf,
+    paperReview,
     comparison,
+    comparisonReading,
     paired,
     pairRecovery,
     pairChanges,
@@ -48,10 +86,13 @@ export async function testWorkspace(launch, quit) {
     pairPassage,
     checklist,
     presentation,
+    offlineReview,
     portable,
     kept,
     omissions,
+    savedReply,
     assisted,
+    reviewChoices,
     csv,
     passage,
   }

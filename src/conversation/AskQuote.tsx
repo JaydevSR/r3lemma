@@ -50,6 +50,7 @@ export function AskQuote({
 }
 
 export function PriorQuotes({
+  review,
   draft,
   preview,
   turns,
@@ -58,6 +59,7 @@ export function PriorQuotes({
   draft: Draft
   preview?: ChatPreview
   turns: Turn[]
+  review: (id: string) => void
   history: Simulation[]
 }) {
   const removed = Object.entries(draft.quotes ?? {}).filter(
@@ -69,8 +71,7 @@ export function PriorQuotes({
       {turns
         .filter((t) => {
           if (!preview.record.history.includes(t.id)) return false
-          const reply =
-            t.externalAnswer ?? history.find((run) => run.id === t.runs.at(-1))?.attempts[0]?.response
+          const reply = t.externalAnswer ?? history.find((run) => run.id === t.runs.at(-1))?.attempts[0]?.response
           return removed.some(
             ([, q]) => t.question.includes(q.quote) || (typeof reply === 'string' && reply.includes(q.quote)),
           )
@@ -78,15 +79,7 @@ export function PriorQuotes({
         .map((t) => (
           <div key={t.id} className="conversation-note">
             Earlier exchange still contains the quote ·{' '}
-            <button
-              className="ins-text"
-              onClick={() => {
-                const control = document.getElementById('context-' + t.id)
-                const details = control?.closest('details')
-                if (details) details.open = true
-                control?.focus()
-              }}
-            >
+            <button className="request-link" type="button" onClick={() => review(t.id)}>
               {t.question.slice(0, 100)}
             </button>
           </div>

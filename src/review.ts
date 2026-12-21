@@ -14,9 +14,7 @@ export type Dependency = {
 }
 export type Assessment = { claim: string; assumptions: string; limits: string; inputs: Dependency[] }
 export function assessment(i: Item): Assessment {
-  return (
-    i.assessment ?? { claim: i.kind === 'Result' ? i.summary : '', assumptions: '', limits: '', inputs: [] }
-  )
+  return i.assessment ?? { claim: i.kind === 'Result' ? i.summary : '', assumptions: '', limits: '', inputs: [] }
 }
 export function material(i: Item) {
   const a = assessment(i)
@@ -58,7 +56,7 @@ export function dependency(source: Item, locator: string, quote: string, link?: 
     link: link && { ...link },
   }
 }
-export function saveAssessment(p: Project, id: string, next: Assessment) {
+export function saveAssessment(p: Project, id: string, next: Assessment, eventId = uid()) {
   const item = p.items.find((i) => i.id === id)!
   const before = assessment(item)
   item.history.unshift({
@@ -73,6 +71,7 @@ export function saveAssessment(p: Project, id: string, next: Assessment) {
         .filter(Boolean)
         .join('\n'),
     ),
+    id: eventId,
     assessment: before,
     versions: item.inputVersions,
   })

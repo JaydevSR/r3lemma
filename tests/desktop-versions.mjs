@@ -52,7 +52,7 @@ function controls(page) {
     await inspector.waitFor({ state: 'hidden' })
   }
   async function record(file) {
-    await inspector.getByLabel('File to record').fill(file)
+    await inspector.getByRole('textbox', { name: 'File to record', exact: true }).fill(file)
     await button('Record version').click()
     await saved()
   }
@@ -131,11 +131,21 @@ export async function testVersions(page, directory) {
   await open('finding')
   await expect('Input Simulation table', 'Changed since recorded')
   await inspector.locator('.iv-flag').filter({ hasText: '1 needs review' }).waitFor()
+  const changed = row('Input Simulation table')
+  await changed.getByText('Compare file identifiers').click()
+  assert.deepEqual(
+    await changed.locator('.iv-hash code').allTextContents(),
+    [first, second].map((s) => createHash('sha256').update(s).digest('hex')),
+  )
+  assert.match(await changed.innerText(), /Historical file contents are unavailable/)
+  await changed.getByText('Compare file identifiers').click()
   await inspector.locator('.ins-block').getByText(wording, { exact: false }).waitFor()
   await use(short(second), 'Simulation table')
   await expect('Input Simulation table', 'Matches current file')
   await button('History').click()
   await inspector
+    .getByRole('region', { name: 'History', exact: true })
+    .locator('.ins-entry')
     .getByText('Previously managed/versions/table.csv · SHA-256 ' + short(first), { exact: false })
     .waitFor()
   await button('Overview').click()
@@ -152,7 +162,7 @@ export async function testVersions(page, directory) {
   await open('finding')
   await expect('Input Simulation table', 'Changed since recorded')
   await expect('Input Difference calculation', 'File unavailable')
-  await row('Input Difference calculation').getByText(short(code)).waitFor()
+  await row('Input Difference calculation').getByText(short(code), { exact: true }).waitFor()
   await inspector.locator('.iv-flag').filter({ hasText: '2 need review' }).waitFor()
   await inspector.locator('.ins-block').getByText(wording, { exact: false }).waitFor()
   await inspector.locator('.iv-flag').scrollIntoViewIfNeeded()
@@ -168,12 +178,14 @@ export async function checkVersionsReopened(page, directory) {
   await button('Knowledge graph', page).click()
   await open('finding')
   await expect('Input Simulation table', 'Changed since recorded')
-  await row('Input Simulation table').getByText(short(second)).waitFor()
+  await row('Input Simulation table').getByText(short(second), { exact: true }).waitFor()
   await expect('Input Difference calculation', 'File unavailable')
-  await row('Input Difference calculation').getByText(short(code)).waitFor()
+  await row('Input Difference calculation').getByText(short(code), { exact: true }).waitFor()
   await inspector.locator('.ins-block').getByText(wording, { exact: false }).waitFor()
   await button('History').click()
   await inspector
+    .getByRole('region', { name: 'History', exact: true })
+    .locator('.ins-entry')
     .getByText('Previously managed/versions/table.csv · SHA-256 ' + short(first), { exact: false })
     .waitFor()
   await button('Overview').click()
@@ -182,6 +194,9 @@ export async function checkVersionsReopened(page, directory) {
   await writeFile(script, code)
   await button('Check files').click()
   await expect('Input Difference calculation', 'Matches current file')
+  await row('Input Difference calculation')
+    .getByText(/Recorded bytes restored/)
+    .waitFor()
   await row('Input Difference calculation')
     .getByText('Git ' + git(repo, 'rev-parse', 'HEAD').slice(0, 10))
     .waitFor()
@@ -198,7 +213,7 @@ export async function checkVersionsReopened(page, directory) {
 
   await button(`Result · ${other}`, page.locator('.kg-viewport')).click()
   await expect('Input Simulation table', 'Matches current file')
-  await row('Input Simulation table').getByText(short(first)).waitFor()
+  await row('Input Simulation table').getByText(short(first), { exact: true }).waitFor()
   await close()
   await open('dataset')
   await expect('Version ' + short(second), 'Changed since recorded')

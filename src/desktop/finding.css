@@ -1,0 +1,108 @@
+/* This sheet is also embedded verbatim in the standalone record by handoff.rs.
+   All rules are scoped. Keep the document independent of the app and network. */
+.finding-record {
+  color-scheme: light;
+  --record-rule: #dde3ed;
+  --record-accent: #1b3caa;
+  --record-secondary: #48566f;
+  box-sizing: border-box;
+  background: #fff;
+  color: #17233c;
+  font:
+    1.0625rem/1.6 'Segoe UI',
+    system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+  font-variant-numeric: lining-nums tabular-nums;
+  text-align: start;
+}
+body.finding-record {
+  max-width: 48em;
+  margin: clamp(24px, 6vw, 64px) auto;
+  padding-inline: clamp(16px, 5vw, 48px);
+}
+.finding-record header,
+.finding-record footer {
+  font-size: 0.875em;
+  line-height: 1.5;
+}
+.finding-record header {
+  border-top: 3px solid currentColor;
+  color: var(--record-accent);
+  padding-top: 0.75em;
+  font-weight: 600;
+}
+.finding-record h1,
+.finding-record h2,
+.finding-record p {
+  margin: 0;
+  white-space: pre-wrap;
+  tab-size: 4;
+}
+.finding-record h1 {
+  margin-block: 0.5em 0.875em;
+  font:
+    400 2em/1.2 Georgia,
+    'Times New Roman',
+    serif;
+  text-wrap: pretty;
+}
+.finding-record section {
+  border-top: 1px solid var(--record-rule);
+  padding-block: 1em;
+}
+.finding-record h2 {
+  color: var(--record-secondary);
+  font-size: 0.875em;
+  font-weight: 600;
+  line-height: 1.4;
+  margin-bottom: 0.4em;
+}
+.finding-record p {
+  font: inherit;
+  color: inherit;
+}
+.finding-record footer {
+  padding-top: 1em;
+  border-top: 1px solid var(--record-rule);
+  color: var(--record-secondary);
+}
+@media (max-width: 500px) {
+  .finding-record h1 {
+    font-size: 1.65em;
+  }
+}
+@media (forced-colors: active) {
+  .finding-record {
+    --record-rule: CanvasText;
+    --record-secondary: CanvasText;
+    --record-accent: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+}
+@media print {
+  .finding-record,
+  body.finding-record {
+    margin: 0;
+    padding: 0;
+    max-width: none;
+    font-size: 12pt;
+    --record-rule: #888;
+    --record-secondary: #222;
+    --record-accent: #111;
+    color: #111;
+  }
+  .finding-record header,
+  .finding-record h1,
+  .finding-record h2 {
+    break-after: avoid;
+  }
+  .finding-record p {
+    widows: 3;
+    orphans: 3;
+  }
+  .finding-record footer {
+    break-inside: avoid;
+  }
+}

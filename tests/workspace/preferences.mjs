@@ -452,3 +452,113 @@ export async function portable(launch, quit) {
     'Passed display-only file export, no clobber, independent narrow profile, invalid values, preview, naming and separate store/apply.',
   )
 }
+
+export async function readingPreview(launch, quit) {
+  const app = await launch(true)
+  const { page } = app
+  const p = await seed(app)
+  const sample = page.locator('.reading-preview')
+  const answer = page.locator('.turn .answer').first()
+  const original = await answer.evaluate((el) => [getComputedStyle(el).fontSize, el.innerText, el.offsetWidth])
+  const stored = () => page.evaluate(() => localStorage.getItem('r3lemma.display'))
+  const saved = await stored()
+  await button(page, 'Settings').click()
+  const search = page.getByRole('searchbox', { name: 'Search settings' })
+  assert.ok(await focused(search))
+  await search.fill('nowhere-]')
+  await page.getByText('No matching settings.').waitFor()
+  await search.press('Escape')
+  assert.equal(await search.inputValue(), '')
+  await search.fill('larger text')
+  await search.dispatchEvent('compositionstart')
+  await search.press('Enter')
+  assert.equal(await sample.count(), 0)
+  await search.dispatchEvent('compositionend')
+  await search.press('Enter')
+  const size = page.getByLabel('Reading size')
+  const width = page.getByLabel('Column width')
+  const contrast = page.getByLabel('Stronger contrast')
+  await size.waitFor()
+  assert.ok(await focused(size))
+  for (const n of [13, 15, 17, 19, 22]) {
+    await size.selectOption(String(n))
+    assert.equal(await sample.evaluate((el) => getComputedStyle(el).fontSize), n + 'px')
+  }
+  for (const n of [720, 900, 1200, 560]) {
+    await width.selectOption(String(n))
+    assert.equal(await sample.locator('> div').evaluate((el) => getComputedStyle(el).maxWidth), n + 'px')
+  }
+  await contrast.check()
+  assert.ok(
+    await sample.evaluate(
+      (el) => el.dataset.contrast === 'true' && document.documentElement.dataset.contrast !== 'true',
+    ),
+  )
+  assert.deepEqual(
+    await answer.evaluate((el) => [getComputedStyle(el).fontSize, el.innerText, el.offsetWidth]),
+    original,
+  )
+  const sensor = await page.context().newCDPSession(page)
+  const resize = async (width) =>
+    sensor.send('Emulation.setDeviceMetricsOverride', { width, height: 520, mobile: false, deviceScaleFactor: 1 })
+  await resize(680)
+  const actions = async () => {
+    assert.ok(
+      await page.locator('.reading-options .ws-actions button').evaluateAll(
+        (all) =>
+          all.length === 3 &&
+          all.every((el) => {
+            const r = el.getBoundingClientRect()
+            return (
+              r.bottom <= innerHeight &&
+              r.left >= 0 &&
+              r.right <= innerWidth &&
+              el.contains(document.elementFromPoint(r.x + 5, r.bottom - 4))
+            )
+          }),
+      ),
+    )
+  }
+  await actions()
+  await page.keyboard.press('Tab')
+  assert.ok(await focused(sample))
+  await sample.press('End')
+  await page.waitForFunction(() => document.querySelector('.reading-preview').scrollTop > 0)
+  await sample.press('Tab')
+  assert.ok(await focused(sample.locator('p')))
+  await page.keyboard.press('Tab')
+  assert.ok(await focused(sample.locator('pre')))
+  await page.keyboard.press('Tab')
+  assert.ok(await focused(button(page, 'Reset reading')))
+  await actions()
+  await button(page, 'Cancel preview').press('Enter')
+  assert.equal(await size.inputValue(), '15')
+  assert.equal(await width.inputValue(), '720')
+  assert.equal(await contrast.isChecked(), false)
+  await page.evaluate(() => {
+    window.savedWrite = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'r3lemma.display') throw new DOMException('Full', 'QuotaExceededError')
+      return window.savedWrite.call(this, key, value)
+    }
+  })
+  await size.selectOption('22')
+  await button(page, 'Apply reading').click()
+  await page.getByText(/Could not save this preference/).waitFor()
+  await actions()
+  assert.equal(await stored(), saved)
+  assert.equal(await answer.evaluate((el) => getComputedStyle(el).fontSize), original[0])
+  await page.evaluate(() => {
+    Storage.prototype.setItem = window.savedWrite
+  })
+  await button(page, 'Back to settings').click()
+  await search.waitFor()
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Search settings')
+  await search.press('Escape')
+  await sensor.detach()
+  assert.equal((await history(page, p.id)).length, 1)
+  await quit()
+  console.log(
+    'Passed preview scope, five text sizes, four widths, IME, empty search, keyboard sample scroll, fixed 680 × 520 footer, Cancel and failed Apply.',
+  )
+}

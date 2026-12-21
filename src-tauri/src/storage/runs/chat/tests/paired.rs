@@ -16,6 +16,33 @@ fn next(store: &Storage, preview: &ComparisonPreview) -> Result<ComparisonPrevie
 }
 
 #[test]
+fn paused_review_keeps_the_inputs_but_consumes_the_approval() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Storage::new(dir.path().into());
+    let a = review(&s, &request(), "Sim Analyst");
+    let withdraw =
+        |p: &ComparisonPreview| s.withdraw_second(p.comparison_id.clone(), p.approval.clone());
+    assert!(withdraw(&a).is_err());
+    let first = approve(&s, &a).unwrap().run;
+    advance(&s, &first);
+    let b = next(&s, &a).unwrap();
+    assert!(withdraw(&a).is_err());
+    withdraw(&b).unwrap();
+    assert!(withdraw(&b).is_err());
+    assert!(approve(&s, &b).is_err());
+    let resumed = next(&s, &a).unwrap();
+    assert_eq!(a.preview.text, resumed.preview.text);
+    assert_ne!(b.approval, resumed.approval);
+    assert!(withdraw(&b).is_err());
+    assert!(approve(&s, &b).is_err());
+    assert_eq!(s.run_history(first.project_id.clone()).unwrap().len(), 1);
+    let second = approve(&s, &resumed).unwrap().run;
+    assert!(approve(&s, &resumed).is_err());
+    advance(&s, &second);
+    assert_eq!(s.run_history(first.project_id).unwrap().len(), 2);
+}
+
+#[test]
 fn one_approval_per_launch_and_no_approval_in_saved_work() {
     let dir = tempfile::tempdir().unwrap();
     let s = Storage::new(dir.path().into());

@@ -43,7 +43,7 @@ export function useDesktopFileDrop() {
         gesture === receiver() &&
         gesture.element.isConnected &&
         !gesture.element.closest('[inert]') &&
-        (!modalOpen() || (dialog?.contains(gesture.element) && !document.querySelector('.model-popup')))
+        (!modalOpen() || (dialog?.contains(gesture.element) && !document.querySelector('.ws-popup:not([inert])')))
       const inside = !!(valid && gesture?.element.contains(under))
       if (payload.type === 'drop') {
         const owner = gesture
@@ -64,6 +64,7 @@ export function useDesktopFileDrop() {
         : valid
           ? 'Move to the outlined area to review files locally'
           : 'Files can’t be dropped here'
+      hint.dataset.state = inside ? 'inside' : valid ? 'outside' : 'blocked'
       if (hint.parentElement !== host) host.appendChild(hint)
       if (hint.textContent !== text) hint.textContent = text
     })

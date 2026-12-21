@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { LoaderCircle, Square } from 'lucide-react'
+import { LoaderCircle, Pause, Square } from 'lucide-react'
 import { Modal } from '../Dialogs'
 import { choiceError, destination, isSimulated, ProviderChoice, useProviders } from '../ProviderChoice'
 import { Usage } from '../Usage'
@@ -47,9 +47,11 @@ function Inputs({
   const exchanges = new Map(project?.journal.turns.map((t) => [t.id, t.question]))
   const excerpts = new Map(draft.request.input.excerpts.map((e) => [e.id, e.title]))
   return (
-    <div className="dialog-stack">
+    <div className="dialog-stack reviewed-pair">
       <strong>{second ? 'Review the second request' : 'Review the first request'}</strong>
-      <div className="comparison-question">{draft.request.input.question}</div>
+      <div className="comparison-question" tabIndex={0}>
+        {draft.request.input.question}
+      </div>
       <small>
         {requestSummary(preview.record)} · {new TextEncoder().encode(preview.text).length.toLocaleString()} of{' '}
         {preview.limit.toLocaleString()} bytes
@@ -78,14 +80,13 @@ function Inputs({
           {omissions.map((row) => (
             <div key={row.kind + row.id}>
               {row.kind === 'exchange' ? 'Exchange' : 'Excerpt'} ·{' '}
-              {(row.kind === 'exchange' ? exchanges : excerpts).get(row.id)?.slice(0, 120) ??
-                row.id.slice(0, 8)}{' '}
+              {(row.kind === 'exchange' ? exchanges : excerpts).get(row.id)?.slice(0, 120) ?? row.id.slice(0, 8)}{' '}
               <OmissionNote row={row} recorded />
             </div>
           ))}
         </details>
       )}
-      <pre className="ws-quote" tabIndex={0} aria-label="Exact request">
+      <pre className="ws-quote" tabIndex={0} role="region" aria-label="Exact request">
         {preview.text}
       </pre>
       <small>
@@ -103,7 +104,11 @@ export function FreshComparison({
   project,
   session,
   close,
+  paused,
+  pause,
 }: {
+  paused: boolean
+  pause: (value: { project: string; first: string }) => void
   draft: ComparisonDraft
   project?: Project
   session: Session
@@ -138,8 +143,13 @@ export function FreshComparison({
   }
   useEffect(() => release, [draft])
   useLayoutEffect(() => {
-    focus.current?.focus()
-  }, [stage, working, problem])
+    if (paused) return
+    const node = focus.current
+    if (node) {
+      node.scrollTop = 0
+      node.focus({ preventScroll: true })
+    }
+  }, [stage, working, problem, paused])
 
   async function commit(operation: () => Promise<void>) {
     if (submitting.current) return
@@ -191,6 +201,17 @@ export function FreshComparison({
     release()
     close()
   }
+  // A paused review holds the in-memory plan while its original grant lasts.
+  // Resume always starts before review, including when a preview was open.
+  function pauseReview() {
+    if (!first || working || finished || first.state !== 'Completed') return
+    void commit(async () => {
+      if (ticket) await desktop.withdrawSecond(ticket)
+      change({ kind: 'sent', run: first })
+      pause({ project: first.projectId, first: first.id })
+    })
+  }
+  if (paused) return null
   if (finished && project) {
     return (
       <CompareAnswers
@@ -204,91 +225,109 @@ export function FreshComparison({
   }
 
   return (
-    <Modal title="Compare new answers" close={busy ? undefined : dismiss}>
-      <div className="dialog-stack fresh-comparison" data-busy={busy}>
-        <div ref={focus} tabIndex={-1} role="status">
-          {working ? (
-            <strong>
-              <LoaderCircle className="spin" size={14} /> Waiting for the {second ? 'second' : 'first'}{' '}
-              answer…
-            </strong>
+    <Modal title="Compare new answers" close={busy ? undefined : first && !working ? pauseReview : dismiss}>
+      <div className="dialog-stack material-box fresh-comparison" data-busy={busy}>
+        <div className="dialog-stack material-scroll" ref={focus} tabIndex={-1}>
+          <div role="status">
+            {working ? (
+              <strong>
+                <LoaderCircle className="spin" size={14} /> Waiting for the {second ? 'second' : 'first'} answer…
+              </strong>
+            ) : first ? (
+              <strong>First answer saved. The second call needs its own approval.</strong>
+            ) : (
+              <p>
+                {comparisonCost(draft.request.model, model)} Approve each separately. Both destinations receive the
+                same reviewed inputs. Challenge shares the original reply for critique.
+              </p>
+            )}
+          </div>
+          <div className="comparison-destinations">
+            <div data-current={!first || (working && !second)}>
+              <strong>A · First</strong>
+              <span>{label(ticket?.firstModel ?? draft.request.model)}</span>
+              <small>
+                {first
+                  ? first.state === 'Working' && activity.error
+                    ? 'Saving paused'
+                    : first.state
+                  : ticket
+                    ? 'Waiting for approval'
+                    : 'Review required'}
+              </small>
+            </div>
+            <div data-current={!!first && (!working || !!second)}>
+              <strong>B · Second</strong>
+              {stage.kind === 'choose' && !problem && (
+                <ProviderChoice
+                  value={model}
+                  providers={providers}
+                  label="Second answer"
+                  simulated={['Sim Analyst']}
+                  onChange={choose}
+                />
+              )}
+              {model && stage.kind !== 'choose' && <span>{label(ticket?.secondModel ?? model)}</span>}
+              <small>
+                {second
+                  ? activity.error
+                    ? 'Saving paused'
+                    : second.state
+                  : first && ticket
+                    ? 'Waiting for approval'
+                    : 'Separate review required'}
+              </small>
+              {ticket && !first && <small>Request allowance · {ticket.secondLimit.toLocaleString()} bytes</small>}
+            </div>
+          </div>
+          {problem ? (
+            <p role="alert">{problem} Review the draft before starting another comparison.</p>
+          ) : working ? (
+            <>
+              <p>Closing leaves this call running. Its reply will be saved here. No further calls will start.</p>
+              {activity.error && (
+                <div role="alert">
+                  {activity.error}{' '}
+                  {!activity.stopping && <p>Retry saving keeps this reply without making another call.</p>}
+                </div>
+              )}
+            </>
+          ) : ticket ? (
+            <Inputs ticket={ticket} second={!!first} draft={draft} project={project} />
           ) : first ? (
-            <strong>First answer saved. The second call needs its own approval.</strong>
+            <>
+              <p>
+                You can finish here or review the original request for the second destination. {secondCost(model)}
+              </p>
+              {typeof first.attempts[0]?.response === 'string' && (
+                <details>
+                  <summary>Read first answer</summary>
+                  <div className="ws-quote" tabIndex={0}>
+                    {first.attempts[0].response}
+                  </div>
+                </details>
+              )}
+              <Usage run={first} />
+            </>
           ) : (
-            <p>
-              {comparisonCost(draft.request.model, model)} Approve each separately. Both destinations receive
-              the same reviewed inputs. Challenge shares the original reply for critique.
-            </p>
+            <>
+              <div className="ws-quote" tabIndex={0}>
+                {draft.request.input.question}
+              </div>
+              {invalid && <p role="alert">{invalid}</p>}
+              {model && model === draft.request.model && (
+                <small>You selected the same destination twice. Each request is a separate launch.</small>
+              )}
+            </>
+          )}
+          {first && !working && (
+            <small>
+              Pause to resume here before leaving this window. A new comparison or changed inputs will end this
+              review.
+            </small>
           )}
         </div>
-        <div className="comparison-destinations">
-          <div>
-            <strong>A · First</strong>
-            <span>{label(ticket?.firstModel ?? draft.request.model)}</span>
-          </div>
-          <div>
-            <strong>B · Second</strong>
-            {stage.kind === 'choose' && !problem && (
-              <ProviderChoice
-                value={model}
-                providers={providers}
-                label="Second answer"
-                simulated={['Sim Analyst']}
-                onChange={choose}
-              />
-            )}
-            {model && <span>{label(ticket?.secondModel ?? model)}</span>}
-            {ticket && !first && (
-              <small>Request allowance · {ticket.secondLimit.toLocaleString()} bytes</small>
-            )}
-          </div>
-        </div>
-        {problem ? (
-          <p role="alert">{problem} Review the draft before starting another comparison.</p>
-        ) : working ? (
-          <>
-            <p>Closing leaves this call running. No further calls will start.</p>
-            {activity.error && (
-              <div role="alert">
-                {activity.error}{' '}
-                {!activity.stopping && (
-                  <button className="ws-btn" onClick={activity.retry}>
-                    Retry saving reply
-                  </button>
-                )}
-              </div>
-            )}
-          </>
-        ) : ticket ? (
-          <Inputs ticket={ticket} second={!!first} draft={draft} project={project} />
-        ) : first ? (
-          <>
-            <p>
-              You can finish here or review the original request for the second destination.{' '}
-              {secondCost(model)}
-            </p>
-            {typeof first.attempts[0]?.response === 'string' && (
-              <details>
-                <summary>Read first answer</summary>
-                <div className="ws-quote" tabIndex={0}>
-                  {first.attempts[0].response}
-                </div>
-              </details>
-            )}
-            <Usage run={first} />
-          </>
-        ) : (
-          <>
-            <div className="ws-quote" tabIndex={0}>
-              {draft.request.input.question}
-            </div>
-            {invalid && <p role="alert">{invalid}</p>}
-            {model && model === draft.request.model && (
-              <small>You selected the same destination twice. Each request is a separate launch.</small>
-            )}
-          </>
-        )}
-        <div className="ws-actions">
+        <div className="material-footer ws-actions">
           {working && current ? (
             <>
               <button className="ws-btn" onClick={dismiss}>
@@ -296,11 +335,16 @@ export function FreshComparison({
               </button>
               <button
                 className="ws-btn"
-                disabled={activity.stopping && !activity.error}
+                disabled={(activity.stopping && !activity.error) || (!!activity.error && !activity.stopping)}
                 onClick={() => void activity.stop(current)}
               >
                 <Square /> Stop
               </button>
+              {activity.error && !activity.stopping && (
+                <button className="ws-btn primary" onClick={activity.retry}>
+                  Retry saving reply
+                </button>
+              )}
             </>
           ) : problem ? (
             <button className="ws-btn" onClick={dismiss}>
@@ -319,6 +363,12 @@ export function FreshComparison({
               >
                 {first ? 'Skip second call' : 'Cancel comparison'}
               </button>
+              {first && (
+                <button className="ws-btn quiet" disabled={busy} onClick={pauseReview}>
+                  <Pause aria-hidden />
+                  Pause comparison
+                </button>
+              )}
               {ticket ? (
                 <button key={ticket.approval} className="ws-btn primary" disabled={busy} onClick={approve}>
                   {first ? 'Approve second call' : 'Approve first call'}

@@ -1,40 +1,39 @@
-import { useEffect, useRef, useState } from 'react'
-import { createRoot } from 'react-dom/client'
-import { invoke, isTauri } from '@tauri-apps/api/core'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
-  BookOpen,
   Check,
-  ChevronRight,
   CircleAlert,
   Clock3,
   Download,
   FolderClosed,
   FolderOpen,
-  GitFork,
   Keyboard,
   Layers,
   LoaderCircle,
   Menu,
   Moon,
-  Network,
   PanelLeft,
   Play,
   Plus,
   Search,
   Sun,
-  X,
 } from 'lucide-react'
 import { type Project, type Update } from './model'
 import { amend, applyRun, marked, root } from './workspace'
 import { logo } from './brand'
-import { client, type Run } from './platform'
+import { client, WorkspaceConflict, type Run } from './platform'
+import { example } from './example'
+import { Notification, SaveProblem } from './BrowserStatus'
+import './browser.css'
 import { Tree } from './Tree'
+import { ViewTabs } from './ViewTabs'
 import { Inspector } from './Inspector'
-import { Knowledge, References } from './Knowledge'
-import { Add, Links, Modal, SearchItems } from './Dialogs'
+import { Knowledge } from './Knowledge'
+import { References } from './ReferenceLibrary'
+import { Add, Links, Modal, SearchItems, wrapDialogTab } from './Dialogs'
 import { AgentForm, Context, RunStatus } from './AgentForms'
-import './app.css'
+import { preference, browserTheme, applyAppearance } from './preferences'
 
+const smallWindow = matchMedia('(max-width: 860px)')
 const views = ['Project tree', 'Knowledge graph', 'References']
 const titles = {
   project: 'New project',
@@ -48,12 +47,13 @@ const titles = {
   search: 'Find in project',
   run: 'Agent activity',
   help: 'Keyboard shortcuts',
+  reload: 'Reload the saved workspace?',
 }
-type Dialog = { name: keyof typeof titles; id?: string; taskId?: string }
+type Dialog = { name: keyof typeof titles; id?: string; taskId?: string; editing?: boolean }
 function App({ initial }: { initial: Project[] }) {
   const [projects, setProjects] = useState(initial)
   const latest = useRef(initial)
-  const [pid, setPid] = useState(() => localStorage.getItem('last-project') || initial[0].id)
+  const [pid, setPid] = useState(() => preference('last-project') || initial[0].id)
   const p = projects.find((a) => a.id === pid) || projects[0]
   const [tab, view] = useState(0)
   const [selected, select] = useState(root(p).id)
@@ -61,33 +61,74 @@ function App({ initial }: { initial: Project[] }) {
   const [inspect, show] = useState('')
   const [trail, remember] = useState<string[]>([])
   const [dialog, setDialog] = useState<Dialog | null>(null)
-  const [sidebar, expand] = useState(() => window.innerWidth > 860)
-  const [theme, paint] = useState(() => localStorage.getItem('research-theme') || 'dark')
+  const [compact, changeSize] = useState(smallWindow.matches)
+  const [pinned, pin] = useState(true)
+  const [drawer, slide] = useState(false)
+  const sidebar = compact ? drawer : pinned
+  const side = useRef<HTMLDivElement>(null)
+  const opener = useRef<HTMLButtonElement>(null)
+  const expand = compact ? slide : pin
+  const [theme, paint] = useState(browserTheme)
   const [run, setRun] = useState<Run | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
+  const [conflict, setConflict] = useState(false)
+  const [reading, load] = useState(false)
+  const [readError, failedRead] = useState('')
+  const reloading = useRef(false)
+  const [launching, launch] = useState(false)
+  const [connection, offline] = useState('')
+  const [requestNumber, reconnect] = useState(0)
   const [banner, notify] = useState('')
+  const clearNotice = useCallback(() => notify(''), [])
+  const notification = (inline = false) =>
+    banner && <Notification message={banner} inline={inline} dismiss={clearNotice} />
   const item = p.items.find((n) => n.id === inspect)
   const displayed = dialog?.id ? p.items.find((i) => i.id === dialog.id) : item
   const working = run?.state === 'working'
   const batch = marked(p)
   const rootItem = root(p)
-  function focusMap() {
+  function focusMap(force = true) {
     requestAnimationFrame(() => {
-      if (!document.querySelector('[role=dialog],dialog[open]'))
-        document.querySelector<HTMLElement>('.tree-map, .kg-viewport')?.focus({ preventScroll: true })
+      if (!force && document.activeElement !== document.body) return
+      if (document.querySelector('[role=dialog],dialog[open]')) return
+      const target =
+        document.querySelector<HTMLElement>('.tree-map, .kg-viewport') ??
+        document.querySelector<HTMLElement>('.kg-library .kg-search input')
+      target?.focus({ preventScroll: true })
     })
   }
   useEffect(() => {
-    if (!item && !dialog) focusMap()
+    if (!item && !dialog && document.activeElement === document.body) focusMap(false)
   }, [tab, p.id, !!item, !!dialog])
+  useLayoutEffect(() => {
+    function resize() {
+      changeSize(smallWindow.matches)
+      slide(false)
+      if (smallWindow.matches && side.current?.contains(document.activeElement))
+        requestAnimationFrame(() => opener.current?.focus())
+    }
+    smallWindow.addEventListener('change', resize)
+    return () => smallWindow.removeEventListener('change', resize)
+  }, [])
+  useLayoutEffect(() => {
+    if (!compact || !drawer) return
+    side.current?.querySelector<HTMLElement>('.project[aria-current]')?.focus()
+  }, [compact, drawer])
+  function hideSidebar() {
+    expand(false)
+    requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }))
+  }
   function modal(name: Dialog['name'], id?: string, taskId?: string) {
-    setDialog({ name, id, taskId })
+    if (compact) slide(false)
+    failedRead('')
+    setDialog({ name, id, taskId, editing: name === 'reload' && !!document.querySelector('[data-unsaved=true]') })
   }
   const close = () => setDialog(null)
   function commit(data: Project[]) {
     latest.current = data
     setProjects(data)
+    if (conflict) return
     setSaving(true)
     client
       .saveWorkspace(data)
@@ -98,8 +139,11 @@ function App({ initial }: { initial: Project[] }) {
         }
       })
       .catch((e) => {
-        setSaving(false)
-        setSaveError(e.message)
+        if (data === latest.current) {
+          setSaving(false)
+          setSaveError(e.message)
+          setConflict(e instanceof WorkspaceConflict)
+        }
       })
   }
   const update: Update = (fn) =>
@@ -112,8 +156,12 @@ function App({ initial }: { initial: Project[] }) {
     remember([])
     view(0)
     close()
-    localStorage.setItem('last-project', project.id)
-    if (window.innerWidth <= 860) expand(false)
+    try {
+      localStorage.setItem('last-project', project.id)
+    } catch {
+      notify('Could not remember the last project on this device.')
+    }
+    if (compact) slide(false)
     focusMap()
   }
   function open(id: string) {
@@ -133,12 +181,55 @@ function App({ initial }: { initial: Project[] }) {
       if (p.items.find((i) => i.id === prev)?.kind === 'Section') select(prev)
     } else show('')
   }
-  function download() {
+  function download(all = false) {
     const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(p, null, 2)], { type: 'application/json' }))
-    a.download = p.title.replace(/[^A-Za-z0-9._-]+/g, '-') + '.json'
+    a.href = URL.createObjectURL(
+      new Blob([JSON.stringify(all ? { projects: latest.current } : p, null, 2)], { type: 'application/json' }),
+    )
+    a.download = all ? 'workspace.json' : p.title.replace(/[^A-Za-z0-9._-]+/g, '-') + '.json'
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  }
+  async function reload() {
+    if (reloading.current || saving || working || dialog?.editing) return
+    reloading.current = true
+    load(true)
+    failedRead('')
+    try {
+      const data = await client.loadWorkspace(true)
+      latest.current = data
+      setProjects(data)
+      setConflict(false)
+      setSaveError('')
+      choose(data.find((project) => project.id === p.id) ?? data[0])
+      notify('Loaded the latest saved workspace.')
+    } catch (error) {
+      failedRead((error as Error).message + ' Your edits are still in this window.')
+    } finally {
+      load(false)
+      reloading.current = false
+    }
+  }
+  const problem = (inline = false) =>
+    saveError && (
+      <SaveProblem
+        inline={inline}
+        error={saveError}
+        saving={saving}
+        conflict={conflict}
+        retry={() => commit(latest.current)}
+        download={() => download()}
+        reload={() => modal('reload')}
+      />
+    )
+  function createExample() {
+    const project = example()
+    const base = project.title
+    for (let i = 2; latest.current.some((other) => other.title === project.title); i++)
+      project.title = base + ' · ' + i
+    root(project).title = project.title
+    commit([...latest.current, project])
+    choose(project)
   }
   function receive(r: Run | null) {
     setRun(r)
@@ -159,36 +250,42 @@ function App({ initial }: { initial: Project[] }) {
   }
   useEffect(() => {
     let live = true
-    const poll = () =>
-      client
-        .latestRun()
-        .then((r) => {
-          if (live) receive(r)
-        })
-        .catch(() => {
-          if (live) notify('Cannot reach local service.')
-        })
-    if (!run) poll()
-    const timer = working ? window.setInterval(poll, 1200) : undefined
+    let timer: number | undefined
+    async function poll() {
+      try {
+        const next = await client.latestRun()
+        if (!live || reloading.current) return
+        offline('')
+        receive(next)
+      } catch (error) {
+        if (live) offline((error as Error).message)
+      } finally {
+        if (live && working) timer = window.setTimeout(poll, 1200)
+      }
+    }
+    if (!run) void poll()
+    else if (working) timer = window.setTimeout(poll, 1200)
     return () => {
       live = false
-      clearInterval(timer)
+      clearTimeout(timer)
     }
-  }, [run?.id, working])
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    localStorage.setItem('research-theme', theme)
-  }, [theme])
-  useEffect(() => {
-    if (!banner) return
-    const id = setTimeout(() => notify(''), 5500)
-    return () => clearTimeout(id)
-  }, [banner])
+  }, [run?.id, working, requestNumber, conflict])
+  function switchTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    try {
+      localStorage.setItem('research-theme', next)
+      applyAppearance(next, false)
+      paint(next)
+    } catch {
+      notify('Could not save this preference on this device. Your previous choice is still active.')
+    }
+  }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
-      if (dialog || item) return
-      if (e.key === 'Escape' && window.innerWidth <= 860) {
-        expand(false)
+      if (dialog || item || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.repeat) return
+      if (e.key === 'Escape' && drawer) {
+        e.preventDefault()
+        hideSidebar()
         return
       }
       if (e.ctrlKey || e.metaKey) {
@@ -198,7 +295,8 @@ function App({ initial }: { initial: Project[] }) {
         }
         if (e.key.toLowerCase() === 'b') {
           e.preventDefault()
-          expand((x) => !x)
+          if (sidebar) hideSidebar()
+          else expand(true)
         }
         return
       }
@@ -208,11 +306,15 @@ function App({ initial }: { initial: Project[] }) {
         e.preventDefault()
         modal('search')
       }
-      if (['1', '2', '3'].includes(e.key)) view(Number(e.key) - 1)
+      if (['1', '2', '3'].includes(e.key)) {
+        slide(false)
+        view(Number(e.key) - 1)
+        focusMap()
+      }
       if (e.key === 'n' && tab === 0) modal('section', selected)
     }
     function warn(e: BeforeUnloadEvent) {
-      if (saving || saveError) e.preventDefault()
+      if (saving || saveError || launching || document.querySelector('[data-unsaved=true]')) e.preventDefault()
     }
     window.addEventListener('keydown', keys)
     window.addEventListener('beforeunload', warn)
@@ -243,27 +345,42 @@ function App({ initial }: { initial: Project[] }) {
     } else open(id)
   }
   return (
-    <div className={'shell ' + (sidebar ? 'expanded' : '')}>
-      <div className="sidebar-shade" onClick={() => expand(false)} />
-      <aside className="sidebar" inert={!sidebar || !!item}>
+    <div className={'shell prototype ' + (sidebar ? 'expanded' : '')}>
+      <div className="sidebar-shade" onClick={hideSidebar} aria-hidden />
+      <div
+        className="sidebar"
+        ref={side}
+        inert={!sidebar || !!item}
+        aria-label="Projects"
+        role={drawer ? 'dialog' : 'complementary'}
+        aria-modal={drawer || undefined}
+        onKeyDown={(event) => {
+          if (drawer) wrapDialogTab(event)
+        }}
+      >
         <div className="brand">
           <img src={logo(theme)} height="27" alt="r3lemma" />
-          <button className="ws-icon" title="Collapse sidebar (Ctrl+B)" onClick={() => expand(false)}>
+          <button
+            className="ws-icon"
+            aria-label="Collapse sidebar (Ctrl+B)"
+            title="Collapse sidebar (Ctrl+B)"
+            onClick={hideSidebar}
+          >
             <PanelLeft />
           </button>
         </div>
-        <button className="side-action" onClick={() => modal('project')}>
+        <button className="side-action browser-new" onClick={() => modal('project')}>
           <Plus />
           New project
         </button>
         <button className="side-action" onClick={() => modal('search')}>
           <Search />
-          Find in project<kbd>Ctrl K</kbd>
+          Find in project<kbd aria-hidden>Ctrl K</kbd>
         </button>
         <div className="side-label">
           Projects <span>{projects.length}</span>
         </div>
-        <div className="project-list">
+        <div className="project-list" role="group" aria-label="Saved projects">
           {projects.map((j) => {
             const Icon = j.id === p.id ? FolderOpen : FolderClosed
             return (
@@ -271,8 +388,10 @@ function App({ initial }: { initial: Project[] }) {
                 key={j.id}
                 className={'project ' + (j.id === p.id ? 'is-active' : '')}
                 onClick={() => choose(j)}
+                aria-current={j.id === p.id ? 'true' : undefined}
+                title={j.title}
               >
-                <Icon size={16} color={j.color} />
+                <Icon size={16} aria-hidden />
                 <span>{j.title}</span>
               </button>
             )
@@ -285,73 +404,71 @@ function App({ initial }: { initial: Project[] }) {
               Latest run<small>{run.state}</small>
             </button>
           )}
-          <button className="side-action" onClick={download}>
+          <button className="side-action" onClick={() => download()}>
             <Download />
             Export project
           </button>
           <button className="side-action" onClick={() => modal('help')}>
             <Keyboard />
-            Shortcuts<kbd>?</kbd>
+            Shortcuts<kbd aria-hidden>?</kbd>
           </button>
           <div className="ws-row">
-            <span className="saved">
+            <span className="saved" role="status">
               {saveError ? <CircleAlert /> : saving ? <LoaderCircle className="spin" /> : <Check />}
               {saveError ? 'Unsaved' : saving ? 'Saving' : 'Saved locally'}
             </span>
-            <button
-              className="ws-icon"
-              title="Switch theme"
-              onClick={() => paint(theme === 'dark' ? 'light' : 'dark')}
-            >
+            <button className="ws-icon" title="Switch theme" onClick={switchTheme}>
               {theme === 'dark' ? <Sun /> : <Moon />}
             </button>
           </div>
         </div>
-      </aside>
-      <main className="workspace" inert={!!item}>
+        {drawer && notification()}
+      </div>
+      <main className="workspace" inert={!!item || drawer}>
         <header className="appbar">
           {!sidebar && (
-            <button className="ws-icon" title="Show projects" onClick={() => expand(true)}>
+            <button
+              className="ws-icon"
+              ref={opener}
+              title="Show projects"
+              aria-label="Show projects"
+              onClick={() => expand(true)}
+            >
               <Menu />
             </button>
           )}
-          <div className="project-title">
-            <span>{p.title}</span>
-            <ChevronRight size={14} />
-          </div>
-          <nav className="views" aria-label="Views">
-            {[GitFork, Network, BookOpen].map((Icon, i) => (
-              <button
-                key={i}
-                title={views[i] + ' (' + (i + 1) + ')'}
-                aria-label={views[i]}
-                aria-current={tab === i ? 'page' : undefined}
-                onClick={() => {
-                  view(i)
-                  focusMap()
-                }}
-              >
-                <Icon size={15} />
-                <span>{views[i]}</span>
-              </button>
-            ))}
-          </nav>
+          {!sidebar && (
+            <div className="project-title" title={p.title}>
+              <span>{p.title}</span>
+            </div>
+          )}
+          <ViewTabs
+            titles={views}
+            current={tab}
+            switchTo={(index) => {
+              view(index)
+              focusMap()
+            }}
+          />
           <button
             className={'ws-btn primary batch' + (working ? ' running' : '')}
+            aria-label={working ? 'Running · View agent activity' : 'Start batch ' + batch.length + ' marked'}
             onClick={() => modal(working ? 'run' : 'batch')}
           >
             {working ? <LoaderCircle className="spin" /> : <Play />}
-            <span>{working ? 'Running' : 'Start batch'}</span>
-            {!working && <b>{batch.length}</b>}
+            <span>{working ? 'Running' : 'Start batch'}</span> {!working && <b>{batch.length}</b>}
           </button>
         </header>
-        {saveError && (
-          <div className="save-error" role="alert">
-            {saveError}
-            <button onClick={download}>Export</button>
-            <button onClick={() => commit(latest.current)}>Retry</button>
+        {!item && problem()}
+        {connection && !item && (
+          <div className="save-error browser-error" role="alert">
+            <div>{connection} The last run status may be out of date.</div>
+            <button className="ws-btn" onClick={() => reconnect((n) => n + 1)}>
+              Check connection
+            </button>
           </div>
         )}
+        {!item && !drawer && !dialog && notification()}
         <div key={p.id + tab} className="view-frame">
           {tab === 0 ? (
             <>
@@ -363,14 +480,6 @@ function App({ initial }: { initial: Project[] }) {
                   </div>
                   <h1 title={rootItem.objective}>{rootItem.objective || p.title}</h1>
                 </div>
-                <button
-                  className="ws-btn"
-                  onClick={() => modal('section', selected)}
-                  title="Add a child of the selected section (N)"
-                >
-                  <Plus />
-                  Add section
-                </button>
               </div>
               <Tree
                 project={p}
@@ -378,13 +487,13 @@ function App({ initial }: { initial: Project[] }) {
                 onSelect={select}
                 onOpen={open}
                 onAdd={(id) => modal('section', id)}
-                blocked={!!item || !!dialog}
+                blocked={!!item || !!dialog || drawer}
               />
             </>
           ) : tab === 1 ? (
             <Knowledge {...common} />
           ) : (
-            <References {...common} />
+            <References {...common} inspecting={!!item} />
           )}
         </div>
       </main>
@@ -394,6 +503,9 @@ function App({ initial }: { initial: Project[] }) {
           project={p}
           item={item}
           update={update}
+          pending={saving}
+          message={!dialog && notification(true)}
+          failure={problem(true)}
           onClose={dismiss}
           onOpen={open}
           onRework={() => modal(working ? 'run' : 'rework', item.id)}
@@ -403,7 +515,45 @@ function App({ initial }: { initial: Project[] }) {
         />
       )}
       {dialog && (
-        <Modal key={dialog.name} title={titles[dialog.name]} close={close}>
+        <Modal key={dialog.name} title={titles[dialog.name]} close={reading || launching ? undefined : close}>
+          {dialog.name === 'reload' && (
+            <div className="dialog-stack">
+              <p>
+                Loading the saved copy replaces edits in this window across all{' '}
+                {projects.length === 1 ? 'project views' : projects.length + ' projects'}. Export a workspace copy
+                to keep your current changes.
+              </p>
+              <button type="button" className="ws-btn" onClick={() => download(true)} disabled={reading}>
+                <Download />
+                Export workspace
+              </button>
+              {dialog.editing && (
+                <p role="alert">
+                  An open edit is missing from this copy. Save or cancel the edit before reloading.
+                </p>
+              )}
+              {working && <p role="status">Wait for the current run to finish before reloading.</p>}
+              {readError && <p role="alert">{readError}</p>}
+              <div className="ws-actions">
+                <button className="ws-btn" data-focus onClick={close} disabled={reading}>
+                  Keep editing
+                </button>
+                <button
+                  className="ws-btn danger"
+                  onClick={reload}
+                  disabled={saving || reading || working || dialog.editing}
+                >
+                  {reading ? 'Loading…' : 'Discard edits and reload'}
+                </button>
+              </div>
+            </div>
+          )}
+          {dialog.name === 'project' && (
+            <button className="ws-btn quiet browser-example" onClick={createExample}>
+              <Layers />
+              Open a new finite-size example
+            </button>
+          )}
           {(['project', 'section', 'knowledge', 'reference'] as const).map((mode) =>
             mode === dialog.name ? (
               <Add
@@ -437,13 +587,22 @@ function App({ initial }: { initial: Project[] }) {
             <AgentForm
               project={p}
               started={started}
+              saving={saving}
+              problem={saveError}
+              retry={conflict ? undefined : () => commit(latest.current)}
+              launching={launch}
               target={dialog.name === 'rework' ? displayed : undefined}
               update={update}
               open={open}
             />
           )}
           {dialog.name === 'run' && run && (
-            <RunStatus run={run} project={projects.find((v) => v.id === run.projectId)} open={resultOpen} />
+            <RunStatus
+              run={run}
+              project={projects.find((v) => v.id === run.projectId)}
+              open={resultOpen}
+              connection={connection}
+            />
           )}
           {dialog.name === 'help' && (
             <div className="dialog-stack">
@@ -468,40 +627,12 @@ function App({ initial }: { initial: Project[] }) {
           )}
         </Modal>
       )}
-      {banner && (
-        <div className="toast" role="status">
-          {banner}
-          <button className="ws-icon" onClick={() => notify('')}>
-            <X />
-          </button>
-        </div>
-      )}
     </div>
   )
 }
-const mount = createRoot(document.getElementById('root')!)
-async function start() {
-  if (isTauri()) {
-    try {
-      const { Desktop } = await import('./Desktop')
-      const { installDesktopMenus } = await import('./desktop/menus')
-      await installDesktopMenus().catch((error) => console.error('Desktop menus unavailable', error))
-      mount.render(<Desktop />)
-    } finally {
-      // Size the client area after the native menu is installed, before first show.
-      await invoke('show_workspace')
-    }
-  } else {
-    mount.render(<App initial={await client.loadWorkspace()} />)
-  }
+export async function openBrowser() {
+  const projects = await client.loadWorkspace()
+  if (!projects.length || projects.some((project) => !Array.isArray(project.items) || !root(project)))
+    throw new Error('The saved project list is incomplete.')
+  return <App initial={projects} />
 }
-start().catch((e) =>
-  mount.render(
-    <div className="startup">
-      Could not load the workspace. {String(e)}{' '}
-      <button className="ws-btn" onClick={() => location.reload()}>
-        Try again
-      </button>
-    </div>,
-  ),
-)

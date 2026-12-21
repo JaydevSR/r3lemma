@@ -1,108 +1,146 @@
-.ws-modal:has(.draft-editor) {
-  width: min(940px, 94vw);
-}
 .draft-editor {
   display: grid;
-  grid-template-columns: minmax(210px, 30%) minmax(0, 1fr);
-  gap: 18px;
+  min-height: min(248px, 41dvh);
+  flex: 1;
+  grid-template-columns: minmax(232px, 31%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  border: 1px solid var(--lp-line);
+  border-radius: var(--lp-radius-md);
+  overflow: hidden;
 }
 .draft-editor nav,
 .draft-fields {
+  min-height: 0;
   overflow: auto;
-  max-height: 53dvh;
-  padding: 5px;
+  padding: var(--lp-4);
+  scroll-padding: var(--lp-3);
+}
+.draft-editor nav {
+  background: var(--lp-surface);
+  border-inline-end: 1px solid var(--lp-line);
+  padding-inline: var(--lp-2);
 }
 .draft-editor nav > strong,
 .draft-editor nav > small {
   display: block;
-  margin-inline: 8px;
+  margin-inline: var(--lp-2);
 }
 .draft-editor nav > small {
-  margin-block: 4px 12px;
+  font: var(--lp-meta);
+  margin-block-start: var(--lp-1);
+  margin-block-end: var(--lp-3);
 }
-.draft-editor nav > button {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  width: 100%;
-  padding: 9px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  text-align: left;
-  margin-bottom: 5px;
+.draft-editor nav > small:last-child {
+  padding-block-start: var(--lp-3);
+  margin-block-start: var(--lp-3);
+  border-block-start: 1px solid var(--lp-line);
 }
-.draft-editor nav > button:hover {
-  background: var(--surface);
+.draft-editor nav .ws-option {
+  align-items: flex-start;
+  padding-block: var(--lp-2);
+  margin-block-start: var(--lp-1);
+  gap: var(--lp-1);
 }
-.draft-editor nav > button[aria-pressed='true'] {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
+.draft-editor nav .ws-option > svg {
+  margin-top: 3px;
+  flex: none;
+}
+.draft-editor nav .ws-option > span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.draft-editor nav button[aria-pressed='true'] {
+  box-shadow: inset 3px 0 var(--lp-accent);
 }
 .draft-editor nav button small {
+  flex: none;
   display: flex;
   align-items: center;
-  margin-left: auto;
-  gap: 4px;
+  gap: var(--lp-1);
+  margin-inline-start: auto;
+  font: var(--lp-meta);
 }
-.draft-undo,
+.draft-tool {
+  display: flex;
+  align-items: center;
+  gap: var(--lp-1);
+}
+.draft-tool strong {
+  margin-inline-end: auto;
+}
+.draft-tool .draft-back {
+  display: none;
+}
+.draft-fields.dialog-stack > * {
+  flex: none;
+}
+.draft-fields.dialog-stack {
+  padding-block-start: var(--lp-2);
+  gap: var(--lp-3);
+}
 .draft-sources,
 .draft-task {
-  background: var(--surface);
-  border-radius: 9px;
-  padding: 12px;
-}
-.draft-undo button {
-  margin-top: 6px;
+  background: var(--lp-surface);
+  border-radius: var(--lp-radius-sm);
+  padding: var(--lp-3);
 }
 .draft-pair {
   display: flex;
-  gap: 12px;
   flex-wrap: wrap;
+  gap: var(--lp-3);
 }
 .draft-pair .ws-field {
-  flex: 1 1 190px;
+  flex: 1 1 176px;
   min-width: 0;
 }
-.draft-fields textarea {
-  min-height: 54px;
+.assisted .draft-fields textarea {
+  min-height: 60px;
 }
 .draft-sources > div {
-  margin-top: 8px;
+  margin-top: var(--lp-2);
 }
 .draft-sources > p {
-  font-size: 12px;
+  font: var(--lp-label);
 }
 .draft-sources details {
-  margin-left: 21px;
+  margin-inline-start: var(--lp-6);
 }
 .draft-sources summary {
-  font-size: 12px;
+  font: var(--lp-label);
   cursor: pointer;
-  color: var(--accent);
+  color: var(--lp-link);
+  min-height: var(--lp-target);
 }
 .draft-sources p {
   white-space: pre-wrap;
-  margin-top: 5px;
+  margin-top: var(--lp-1);
 }
 .draft-task .ws-icon:hover,
 .draft-remove .ws-btn {
-  color: var(--danger);
+  color: var(--lp-danger);
 }
 .draft-remove .ws-btn {
   flex-shrink: 0;
 }
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .draft-editor {
     grid-template-columns: minmax(0, 1fr);
   }
+  .draft-editor.show-detail nav,
+  .draft-editor:not(.show-detail) .draft-fields {
+    display: none;
+  }
   .draft-editor nav {
-    max-height: 23dvh;
+    border-inline-end: 0;
   }
-  .draft-fields {
-    max-height: none;
+  .draft-tool .draft-back {
+    display: inline-flex;
   }
-  .draft-remove {
+  .draft-tool strong {
+    margin-inline-start: var(--lp-1);
+  }
+  .draft-remove,
+  .draft-tool {
     flex-wrap: wrap;
   }
 }

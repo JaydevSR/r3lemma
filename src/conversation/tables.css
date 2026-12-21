@@ -1,0 +1,284 @@
+/* The file picker and clipboard review retain distinct sources and policies.
+   Only their record geometry and numeric typography are shared. */
+.ws-modal:has(.csv-review, .file-selection.tabular) {
+  width: min(840px, 94vw);
+}
+.csv-review .material-scroll,
+.record-picker {
+  min-width: 0;
+}
+.record-picker:not([hidden]),
+.record-excerpt,
+.record-fallback,
+.csv-warning {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--lp-2);
+}
+.record-options,
+.record-bounds,
+.ws-field.inline,
+.csv-mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lp-2) var(--lp-4);
+  min-width: 0;
+}
+.record-options .file-fingerprint {
+  margin-inline-start: auto;
+}
+.record-options .file-fingerprint[open] {
+  flex-basis: 100%;
+}
+.csv-mode {
+  justify-content: space-between;
+}
+.csv-options:empty {
+  display: none;
+}
+.csv-options > label:first-child:has(+ label) {
+  flex: 1;
+}
+.csv-options > label:first-child:has(+ label) select {
+  flex: 1;
+  min-width: 9rem;
+}
+.record-options select {
+  max-width: 100%;
+}
+.ws-field.inline {
+  flex-direction: row;
+  gap: var(--lp-2);
+  font: var(--lp-medium) var(--lp-label);
+}
+.dialog-stack .ws-field.inline :is(select, input[type='number']) {
+  min-height: var(--lp-control);
+  width: auto;
+  padding-block: var(--lp-1);
+  font: var(--lp-label);
+}
+.dialog-stack .record-bounds input[type='number'] {
+  width: 5.25em;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.record-bounds .ws-choice {
+  margin-left: auto;
+}
+.record-picker small,
+.record-bounds .ws-choice,
+.csv-review small {
+  color: var(--lp-secondary);
+  font: var(--lp-label);
+  font-variant-numeric: tabular-nums lining-nums;
+  overflow-wrap: anywhere;
+}
+.table-scroll {
+  min-width: 0;
+  max-width: 100%;
+  max-height: min(39dvh, 29rem);
+  border: 1px solid var(--lp-line);
+  border-radius: var(--lp-radius-sm);
+  overflow: auto;
+  overscroll-behavior-inline: contain;
+  scroll-padding: 3.75rem var(--lp-2) var(--lp-2) 5rem;
+  font: var(--lp-body);
+}
+.source-table {
+  width: 100%;
+  border-spacing: 0;
+  border-collapse: separate;
+  color: var(--lp-ink);
+  text-align: left;
+  line-height: 1.35;
+}
+.source-table :is(td, th) {
+  padding: var(--lp-2) var(--lp-3);
+  border-block-end: 1px solid var(--lp-line);
+  white-space: pre-wrap;
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.source-table :is(td, th) > span {
+  display: block;
+  min-width: 5ch;
+  max-width: 32ch;
+  width: max-content;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.source-table :is(td, th)[data-number='true'] {
+  text-align: right;
+}
+.source-table [data-number='true'] > span {
+  margin-inline-start: auto;
+}
+.source-table th {
+  color: var(--lp-secondary);
+  font: var(--lp-strong) var(--lp-label);
+  font-variant-numeric: tabular-nums lining-nums;
+  position: sticky;
+  background: var(--lp-paper);
+  z-index: 1;
+}
+.source-table thead th {
+  top: 0;
+  background: var(--lp-surface);
+  border-bottom-color: var(--lp-edge);
+  z-index: 2;
+}
+.source-table thead th > span {
+  max-height: 3.1em;
+  overflow: auto;
+}
+.source-table th:first-child {
+  width: 76px;
+  min-width: 76px;
+  left: 0;
+  text-align: center;
+  border-inline-end: 1px solid var(--lp-line);
+}
+.source-table thead th:first-child {
+  z-index: 3;
+}
+.source-table th:has(button) {
+  padding: 2px var(--lp-1);
+}
+.source-table th .ws-btn {
+  width: 100%;
+  gap: var(--lp-1);
+  color: var(--lp-accent);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.source-table th .ws-btn:focus-visible {
+  outline-offset: -2px;
+}
+.source-table tbody tr:last-child > * {
+  border-block-end: none;
+}
+.source-table tbody tr:not([data-selected='true']):has(.ws-btn:hover) > * {
+  background: var(--lp-surface);
+}
+.source-table tbody tr[data-selected='true'] > * {
+  background: var(--lp-selected);
+}
+.source-table tr[data-selected='true'] th {
+  box-shadow: inset 3px 0 var(--lp-accent);
+}
+.source-table tbody tr > [data-marked='true'],
+.source-table thead th[data-marked='true'] {
+  background: var(--lp-review-bg);
+  color: var(--lp-review);
+}
+.source-table :is(th, td) small {
+  display: block;
+  width: max-content;
+  margin-top: var(--lp-1);
+  color: inherit;
+  font: var(--lp-strong) var(--lp-meta);
+}
+.source-table [data-number='true'] small {
+  margin-inline-start: auto;
+}
+.record-excerpt {
+  position: relative;
+  padding-top: var(--lp-2);
+}
+.record-excerpt > .ws-trace {
+  position: absolute;
+  inset: 0 auto auto 0;
+  height: 2px;
+  width: 3rem;
+  background: var(--lp-accent);
+}
+.record-excerpt strong,
+.csv-review strong {
+  font: var(--lp-strong) var(--lp-ui);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.record-fallback .ws-btn {
+  justify-self: start;
+}
+.material-scroll textarea[wrap='off'].material-raw,
+.material-scroll .ws-quote.record-slice {
+  overflow: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.material-scroll .ws-quote.record-slice {
+  margin: 0;
+  max-height: 22dvh;
+}
+.csv-review textarea.material-raw {
+  width: 100%;
+  min-height: 84px;
+  max-height: 40dvh;
+}
+.csv-review .material-scroll > .ws-btn {
+  align-self: flex-start;
+}
+.csv-review .table-scroll {
+  max-height: 30dvh;
+}
+.csv-warning {
+  padding: var(--lp-3);
+  border-radius: var(--lp-radius-sm);
+  background: var(--lp-review-bg);
+}
+.csv-warning strong {
+  color: var(--lp-review);
+  display: flex;
+  align-items: center;
+  gap: var(--lp-2);
+}
+.csv-warning .ws-field select {
+  max-width: 100%;
+  color: var(--lp-ink);
+}
+@media (max-height: 620px) {
+  .record-picker:not([hidden]) {
+    gap: var(--lp-1);
+  }
+  .source-table :is(td, th) {
+    padding: var(--lp-1) var(--lp-2);
+  }
+  .table-scroll {
+    max-height: 34dvh;
+  }
+}
+.file-selection.tabular .material-origin > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lp-1) var(--lp-3);
+}
+.file-selection.tabular .material-origin p {
+  margin: 0;
+}
+.file-selection.tabular .material-scroll {
+  gap: var(--lp-2);
+}
+.source-table td + td,
+.source-table thead th + th:not(:nth-child(2)) {
+  border-inline-start: 1px solid var(--lp-line);
+}
+@media (max-width: 760px) {
+  .record-options,
+  .record-bounds {
+    gap: var(--lp-1) var(--lp-2);
+  }
+  .record-bounds .ws-choice {
+    margin-left: 0;
+  }
+}
+@media (forced-colors: active) {
+  .source-table tr[data-selected='true'] > * {
+    border-block-end: 2px solid Highlight;
+  }
+  .source-table tr > [data-marked='true'] {
+    outline: 1px dashed CanvasText;
+    outline-offset: -2px;
+  }
+}

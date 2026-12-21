@@ -295,6 +295,22 @@ impl Storage {
         Ok(progress)
     }
 
+    // Pausing preserves the frozen inputs only. Consume the displayed approval
+    // under the same lock as launch so it cannot be reused after a resume.
+    pub fn withdraw_second(&self, comparison_id: String, approval: String) -> Result<(), String> {
+        let mut slot = self.comparison_slot()?;
+        let plan = slot
+            .as_mut()
+            .filter(|p| {
+                p.id == comparison_id
+                    && p.first_run.is_some()
+                    && p.approval.as_ref() == Some(&approval)
+            })
+            .ok_or(EXPIRED)?;
+        plan.approval = None;
+        Ok(())
+    }
+
     pub fn cancel_comparison(&self, comparison_id: String) -> Result<(), String> {
         self.comparison_slot()?.take_if(|p| p.id == comparison_id);
         Ok(())

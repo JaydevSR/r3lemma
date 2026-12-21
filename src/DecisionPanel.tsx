@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react'
-import { uid } from './model'
+import { useRef, useState } from 'react'
+import { ArrowRight, Check, History, RotateCcw } from 'lucide-react'
 import { assessment, revision } from './review'
-import { progress, record, type Action, type Citation } from './decisions'
-import type { Concern } from './impact'
+import { progress, record, decisionContext, type Action, type Citation, type ReviewTarget } from './decisions'
+import { readable, type Concern } from './impact'
 import type { Item, Project, Update } from './model'
-import { readable } from './impact'
+import { displayTime } from './displayTime'
+import { currentComparison, useReviewSave } from './useReviewSave'
 
 export function Objection({
   item,
@@ -19,254 +20,375 @@ export function Objection({
   citation?: Citation
   staged?: { subject: string; evidence: string }
 }) {
+  const subject = revision(item)
   const [reason, set] = useState(citation?.excerpt ?? '')
   const [evidence, note] = useState(staged?.evidence ?? '')
   const [correction, propose] = useState('')
-  const [base, bind] = useState(staged?.subject ?? '')
+  const [base, bind] = useState(staged?.subject ?? subject)
+  const [edited, edit] = useState(false)
   const [saved, report] = useState(false)
-  const subject = revision(item)
-  const stale = !!base && base !== subject
+  const stale = base !== subject && (edited || !!citation || !!staged)
+  const dirty = edited && !!(reason || evidence || correction)
+  const duplicate = item.reviewLog?.some(
+    (r) =>
+      r.action === 'Objection' &&
+      r.subject === subject &&
+      r.reason === reason.trim() &&
+      r.evidence === evidence &&
+      r.correction === correction &&
+      r.citation?.review === citation?.review &&
+      r.citation?.excerpt === citation?.excerpt,
+  )
+  const { busy, error, submit } = useReviewSave(
+    pending,
+    subject,
+    (id) => !!item.reviewLog?.some((r) => r.id === id),
+    () => {
+      set('')
+      note('')
+      propose('')
+      edit(false)
+      report(true)
+    },
+  )
   return (
-    <details className="review-box" open={!!citation || !!staged}>
+    <details className="review-box" open={!!citation || !!staged} data-review-note={dirty} data-unsaved={dirty}>
       <summary>{citation ? 'Use review excerpt' : 'Raise objection'}</summary>
-      <p>{assessment(item).claim || item.summary}</p>
-      <fieldset
-        disabled={pending}
-        onChange={() => {
-          if (!base) bind(subject)
-          report(false)
-        }}
-      >
-        <label>
-          Objection
-          <textarea rows={2} value={reason} onChange={(e) => set(e.target.value)} />
-        </label>
-        <label>
-          Evidence
-          {staged ? (
-            <textarea rows={5} value={evidence} onChange={(e) => note(e.target.value)} />
-          ) : (
-            <input value={evidence} onChange={(e) => note(e.target.value)} />
-          )}
-        </label>
-        <label>
-          Proposed correction (optional)
-          <input value={correction} onChange={(e) => propose(e.target.value)} />
-        </label>
-        {stale && (
-          <button className="ins-text" onClick={() => bind(subject)}>
-            Wording changed · Use displayed revision
-          </button>
+      <div className="review-stack">
+        <div>
+          <small title={item.updated}>Current wording · {displayTime(item.updated)}</small>
+          <blockquote>{assessment(item).claim || item.summary || item.objective}</blockquote>
+        </div>
+        {citation && (
+          <div>
+            <small>Reviewer excerpt · {citation.review.slice(0, 8)}</small>
+            <blockquote>{citation.excerpt}</blockquote>
+          </div>
         )}
-        <button
-          className="ins-button"
-          disabled={stale || !reason.trim() || saved}
-          onClick={() => {
-            update((p) =>
-              record(
-                p.items.find((i) => i.id === item.id)!,
-                'Objection',
-                '',
-                reason.trim(),
-                '',
-                evidence,
-                correction,
-                citation,
-              ),
-            )
-            set('')
-            note('')
-            propose('')
-            bind('')
-            report(true)
+        <fieldset
+          className="review-stack"
+          disabled={busy}
+          onChange={() => {
+            if (!edited && !staged && !citation) bind(subject)
+            edit(true)
+            report(false)
           }}
         >
-          Save objection
-        </button>
-        {saved && <small role="status">Objection recorded</small>}
-      </fieldset>
+          <label className="ws-field">
+            Objection
+            <textarea rows={2} value={reason} onChange={(e) => set(e.target.value)} />
+          </label>
+          <label className="ws-field">
+            Evidence
+            <textarea rows={staged ? 5 : 2} value={evidence} onChange={(e) => note(e.target.value)} />
+          </label>
+          <label className="ws-field">
+            Proposed correction (optional)
+            <input value={correction} onChange={(e) => propose(e.target.value)} />
+          </label>
+          {stale && (
+            <div role="alert">
+              <p>The wording has changed since you began this objection.</p>
+              {staged ? (
+                <small>Compare the new version and select the evidence again.</small>
+              ) : (
+                <button className="review-link-button" onClick={() => bind(subject)}>
+                  Wording changed · Use displayed revision
+                </button>
+              )}
+            </div>
+          )}
+          {duplicate && <p role="status">This objection is already recorded for these words.</p>}
+          {error && <p role="alert">{error}</p>}
+          <div className="review-actions">
+            <button
+              className="ws-btn primary"
+              disabled={stale || !reason.trim() || saved || duplicate}
+              onClick={() =>
+                submit((id) =>
+                  update((p) =>
+                    record(
+                      p.items.find((i) => i.id === item.id)!,
+                      'Objection',
+                      '',
+                      reason.trim(),
+                      '',
+                      evidence,
+                      correction,
+                      citation,
+                      id,
+                    ),
+                  ),
+                )
+              }
+            >
+              Save objection
+            </button>
+            {saved && <small role="status">Objection recorded</small>}
+            {!saved && <small>Opens a separate concern for your review.</small>}
+          </div>
+        </fieldset>
+      </div>
     </details>
   )
 }
 
-export type DecisionProps = {
+export type InboxActions = {
+  position?: (stop: import('./ImpactPanel').ReviewStop) => void
+  next?: () => void
+  editing: (key: string) => void
+  completed?: (action: Action) => void
+}
+type DecisionProps = {
   project: Project
   update: Update
   pending: boolean
   concern: Concern
-  inbox?: { revision: number; next?: () => void; editing: (key: string) => void }
+  target: ReviewTarget
+  superseded: boolean
+  editing: (dirty: boolean) => void
+  inbox?: InboxActions
+  historyOpen: boolean
+  toggleHistory: (open: boolean) => void
 }
-export function Decisions({ project: p, concern: c, update, pending, inbox }: DecisionProps) {
+export function Decisions({
+  project: p,
+  concern: c,
+  update,
+  pending,
+  target,
+  superseded,
+  editing,
+  inbox,
+  historyOpen,
+  toggleHistory,
+}: DecisionProps) {
   const { targets, history, remaining, resolved } = progress(p, c)
-  const [selected, select] = useState('')
+  const { item, last, subject, key } = target
   const [base, bind] = useState('')
   const [reason, set] = useState('')
   const [choice, choose] = useState<Action>('Keep wording')
-  const [submitted, wait] = useState<{ id: string; revision: number; advance: boolean }>()
-  function clear() {
-    select('')
-    set('')
-    bind('')
-    choose('Keep wording')
-    inbox?.editing('')
-  }
-  useEffect(() => {
-    // The optimistic document already contains this entry during a write.
-    // Only the acknowledged project revision may clear the note or move focus.
-    if (!submitted || pending || !inbox) return
-    const saved = history.find((h) => h.record.id === submitted.id)
-    if (inbox.revision <= submitted.revision || !saved || saved.record.subject !== revision(saved.item)) {
-      wait(undefined)
-      return
-    }
-    wait(undefined)
-    clear()
-    if (submitted.advance) inbox.next?.()
-  }, [pending, submitted, inbox?.revision])
-  const target = targets.find((t) => t.key === selected) ?? targets.find((t) => !t.done) ?? targets[0]
-  if (!target) return null
-  const { item, last, subject, key } = target
-  const stale = !!base && base !== subject
+  const [status, report] = useState('')
+  const advance = useRef(false)
+  const action = useRef<Action>('Keep wording')
+  const result = useRef<HTMLDivElement>(null)
+  const context = decisionContext(p, c)
+  const { busy, checking, error, submit, clearError } = useReviewSave(
+    pending,
+    context,
+    (id) => history.some((h) => h.record.id === id && h.record.subject === revision(h.item)),
+    () => {
+      clear()
+      report(
+        action.current === 'Sign off'
+          ? 'Concern signed off.'
+          : action.current === 'Reopen'
+            ? 'Concern reopened.'
+            : 'Decision recorded.',
+      )
+      if (advance.current && inbox?.next) inbox.next()
+      else {
+        inbox?.completed?.(action.current)
+        requestAnimationFrame(() => result.current?.focus({ preventScroll: true }))
+      }
+    },
+  )
+  const stale = !!base && base !== context
   const correction = choice === 'Confirm correction'
   const corrected =
     last?.action === 'Needs revision' && last.subject !== subject && wordingChanged(last.subject, subject)
-  function save(action: Action, advance = false) {
-    if (pending || submitted) return
-    const id = uid()
-    if (inbox && action !== 'Sign off' && action !== 'Reopen') {
-      select(key)
-      wait({ id, revision: inbox.revision, advance })
-    }
-    update((doc) => {
-      const owner = doc.items.find((i) => i.id === item.id)!
-      if (action === 'Sign off' || action === 'Reopen')
-        record(owner, action, c.key, '', '', JSON.stringify(targets.map((t) => t.last?.id).sort()))
-      else
-        record(
-          owner,
-          action,
-          c.key,
-          reason.trim(),
-          key,
-          '',
-          action === 'Needs revision'
-            ? reason.trim()
-            : correction
-              ? assessment(owner).claim || owner.summary
-              : '',
-          undefined,
-          id,
-        )
-    })
-    if (!inbox) clear()
+  const duplicate = last?.action === choice && last.subject === subject && last.reason === reason.trim()
+  const cannotSave = busy || superseded || stale || !reason.trim() || (correction && !corrected) || duplicate
+  function clear() {
+    set('')
+    bind('')
+    choose('Keep wording')
+    editing(false)
+    report('')
+    clearError()
+  }
+  function save(next: Action, move = false) {
+    const sign = next === 'Sign off' || next === 'Reopen'
+    if (busy || superseded || (sign ? remaining || reason : cannotSave)) return
+    action.current = next
+    advance.current = move
+    void submit(
+      (id) =>
+        update((doc) => {
+          const owner = doc.items.find((i) => i.id === item.id)!
+          if (sign)
+            record(
+              owner,
+              next,
+              c.key,
+              '',
+              '',
+              JSON.stringify(targets.map((t) => t.last?.id).sort()),
+              '',
+              undefined,
+              id,
+            )
+          else
+            record(
+              owner,
+              next,
+              c.key,
+              reason.trim(),
+              key,
+              '',
+              next === 'Needs revision'
+                ? reason.trim()
+                : correction
+                  ? assessment(owner).claim || owner.summary
+                  : '',
+              undefined,
+              id,
+            )
+        }),
+      () => currentComparison(p, c),
+    )
   }
   return (
-    <div>
-      <strong>{resolved ? 'Signed off' : remaining + ' awaiting a decision'}</strong>
-      <fieldset disabled={pending}>
+    <section
+      className="review-stack review-decision"
+      aria-label="Researcher’s decision"
+      data-review-note={!!reason}
+      data-unsaved={!!reason}
+    >
+      <div className="review-actions">
+        <strong>Researcher’s decision</strong>
+        <span className="ws-badge" data-outstanding={!!remaining}>
+          {resolved ? 'Signed off' : remaining ? remaining + ' awaiting a decision' : 'Ready for sign-off'}
+        </span>
+      </div>
+      {last && (
+        <div className="review-note">
+          <strong>
+            {last.action}
+            {last.subject !== subject ? ' · Previous revision' : ''}
+          </strong>
+          <p>{last.reason}</p>
+        </div>
+      )}
+      <fieldset className="review-stack" disabled={busy}>
         {!resolved && (
           <>
-            <select
-              aria-label="Review target"
-              value={key}
-              disabled={!!inbox && !!reason}
-              onChange={(e) => {
-                select(e.target.value)
-                bind('')
-                set('')
-                choose('Keep wording')
-              }}
-            >
-              {targets.map((t) => (
-                <option key={t.key} value={t.key}>
-                  {t.done ? '✓ ' : ''}
-                  {t.item.title} {t.quote || t.locator ? ' · ' + (t.quote || t.locator) : ''}
-                </option>
-              ))}
-            </select>
-            <blockquote>{assessment(item).claim || item.summary}</blockquote>
-            {last && (
-              <small>
-                {last.action} · {last.reason}
-                {last.subject !== subject ? ' · Previous revision' : ''}
-              </small>
+            <label className="ws-field">
+              Decision
+              <select
+                aria-label="Decision"
+                value={choice}
+                onChange={(e) => {
+                  choose(e.target.value as Action)
+                  if (!base) bind(context)
+                  report('')
+                }}
+              >
+                <option>Keep wording</option>
+                <option>Needs revision</option>
+                {item.kind === 'Result' && <option>Keep historical</option>}
+                {corrected && <option>Confirm correction</option>}
+              </select>
+            </label>
+            {choice === 'Needs revision' && (
+              <small>The decision stays open until you edit the wording and confirm the correction.</small>
             )}
-            <select
-              aria-label="Decision"
-              value={choice}
-              onChange={(e) => {
-                choose(e.target.value as Action)
-                bind(subject)
-              }}
-            >
-              <option>Keep wording</option>
-              <option>Needs revision</option>
-              {item.kind === 'Result' && <option>Keep historical</option>}
-              {corrected && <option>Confirm correction</option>}
-            </select>
-            <label>
+            {choice === 'Keep historical' && (
+              <small>Retain the finding as an account of the earlier evidence.</small>
+            )}
+            <label className="ws-field">
               {choice === 'Needs revision' ? 'Proposed change' : 'Reason'}
               <textarea
                 rows={2}
                 value={reason}
                 onChange={(e) => {
-                  if (!base) bind(subject)
-                  inbox?.editing(e.target.value ? c.key : '')
+                  if (!base) bind(context)
+                  editing(!!e.target.value)
                   set(e.target.value)
+                  report('')
                 }}
               />
             </label>
-            {stale && (
-              <button className="ins-text" onClick={() => bind(subject)}>
-                Review changed wording again
-              </button>
+            {superseded && (
+              <p role="alert">
+                This comparison is out of date. Copy your note before discarding it to see the latest check.
+              </p>
             )}
-            <button
-              className="ins-button"
-              disabled={stale || !reason.trim() || (correction && !corrected)}
-              onClick={() => save(choice)}
-            >
-              Record decision
-            </button>
-            {inbox?.next && (
+            {stale && !busy && !superseded && (
+              <div role="alert">
+                <p>The wording or review changed. Check this passage again before recording your decision.</p>
+                <button
+                  className="review-link-button"
+                  onClick={() => {
+                    bind(context)
+                    choose('Keep wording')
+                  }}
+                >
+                  Review changed wording again
+                </button>
+              </div>
+            )}
+            {duplicate && !busy && <p role="status">This decision is already recorded for the current version.</p>}
+            <div className="review-actions">
               <button
-                className="ins-button"
-                disabled={!!submitted || stale || !reason.trim() || (correction && !corrected)}
-                onClick={() => save(choice, true)}
+                className={'ws-btn' + (remaining ? ' primary' : '')}
+                disabled={cannotSave}
+                onClick={() => save(choice)}
               >
-                Save and next
+                Record decision
               </button>
-            )}
-            {inbox && reason && (
-              <button className="ins-text" onClick={clear}>
-                Discard note
-              </button>
-            )}
+              {inbox?.next && (
+                <button className="ws-btn" disabled={cannotSave} onClick={() => save(choice, true)}>
+                  Save and next <ArrowRight aria-hidden />
+                </button>
+              )}
+              {reason && (
+                <button className="ws-btn quiet" onClick={clear}>
+                  Discard note
+                </button>
+              )}
+            </div>
           </>
         )}
-        {remaining === 0 && !(inbox && reason) && (
-          <button className="ins-button ins-primary" onClick={() => save(resolved ? 'Reopen' : 'Sign off')}>
-            {resolved ? 'Reopen concern' : 'Sign off'}
-          </button>
+        {remaining === 0 && !reason && (
+          <div className="review-actions">
+            <button className="ws-btn primary" onClick={() => save(resolved ? 'Reopen' : 'Sign off')}>
+              {resolved ? <RotateCcw aria-hidden /> : <Check aria-hidden />}
+              {resolved ? 'Reopen concern' : 'Sign off'}
+            </button>
+            <small>Applies only to this concern and its recorded revisions.</small>
+          </div>
         )}
       </fieldset>
+      {error && !superseded && <p role="alert">{error}</p>}
+      <div ref={result} className="review-receipt" role="status" tabIndex={-1}>
+        {checking ? 'Checking current evidence…' : status}
+      </div>
       {!!history.length && (
-        <details>
-          <summary>Decision history · {history.length}</summary>
-          {history.map(({ item, record: r }) => (
+        <details open={historyOpen}>
+          <summary
+            onClick={(event) => {
+              event.preventDefault()
+              toggleHistory(!historyOpen)
+            }}
+          >
+            Decision history · {history.length}
+          </summary>
+          {[...history].reverse().map(({ item, record: r }) => (
             <div className="review-note" key={r.id}>
               <strong>
-                {item.title} · {r.action}
+                <History size={14} aria-hidden /> {item.title} · {r.action}
               </strong>
-              <small>{new Date(r.created).toLocaleString()}</small>
-              <p>{r.reason}</p>
-              {r.action === 'Objection' && <p>{r.evidence}</p>}
-              <p>{r.correction}</p>
+              <small title={r.created}>
+                {displayTime(r.created)} · {r.subject === revision(item) ? 'Current revision' : 'Earlier revision'}
+              </small>
+              {r.reason && <p>{r.reason}</p>}
+              {r.action === 'Objection' && r.evidence && <p>{r.evidence}</p>}
+              {r.correction && r.reason !== r.correction && <p>{r.correction}</p>}
               {r.citation && (
                 <p>
-                  Original answer · {r.citation.run.slice(0, 8)} ·{' '}
-                  {new Date(r.citation.answer).toLocaleString()} · Reviewer excerpt ·{' '}
-                  {r.citation.review.slice(0, 8)} · {r.citation.excerpt}
+                  Original answer · {r.citation.run.slice(0, 8)} · {displayTime(r.citation.answer)} · Reviewer
+                  excerpt · {r.citation.review.slice(0, 8)} · {r.citation.excerpt}
                 </p>
               )}
               <details>
@@ -277,7 +399,7 @@ export function Decisions({ project: p, concern: c, update, pending, inbox }: De
           ))}
         </details>
       )}
-    </div>
+    </section>
   )
 }
 

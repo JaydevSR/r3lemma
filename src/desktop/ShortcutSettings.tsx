@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   bindings,
   commandIds,
+  composingText,
   defaults,
   labelOf,
   mac,
@@ -49,7 +50,12 @@ export function ShortcutSettings() {
           filter(e.target.value)
         }}
       />
-      <div role="status">{!recording && message}</div>
+      <small role="status">
+        {(!recording && message) ||
+          (mac
+            ? '⌘ Command · ⌥ Option · ⇧ Shift'
+            : 'Ctrl, Alt and Shift modify a shortcut. Esc cancels recording.')}
+      </small>
       <button className="ws-btn" disabled={busy} onClick={() => save({})}>
         Reset all shortcuts
       </button>
@@ -91,7 +97,7 @@ export function ShortcutSettings() {
                   }
                   e.preventDefault()
                   e.stopPropagation()
-                  if (e.nativeEvent.isComposing || e.repeat) return
+                  if (composingText(e.nativeEvent) || e.repeat) return
                   if (e.key === 'Escape') {
                     cancel()
                     return

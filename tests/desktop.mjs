@@ -220,8 +220,9 @@ async function workspace() {
   await quit()
   console.log('Passed desktop creation, read-only retry, restart, stale drafts, isolation and relocation.')
   await launch()
-  await testProject(page, directory)
+  await testProject(page, directory, process.argv.includes('--project-only'))
   await quit()
+  if (process.argv.includes('--project-only')) return
   await launch()
   await checkProjectReopened(page, directory)
   const interrupted = await testRecovery(page, directory)
@@ -259,7 +260,9 @@ try {
   const workspaceOnly = process.argv.includes('--workspace-only')
   const experienceOnly =
     process.argv.includes('--experience-only') || process.argv.includes('--interactions-only')
+  const projectOnly = process.argv.includes('--project-only') || process.argv.includes('--research-only')
   const full =
+    !projectOnly &&
     !batchOnly &&
     !workspaceOnly &&
     !experienceOnly &&
@@ -399,7 +402,7 @@ try {
       'Passed real v0.2.0 project, work history, backup, export, read-only opening, role and manual editing.',
     )
   }
-  if (full) await workspace()
+  if (full || projectOnly) await workspace()
   if (full || conversationOnly || startOnly) {
     await launch()
     await testFirstAsk(page, bin)

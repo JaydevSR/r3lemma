@@ -109,7 +109,7 @@ async function searchWorkflow(page) {
   await page.locator('[data-section-id="methods"] .node-main[aria-current="true"]').waitFor()
 }
 
-export async function testProject(page, directory) {
+export async function testProject(page, directory, locationsOnly = false) {
   const source = path.join(directory, 'workspace.json')
   const imported = path.join(directory, 'pilot')
   const restored = path.join(directory, 'copy')
@@ -156,13 +156,30 @@ export async function testProject(page, directory) {
   await button(page, 'Import project').click()
   await fill(page, 'Project or workspace JSON', source)
   await click(page, 'Preview import')
+  await fill(page, 'Destination folder', imported)
+  await fill(page, 'Project or workspace JSON', invalid)
+  assert.equal(await dialog(page).getByLabel('Project to import').count(), 0)
+  assert.equal(await dialog(page).getByLabel('Destination folder', { exact: true }).count(), 0)
+  assert.equal(await button(dialog(page), 'Import project').count(), 0)
+  await fill(page, 'Project or workspace JSON', source)
+  await click(page, 'Preview import')
   await dialog(page).getByLabel('Project to import').selectOption({ label: data.title })
+  assert.equal(await dialog(page).getByLabel('Destination folder', { exact: true }).inputValue(), '')
   await dialog(page).getByText(data.items[0].objective).waitFor()
   await fill(page, 'Destination folder', imported)
   await click(page, 'Import project')
   await page.getByRole('heading', { name: data.items[0].objective }).waitFor()
   assert.equal(await projects(page).count(), count + 1)
   assert.equal(await readFile(source, 'utf8'), original)
+  await button(page, 'Project imported · View details').click()
+  assert.deepEqual(await dialog(page).locator('bdi').allTextContents(), [source, imported])
+  await click(page, 'Back to project')
+  await button(page, 'Export JSON').click()
+  await fill(page, 'New JSON file', source)
+  await click(page, 'Export JSON')
+  await dialog(page).getByRole('alert').filter({ hasText: 'unused file name' }).waitFor()
+  assert.equal(await readFile(source, 'utf8'), original)
+  await click(page, 'Cancel')
   const copy = await exported(page, path.join(directory, 'export.json'))
   assert.notEqual(copy.id, data.id)
   assert.deepEqual(copy, { ...data, id: copy.id })
@@ -190,6 +207,9 @@ export async function testProject(page, directory) {
   await dialog(page).waitFor({ state: 'hidden' })
   assert.equal(await projects(page).count(), count + 2)
   assert.equal(await readFile(path.join(restored, 'managed', 'sample.csv'), 'utf8'), 'L,Q\n10,1.1')
+  await button(page, 'Backup restored · View details').click()
+  assert.deepEqual(await dialog(page).locator('bdi').allTextContents(), [backup, restored])
+  await click(page, 'Back to project')
   const recovered = await exported(page, path.join(directory, 'restored.json'))
   assert.notEqual(recovered.id, copy.id)
   assert.deepEqual(recovered, { ...copy, id: recovered.id })
@@ -201,6 +221,7 @@ export async function testProject(page, directory) {
   await page.getByRole('heading', { name: data.items[0].objective }).waitFor()
   await page.screenshot({ path: '.ui-test/desktop-pilot.png' })
   console.log('Verified backup, damaged restore and independent copy.')
+  if (locationsOnly) return
   await testEvidence(page)
   console.log('Verified evidence and citations.')
   await searchWorkflow(page)
@@ -231,9 +252,7 @@ export async function checkProjectReopened(page, directory) {
   await find(page, 'Crossed factors', null)
   await find(page, 'Appendix F.42', 'Study design')
   await page.keyboard.press('Escape')
-  console.log(
-    'Verified tree order, feedback, citation counts, search isolation and edited locators after restart.',
-  )
+  console.log('Verified tree order, feedback, citation counts, search isolation and edited locators after restart.')
   await choose(page, path.join(directory, 'batch'))
   await checkBatchReopened(page)
 }

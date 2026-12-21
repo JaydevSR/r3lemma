@@ -1,6 +1,6 @@
 import { deviceSetting, record } from './device'
 import { uid, type Project } from '../model'
-import type { Concern, Files } from '../impact'
+import { comparisonIdentity, type Concern, type Files } from '../impact'
 import type { Simulation } from '../platform/desktop'
 
 export const stepNames = {
@@ -73,24 +73,22 @@ export async function reviewTargets(
     items.flatMap((i) => [...(i.inputVersions ?? []), ...(i.versions ?? [])]),
     Array.from(files),
   ])
-  return {
+  const targets: Targets = {
     files: [{ id: project.id, action: project.id, name: 'Project file checks', stamp: filesStamp }],
     inspect: await Promise.all(
       items.map(async (i) => ({ id: i.id, name: i.title, stamp: await reviewKey(i), action: i.id })),
     ),
     compare: await Promise.all(
       concerns.map(async (c) => {
-        let key = c.key
-        try {
-          const parts = JSON.parse(key)
-          if (Array.isArray(parts)) key = JSON.stringify(parts.slice(0, 3))
-        } catch {
-          /* Objection IDs are already stable. */
-        }
         return {
-          id: await reviewKey(key),
+          id: await reviewKey(comparisonIdentity(c.key)),
           name: c.name + ' · ' + c.reason,
-          stamp: await reviewKey([c.key, c.after, c.paths]),
+          // Path display metadata is not part of an existing device checklist.
+          stamp: await reviewKey([
+            c.key,
+            c.after,
+            c.paths.map(({ ids, quote, locator, edge }) => ({ ids, quote, locator, edge })),
+          ]),
           action: c.key,
         }
       }),
@@ -117,6 +115,19 @@ export async function reviewTargets(
       ]
     }),
   }
+  for (const options of Object.values(targets)) {
+    const counts = new Map<string, number>()
+    for (const choice of options) counts.set(choice.name, (counts.get(choice.name) ?? 0) + 1)
+    const seen = new Map<string, number>()
+    for (const choice of options) {
+      const n = counts.get(choice.name)!
+      if (n === 1) continue
+      const ordinal = (seen.get(choice.name) ?? 0) + 1
+      seen.set(choice.name, ordinal)
+      choice.name += ' · ' + ordinal + ' of ' + n
+    }
+  }
+  return targets
 }
 export function stepFor(kind: Kind, targets: Targets): ReviewStep {
   return { id: uid(), kind, target: targets[kind][0]?.id ?? '' }
@@ -131,15 +142,8 @@ export function reviewState(step: ReviewStep, targets: Targets) {
     target,
     complete: current && !skipped,
     skipped,
+    changedAfterSkip: skipped && !!target && !current,
     remaining: !skipped && !current,
-    label: skipped
-      ? 'Skipped'
-      : !target
-        ? 'Target missing'
-        : current
-          ? 'Completed'
-          : mark
-            ? 'Stale'
-            : 'Remaining',
+    label: skipped ? 'Skipped' : !target ? 'Target missing' : current ? 'Completed' : mark ? 'Stale' : 'Remaining',
   }
 }

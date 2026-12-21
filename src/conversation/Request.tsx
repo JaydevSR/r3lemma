@@ -1,5 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { desktop, type Project } from '../platform/desktop'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ArrowUpRight, FileText, LockKeyhole } from 'lucide-react'
+import { Modal } from '../Dialogs'
+import { destination, isSimulated } from '../model-picker/choices'
+import { PriorQuotes } from './AskQuote'
+import { desktop, type Project, type Simulation } from '../platform/desktop'
 import type { ChatPreview, ChatRequest, Draft, Turn } from './types'
 import { withSource } from './Sources'
 import { OmissionNote } from './OmissionNote'
@@ -54,6 +58,10 @@ export function usePreview(request: ChatRequest, project: Project | undefined, e
 }
 
 export function Request({
+  back,
+  history,
+  model,
+  origin,
   draft,
   patch,
   project,
@@ -64,6 +72,10 @@ export function Request({
   problem,
   inspect,
 }: {
+  back: () => void
+  history: Simulation[]
+  model: string
+  origin?: string
   draft: Draft
   patch: (p: Partial<Draft>) => void
   project?: Project
@@ -74,8 +86,9 @@ export function Request({
   problem?: string
   inspect?: (runId: string) => void
 }) {
-  const details = useRef<HTMLDetailsElement>(null)
-  const list = useRef<HTMLDetailsElement>(null)
+  const [open, setOpen] = useState(false)
+  const initial = useRef<string | undefined>(undefined)
+  const body = useRef<HTMLDivElement>(null)
   const [expanded, expand] = useState(false)
   const used = useMemo(() => (preview ? new TextEncoder().encode(preview.text).length : 0), [preview])
   const count = preview?.omitted.length ?? 0
@@ -83,16 +96,42 @@ export function Request({
     () => new Map(preview?.record.omissions?.map((row) => [row.kind + '/' + row.id, row])),
     [preview],
   )
-  function focus(id: string) {
-    if (details.current) details.current.open = true
+  function reveal(id: string) {
     const control = document.getElementById(id) ?? document.getElementById('question-alone')
-    if (control) {
-      for (let el = control.parentElement; el; el = el.parentElement)
-        if (el instanceof HTMLDetailsElement) el.open = true
-      control.focus()
-      control.scrollIntoView({ block: 'nearest' })
-    }
+    if (!control) return
+    for (let el = control.parentElement; el; el = el.parentElement)
+      if (el instanceof HTMLDetailsElement) el.open = true
+    control.focus({ preventScroll: true })
+    if (id === 'exact-request') control.closest('section')?.scrollIntoView({ block: 'start' })
+    else control.scrollIntoView({ block: 'nearest' })
   }
+  function review(id?: string) {
+    if (open && id) return reveal(id)
+    initial.current = id
+    setOpen(true)
+  }
+  useLayoutEffect(() => {
+    if (!open) return
+    if (initial.current) reveal(initial.current)
+    else body.current?.scrollTo(0, 0)
+  }, [open])
+  const close = () => setOpen(false)
+  const status = pending
+    ? 'Preparing request…'
+    : problem?.includes('This destination allows')
+      ? 'Over the request limit'
+      : draft.question.trim()
+        ? 'Request size unavailable'
+        : 'Enter a question to prepare the request.'
+  const limit = preview?.limit
+  const known = typeof limit === 'number' && limit > 0
+  const summary = preview && requestSummary(preview.record)
+  const bytes = used.toLocaleString() + (known ? ' of ' + limit.toLocaleString() : '') + ' UTF-8 bytes'
+  const omitted = count ? (
+    <button type="button" className="request-link" onClick={() => review('first-omission')}>
+      {count} omitted
+    </button>
+  ) : null
   const excluded = draft.excluded ?? []
   const sources = draft.projectSources ?? []
   const root = project?.document.items.find((i) => !i.parentId)
@@ -121,187 +160,263 @@ export function Request({
   }
   return (
     <>
-      {preview ? (
-        <div className="request-size">
-          <meter aria-label="Request bytes" max={preview.limit} value={used} />
-          <span data-used={used} data-limit={preview.limit}>
-            {used.toLocaleString()} of {preview.limit.toLocaleString()} UTF-8 bytes ·{' '}
-            {(preview.limit - used).toLocaleString()} remaining
-          </span>
-          {count > 0 && (
-            <button
-              className="ins-text"
-              onClick={() => {
-                if (details.current) details.current.open = true
-                if (list.current) {
-                  list.current.open = true
-                  list.current.querySelector('button')?.focus()
-                }
-              }}
+      <PriorQuotes
+        draft={draft}
+        history={history}
+        turns={turns}
+        preview={preview}
+        review={(id) => review('context-' + id)}
+      />
+      <div className="request-bar">
+        {preview ? (
+          <div className="request-size">
+            {known && <meter aria-label="Request bytes" max={limit} value={used} />}
+            <span
+              data-used={used}
+              data-limit={known ? limit : undefined}
+              title={known ? (limit - used).toLocaleString() + ' bytes remaining' : 'Capacity unknown'}
             >
-              {count} omitted
-            </button>
-          )}
-        </div>
-      ) : draft.question.trim() ? (
-        <div className="request-size" role="status">
-          {pending
-            ? 'Calculating request size…'
-            : problem?.includes('This destination allows')
-              ? 'Over the request limit'
-              : 'Request size unavailable'}
-          {!pending && (
-            <>
+              {bytes}
+            </span>
+            {omitted}
+          </div>
+        ) : draft.question.trim() ? (
+          <div className="request-size" role="status">
+            {status}
+            {!pending && (
               <button
-                className="ins-text"
+                type="button"
+                className="request-link"
                 onClick={() => document.querySelector<HTMLTextAreaElement>('.question-input')?.focus()}
               >
                 Edit question
               </button>
-              <button className="ins-text" onClick={() => focus('question-alone')}>
-                Review context
-              </button>
-            </>
-          )}
-        </div>
-      ) : null}
-      <details ref={details} className="request-details" open={previous ? true : undefined}>
-        <summary>
-          {pending
-            ? 'Preparing request…'
-            : preview
-              ? 'Review request · ' + requestSummary(preview.record)
-              : 'Choose context'}
-        </summary>
-        <div className="request-controls">
-          {preview && (
-            <small>
-              Request size includes labels, guidance and separators. This byte allowance is separate from
-              token use, billing and account limits.
-            </small>
-          )}
-          {preview && count > 0 && (
-            <details
-              ref={list}
-              className="omission-list"
-              open={expanded}
-              onToggle={(e) => expand(e.currentTarget.open)}
+            )}
+          </div>
+        ) : null}
+        {previous && (
+          <button className="request-link" type="button" onClick={() => review('prior-request')}>
+            Previously displayed request
+          </button>
+        )}
+        <button
+          type="button"
+          className="request-link request-open"
+          aria-haspopup="dialog"
+          onClick={() => review(!draft.question.trim() || (!preview && !pending) ? 'question-alone' : undefined)}
+        >
+          <FileText size={14} aria-hidden />
+          <span>
+            {preview || pending ? 'Review request' : 'Choose context'}
+            {summary && ' · ' + summary}
+          </span>
+        </button>
+        <Modal title="Review request" close={close} open={open}>
+          <div className="request-details">
+            <div
+              className="request-controls"
+              ref={body}
+              tabIndex={0}
+              role="region"
+              aria-label="Request and context"
+              data-focus
             >
-              <summary>Omitted material · {count}</summary>
-              <p>Earlier messages may still quote a source you removed. Review the exact text below.</p>
-              {preview.omitted.map((id, i) => {
-                const row = preview.record.omissions?.[i]
-                const excerpt = row?.kind !== 'exchange' && draft.excerpts.find((e) => e.id === id)
-                const turn = row?.kind !== 'excerpt' && available.find((t) => t.id === id)
-                return (
-                  <div
-                    key={(row?.kind ?? '') + id}
-                    className="omission-entry"
-                    data-reason={row?.reason}
-                    data-id={id}
-                  >
-                    <button type="button" className="ins-text" onClick={() => focus('context-' + id)}>
-                      {excerpt
-                        ? 'Excerpt · ' + excerpt.title
-                        : turn
-                          ? 'Earlier exchange · ' + turn.question.slice(0, 100)
-                          : 'Review context'}
-                      {draft.onlyQuestion ? ' · Question alone' : ''}
-                    </button>
-                    <OmissionNote row={row} />
-                    {inspect && row?.attempt && row.reason === 'unfinishedReply' && (
-                      <button type="button" className="ins-text" onClick={() => inspect(row.attempt!)}>
-                        Inspect attempt
-                      </button>
-                    )}
-                    {(row?.reason === 'doesNotFit' || row?.reason === 'afterLimit') && (
-                      <button type="button" className="ins-text" onClick={() => focus('question-alone')}>
-                        Review included context
-                      </button>
-                    )}
-                  </div>
-                )
-              })}
-            </details>
-          )}
-          <label className="ws-choice">
-            <input
-              id="question-alone"
-              type="checkbox"
-              checked={!!draft.onlyQuestion}
-              onChange={(e) => patch({ onlyQuestion: e.target.checked })}
-            />
-            Question alone
-          </label>
-          {!draft.onlyQuestion && (
-            <>
-              {root?.guidance && include(root.id, 'Project guidance · ' + root.guidance)}
-              {project?.journal.organization.notes
-                .filter(
-                  (n) =>
-                    n.scope === 'project' || (n.scope === 'branch' && turns.some((t) => t.id === n.turnId)),
-                )
-                .map((n) =>
-                  include(n.id, (n.scope === 'project' ? 'Project' : 'Discussion') + ' guidance · ' + n.text),
-                )}
-              {draft.excerpts.map((e) => include(e.id, e.title + ' ' + e.locator, 'excerpt'))}
-              {project && (
-                <details open={sources.length > 0 ? true : undefined}>
-                  <summary>Select project sources</summary>
-                  {project.document.items.map((i) => (
-                    <label key={i.id} className="ws-choice">
-                      <input
-                        type="checkbox"
-                        checked={sources.includes(i.id)}
-                        onChange={(e) => patch(withSource(draft, i.id, e.target.checked ? i : undefined))}
-                      />
-                      {i.kind} · {i.title}
-                      {sources.includes(i.id) && (
-                        <small>
-                          {' '}
-                          · {i.locator} · Revision {i.updated}
-                        </small>
-                      )}
-                    </label>
-                  ))}
-                  {sources
-                    .filter((id) => !project.document.items.some((i) => i.id === id))
-                    .map((id) => (
-                      <button className="ws-btn" key={id} onClick={() => patch(withSource(draft, id))}>
-                        Remove missing source
-                      </button>
-                    ))}
-                </details>
-              )}
-              {!!available.length && (
+              {open && (
                 <>
-                  <p>
-                    Only complete exchanges that fit are sent, newest first. Prior messages may still quote a
-                    removed source.
-                  </p>
-                  {available.map((t) => include(t.id, t.question.slice(0, 120), 'exchange'))}
+                  <div className="request-destination">
+                    {isSimulated(model) ? (
+                      <span className="ws-badge" data-state="complete">
+                        <LockKeyhole size={13} aria-hidden />
+                        Simulation · No charges
+                      </span>
+                    ) : (
+                      <span className="ws-badge" data-state="review">
+                        <ArrowUpRight size={14} aria-hidden />1 launch · Charges may apply
+                      </span>
+                    )}
+                    <span>
+                      {destination(model)} · {origin}
+                    </span>
+                  </div>
+                  <div className="request-scope">
+                    <span role="status">{summary ?? status}</span>
+                    {omitted}
+                  </div>
+                  {problem && <p role="alert">{problem}</p>}
+                  {draft.retryRun && (
+                    <p>Send approves a new attempt. The previous attempt may already have incurred charges.</p>
+                  )}
+                  {preview && count > 0 && (
+                    <details
+                      className="omission-list"
+                      open={expanded}
+                      onToggle={(e) => expand(e.currentTarget.open)}
+                    >
+                      <summary>Omitted material · {count}</summary>
+                      <p>Earlier messages may still quote a source you removed. Review the exact text below.</p>
+                      {preview.omitted.map((id, i) => {
+                        const row = preview.record.omissions?.[i]
+                        const excerpt = row?.kind !== 'exchange' && draft.excerpts.find((e) => e.id === id)
+                        const turn = row?.kind !== 'excerpt' && available.find((t) => t.id === id)
+                        return (
+                          <div
+                            key={(row?.kind ?? '') + id}
+                            className="omission-entry"
+                            data-reason={row?.reason}
+                            data-id={id}
+                          >
+                            <button
+                              type="button"
+                              id={i === 0 ? 'first-omission' : undefined}
+                              className="request-link"
+                              onClick={() => reveal('context-' + id)}
+                            >
+                              {excerpt
+                                ? 'Excerpt · ' + excerpt.title
+                                : turn
+                                  ? 'Earlier exchange · ' + turn.question.slice(0, 100)
+                                  : 'Review context'}
+                              {draft.onlyQuestion ? ' · Question alone' : ''}
+                            </button>
+                            <OmissionNote row={row} />
+                            {inspect && row?.attempt && row.reason === 'unfinishedReply' && (
+                              <button type="button" className="request-link" onClick={() => inspect(row.attempt!)}>
+                                Inspect attempt
+                              </button>
+                            )}
+                            {(row?.reason === 'doesNotFit' || row?.reason === 'afterLimit') && (
+                              <button
+                                type="button"
+                                className="request-link"
+                                onClick={() => reveal('question-alone')}
+                              >
+                                Review included context
+                              </button>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </details>
+                  )}
+                  <details className="request-context">
+                    <summary>Choose context{draft.onlyQuestion ? ' · Question alone' : ''}</summary>
+                    <div className="ws-disclosure">
+                      <label className="ws-choice">
+                        <input
+                          id="question-alone"
+                          type="checkbox"
+                          checked={!!draft.onlyQuestion}
+                          onChange={(e) => patch({ onlyQuestion: e.target.checked })}
+                        />
+                        Question alone
+                      </label>
+                      {!draft.onlyQuestion && (
+                        <>
+                          {root?.guidance && include(root.id, 'Project guidance · ' + root.guidance)}
+                          {project?.journal.organization.notes
+                            .filter(
+                              (n) =>
+                                n.scope === 'project' ||
+                                (n.scope === 'branch' && turns.some((t) => t.id === n.turnId)),
+                            )
+                            .map((n) =>
+                              include(
+                                n.id,
+                                (n.scope === 'project' ? 'Project' : 'Discussion') + ' guidance · ' + n.text,
+                              ),
+                            )}
+                          {draft.excerpts.map((e) => include(e.id, e.title + ' ' + e.locator, 'excerpt'))}
+                          {project && (
+                            <details open={sources.length > 0 ? true : undefined}>
+                              <summary>Select project sources</summary>
+                              {project.document.items.map((i) => (
+                                <label key={i.id} className="ws-choice">
+                                  <input
+                                    type="checkbox"
+                                    checked={sources.includes(i.id)}
+                                    onChange={(e) =>
+                                      patch(withSource(draft, i.id, e.target.checked ? i : undefined))
+                                    }
+                                  />
+                                  {i.kind} · {i.title}
+                                  {sources.includes(i.id) && (
+                                    <small>
+                                      {' '}
+                                      · {i.locator} · Revision {i.updated}
+                                    </small>
+                                  )}
+                                </label>
+                              ))}
+                              {sources
+                                .filter((id) => !project.document.items.some((i) => i.id === id))
+                                .map((id) => (
+                                  <button className="ws-btn" key={id} onClick={() => patch(withSource(draft, id))}>
+                                    Remove missing source
+                                  </button>
+                                ))}
+                            </details>
+                          )}
+                          {!!available.length && (
+                            <>
+                              <p>
+                                Only complete exchanges that fit are sent, newest first. Prior messages may still
+                                quote a removed source.
+                              </p>
+                              {available.map((t) => include(t.id, t.question.slice(0, 120), 'exchange'))}
+                            </>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </details>
+                  {previous && (
+                    <details>
+                      <summary>Previous request · No longer approved</summary>
+                      <pre id="prior-request" tabIndex={-1}>
+                        {previous}
+                      </pre>
+                    </details>
+                  )}
                 </>
               )}
-            </>
-          )}
-          {previous && (
-            <details open>
-              <summary>Previously displayed request</summary>
-              <pre>{previous}</pre>
-            </details>
-          )}
-          {preview && (
-            <>
-              <strong>
-                Exact request · {used.toLocaleString()} of {preview.limit.toLocaleString()} bytes
-              </strong>
-              <pre className="rendered-request" tabIndex={0}>
-                {preview.text}
-              </pre>
-            </>
-          )}
-        </div>
-      </details>
+              {preview && (
+                <section className="request-document">
+                  <div>
+                    <h3>Exact request</h3>
+                    <span>{bytes}</span>
+                  </div>
+                  <pre className="rendered-request" id="exact-request" tabIndex={0}>
+                    {preview.text}
+                  </pre>
+                  {open && (
+                    <p>
+                      {!known && 'Capacity unknown. '}Size includes labels, guidance and separators. This byte
+                      allowance is separate from token use, billing and account limits.
+                    </p>
+                  )}
+                </section>
+              )}
+            </div>
+            <div className="request-actions">
+              {preview && (
+                <button type="button" className="ws-btn quiet" onClick={() => reveal('exact-request')}>
+                  Go to exact text
+                </button>
+              )}
+              <button
+                type="button"
+                className="ws-btn primary"
+                onClick={() => {
+                  close()
+                  queueMicrotask(back)
+                }}
+              >
+                Back to question
+              </button>
+            </div>
+          </div>
+        </Modal>
+      </div>
     </>
   )
 }

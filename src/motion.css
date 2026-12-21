@@ -1,0 +1,105 @@
+/* Only the inner sheet moves. Dialog and positioner geometry must remain
+   reliable for native top-layer focus and viewport-relative popovers. */
+.ws-popup {
+  transform-origin: var(--transform-origin, center bottom);
+  transition:
+    opacity var(--lp-reveal) var(--lp-enter),
+    transform var(--lp-reveal) var(--lp-enter);
+}
+.ws-popup:is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+  transform: scale(0.985);
+}
+.ws-popup[data-ending-style],
+.ws-popup[inert] {
+  pointer-events: none;
+  transition-duration: var(--lp-response);
+  transition-timing-function: var(--lp-exit);
+}
+/* Chromium can defer a closed disclosure's styles until the next reveal.
+   Reset its cached colors during the palette switch only. Leaving the
+   content permanently undisplayed would break native find-in-page. */
+:root[data-changing-palette] details:not([open])::details-content {
+  display: none;
+}
+:root[data-changing-palette],
+:root[data-changing-palette] [data-lapis] {
+  --lp-response: 0ms;
+}
+.ws-reveal,
+.ws-panel,
+.dialog-sheet,
+.ws-trace,
+details[open] > .ws-disclosure {
+  transition-property: opacity, transform;
+  transition-duration: var(--lp-reveal);
+  transition-timing-function: var(--lp-enter);
+}
+.ws-panel,
+.dialog-sheet {
+  transition-duration: var(--lp-panel);
+}
+.ws-trace {
+  transition-duration: var(--lp-trace);
+  transform-origin: left center;
+}
+.ws-modal::backdrop {
+  background: var(--lp-scrim);
+  transition: opacity var(--lp-panel) var(--lp-enter);
+}
+@starting-style {
+  .ws-reveal,
+  details[open] > .ws-disclosure {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  .ws-panel {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  .dialog-sheet {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  .ws-modal::backdrop {
+    opacity: 0;
+  }
+  .ws-trace {
+    opacity: 0;
+    transform: scaleX(0.1);
+  }
+}
+/* A touch target must retain its full hit area even on the first frame. */
+@media (pointer: coarse) {
+  @starting-style {
+    .dialog-sheet {
+      transform: translateY(6px);
+    }
+  }
+  .ws-popup:is([data-starting-style], [data-ending-style]) {
+    transform: none;
+  }
+}
+:root[data-input='keyboard'] :is(.ws-popup, .ws-reveal, .ws-panel, .dialog-sheet, .ws-trace, .ws-disclosure),
+:root[data-input='keyboard'] dialog::backdrop {
+  transition: none;
+}
+.spin {
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-lapis],
+  [data-lapis] *,
+  [data-lapis] *::before,
+  [data-lapis] *::after,
+  [data-lapis] dialog::backdrop {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

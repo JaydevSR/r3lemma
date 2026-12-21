@@ -16,6 +16,20 @@ export function matchingSource(doc: Project, m: Material, turnId: string) {
   )
 }
 
+export function changedSource(current: Item, material: Material) {
+  return (
+    current.title !== material.title ||
+    (current.locator ?? '') !== material.locator ||
+    (material.revision
+      ? current.updated !== material.revision || (material.body !== undefined && current.summary !== material.body)
+      : current.summary !== material.text)
+  )
+}
+
+export function keptForAnswer(doc: Project, turnId: string, runId?: string) {
+  return kept(doc, turnId).filter(({ passage }) => passage.runId === runId)
+}
+
 export function keepPassage(
   doc: Project,
   turn: Turn,
@@ -23,7 +37,9 @@ export function keepPassage(
   destination: string,
   name: string,
   materials: Material[],
+  runId = turn.runs.at(-1),
 ) {
+  if (runId && !turn.runs.includes(runId)) throw Error('Review the original answer again.')
   if (!quote.trim()) throw Error('Add the wording you want to keep.')
   const duplicate = kept(doc, turn.id).find(
     (k) => k.passage.quote === quote && (!destination || k.item.id === destination),
@@ -37,7 +53,7 @@ export function keepPassage(
       const current = matchingSource(p, material, turn.id)
       if (current) {
         if (current.id === destination) throw Error('Choose a different source from the destination.')
-        if (material.revision ? current.updated !== material.revision : current.summary !== material.text)
+        if (changedSource(current, material))
           throw Error('A source has changed. Inspect it and select the current record explicitly.')
         sourceIds.push(current.id)
       } else {
@@ -68,7 +84,7 @@ export function keepPassage(
     item.passages.push({
       id: uid(),
       turnId: turn.id,
-      runId: turn.runs.at(-1),
+      runId,
       quote,
       created: now(),
       dependencies: inputs.map((d) => d.id),

@@ -1,0 +1,205 @@
+.answer-frame {
+  position: relative;
+}
+.answer-frame ::highlight(statement) {
+  background-color: var(--lp-selected);
+  color: var(--lp-ink);
+}
+.passage-rule {
+  position: absolute;
+  inset-inline-start: calc(-1 * var(--lp-3));
+  width: 3px;
+  min-height: 1em;
+  border-radius: var(--lp-radius-xs);
+  background: var(--lp-accent);
+  transform-origin: top;
+}
+.answer-menu {
+  margin-inline-start: var(--lp-2);
+  margin-block: var(--lp-1);
+  padding: var(--lp-1) var(--lp-3);
+  flex-basis: 100%;
+  min-width: 0;
+  background: var(--lp-surface);
+  border-radius: var(--lp-radius-sm);
+}
+.answer-menu > [role='group'] {
+  display: flex;
+  align-items: center;
+  gap: var(--lp-1);
+  flex-wrap: wrap;
+  padding: var(--lp-2) 0;
+}
+.answer-menu > [role='group'] + [role='group'] {
+  border-block-start: 1px solid var(--lp-line);
+}
+.answer-menu > [role='group'] > small {
+  min-width: 116px;
+  font: var(--lp-medium) var(--lp-label);
+  color: var(--lp-secondary);
+}
+.answer-menu > [role='group'] > button.ws-btn {
+  background: transparent;
+  border-color: transparent;
+  min-height: var(--lp-compact);
+  padding: var(--lp-1) var(--lp-2);
+}
+.answer-menu > [role='group'] > button:enabled:hover {
+  background: var(--lp-hover);
+}
+.answer-menu > [role='group'] > button:enabled:active {
+  background: var(--lp-press);
+}
+@container (max-width:660px) {
+  .answer-menu > [role='group'] > small {
+    flex-basis: 100%;
+    padding-inline-start: var(--lp-2);
+  }
+}
+
+/* The same dialog and scrollport survive reflow between a margin and a sheet. */
+.conversation:has(.answer-inspection) {
+  padding-inline-end: var(--evidence-width, 0px);
+}
+.ws-modal[open][data-aside] {
+  margin: 0;
+  inset: var(--evidence-top) var(--evidence-right) auto auto;
+  width: var(--evidence-width);
+  height: var(--evidence-height);
+  max-height: none;
+  border-radius: 0;
+}
+.ws-modal[data-aside]::backdrop {
+  background: transparent;
+}
+.ws-modal[data-aside] .dialog-sheet {
+  height: 100%;
+  max-height: none;
+  border: 0;
+  border-inline-start: 1px solid var(--lp-line);
+  box-shadow: none;
+  border-radius: 0;
+  transition: none;
+}
+.ws-modal[data-aside] .dialog-content {
+  flex: 1;
+}
+.answer-inspection .material-scroll:focus-visible,
+.match-review .material-scroll:focus-visible {
+  outline-offset: calc(-1 * var(--lp-ring));
+}
+.answer-inspection .material-scroll,
+.keep-passage .material-scroll,
+.match-review .material-scroll {
+  min-width: 0;
+}
+.answer-inspection .statement,
+.passage-source,
+.passage-current {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  gap: var(--lp-1);
+}
+:is(.statement, .passage-source, .passage-current) > * {
+  max-width: 100%;
+  min-width: 0;
+}
+:is(.statement, .passage-source, .passage-current) > :is(details, .ws-quote, .passage-current, .passage-records) {
+  width: 100%;
+}
+.answer-inspection blockquote {
+  border-left: 3px solid var(--lp-accent);
+  padding-left: var(--lp-3);
+  margin: var(--lp-2) 0;
+  color: var(--lp-ink);
+  white-space: pre-wrap;
+  font: var(--lp-body);
+  max-height: 26dvh;
+  overflow: auto;
+}
+.passage-subhead h3 {
+  font: var(--lp-strong) var(--lp-ui);
+  margin: 0 0 var(--lp-1);
+}
+.passage-subhead p,
+.passage-source p {
+  white-space: normal;
+}
+.passage-source {
+  border-block-start: 1px solid var(--lp-line);
+  padding-top: var(--lp-3);
+}
+.passage-source > .ws-btn {
+  margin-top: var(--lp-1);
+  white-space: normal;
+}
+.passage-source small,
+.statement small {
+  font: var(--lp-meta);
+  color: var(--lp-muted);
+}
+.passage-source > strong {
+  font: var(--lp-strong) var(--lp-ui);
+}
+.passage-current {
+  padding-top: var(--lp-3);
+}
+.passage-current > strong {
+  color: var(--lp-review);
+}
+:is(.match-review, .keep-passage, .answer-inspection) .ws-quote {
+  max-height: 28dvh;
+  overflow: auto;
+  padding: var(--lp-3);
+  border-radius: var(--lp-radius-sm);
+  margin: var(--lp-1) 0;
+}
+.passage-records .table-scroll {
+  max-height: 34dvh;
+}
+.passage-records .source-table th,
+.passage-records .source-table td {
+  padding-inline: var(--lp-2);
+}
+.passage-records .ws-choice {
+  color: var(--lp-secondary);
+  font: var(--lp-meta);
+  margin: var(--lp-1) 0;
+}
+.passage-destination {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr));
+  gap: var(--lp-3);
+}
+.passage-destination .ws-field,
+.passage-destination .ws-field > * {
+  min-width: 0;
+}
+.keep-passage .material-footer small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.keep-passage .ws-choice:has(:disabled) {
+  color: var(--lp-secondary);
+}
+.keep-passage .ws-choice:has(:disabled) + small {
+  color: var(--lp-review);
+}
+.match-review .ws-row > span {
+  min-width: 0;
+}
+.match-review .ws-quote {
+  display: block;
+}
+@media (forced-colors: active) {
+  .passage-rule {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+  .answer-frame ::highlight(statement) {
+    background-color: Highlight;
+    color: HighlightText;
+  }
+}

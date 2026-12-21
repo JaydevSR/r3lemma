@@ -1,6 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { isTauri } from '@tauri-apps/api/core'
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -26,13 +25,15 @@ import {
 import { depths, entry, newItem, now, statuses, uid } from './model'
 import type { Comment, CommentSource, Depth, Item, Link, Project, Status, Task, Update } from './model'
 import { duplicateReference, sourceUrl } from './references'
-import { wrapDialogTab } from './Dialogs'
+import { Modal, wrapDialogTab } from './Dialogs'
+import { lineKey, useInspectorPosition } from './inspectorPosition'
 import './inspector.css'
 
 // Desktop only: recording and checking file versions needs local file access.
-const InputVersions = isTauri()
-  ? lazy(() => import('./InputVersions').then((m) => ({ default: m.InputVersions })))
-  : undefined
+const InputVersions =
+  import.meta.env.MODE === 'desktop'
+    ? lazy(() => import('./InputVersions').then((m) => ({ default: m.InputVersions })))
+    : undefined
 
 type Props = {
   project: Project
@@ -46,6 +47,9 @@ type Props = {
   onRuns?: (runId?: string, taskId?: string) => void
   sourceEvidence?: (open: Props['onOpen']) => ReactNode
   runStatus?: string
+  pending?: boolean
+  failure?: ReactNode
+  message?: ReactNode
   requireRootQuestion?: boolean
   onLink: () => void
   onAddChild: () => void
@@ -98,9 +102,8 @@ function sourceText(project: Project, item: Item, source: Target) {
       return link && linkText(project, link)
     }
     case 'section':
-      return project.items.find(
-        (n) => n.id === targetId && (n.parentId === item.id || n.id === item.parentId),
-      )?.title
+      return project.items.find((n) => n.id === targetId && (n.parentId === item.id || n.id === item.parentId))
+        ?.title
     case 'history':
       return item.history.find((e) => e.id === targetId)?.body
     default:
@@ -155,8 +158,7 @@ function previousText<T extends object>(before: T, after: Partial<T>, keys: (key
 function BranchPosition({ item, items, parents }: { item: Item; items: Item[]; parents: Item[] }) {
   const [parent, setParent] = useState(item.parentId)
   const siblings = items.filter((n) => n.parentId === parent)
-  const next =
-    parent === item.parentId ? siblings[siblings.findIndex((n) => n.id === item.id) + 1] : undefined
+  const next = parent === item.parentId ? siblings[siblings.findIndex((n) => n.id === item.id) + 1] : undefined
   return (
     <>
       <label className="ins-field">
@@ -224,6 +226,9 @@ export function Inspector({
   onRuns,
   sourceEvidence,
   runStatus,
+  pending,
+  failure,
+  message,
   requireRootQuestion = false,
   onLink,
   onAddChild,
@@ -236,7 +241,8 @@ export function Inspector({
   const [narrow, setNarrow] = useState(() => matchMedia('(max-width: 820px)').matches)
   const modal = useRef<HTMLDivElement>(null)
   const drawer = useRef<HTMLElement>(null)
-  const content = useRef<HTMLDivElement>(null)
+  const [discard, setDiscard] = useState<() => void>()
+  const nested = useRef<{ id: string; top: number; trigger?: string } | null>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
   const lastTrigger = useRef<HTMLElement | null>(null)
   const timer = useRef<number | undefined>(undefined)
@@ -244,6 +250,7 @@ export function Inspector({
   const openCount = item.comments.filter((c) => !c.resolved && c.kind === 'instruction').length
   const selectedCount = item.tasks.filter((t) => t.selected && !t.done).length
   const targets = new Map(item.comments.map((c) => [c.id, currentTarget(project, item, c)]))
+  const { content, visit, capture, pointer, focusLine } = useInspectorPosition(tab, !!panel)
   const requiredQuestion = requireRootQuestion && item.kind === 'Section' && !item.parentId
   const parent = project.items.find((n) => n.id === item.parentId)
   const ancestors: Item[] = []
@@ -280,19 +287,52 @@ export function Inspector({
     }
   }, [])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!panel) {
       if (lastTrigger.current) {
         const previous = lastTrigger.current
-        const target = previous.isConnected ? previous : closeButton.current
+        const target = previous.isConnected && previous.getClientRects().length ? previous : closeButton.current
         target?.focus({ preventScroll: true })
         lastTrigger.current = null
       }
       return
     }
     const el = drawer.current
-    el?.querySelector('.ins-pane-body')?.scrollTo(0, 0)
-    el?.querySelector<HTMLElement>('[data-ins-focus]')?.focus({ preventScroll: true })
+    const saved = panel.kind === 'task' && nested.current?.id === panel.taskId ? nested.current : null
+    const body = el?.querySelector<HTMLElement>('.ins-pane-body')
+    if (body) body.scrollTop = saved?.top ?? 0
+    const trigger =
+      saved?.trigger && body?.querySelector<HTMLElement>('[data-ins-trigger="' + CSS.escape(saved.trigger) + '"]')
+    if (panel.kind === 'task') nested.current = null
+    if (!visit.current)
+      (trigger || el?.querySelector<HTMLElement>('[data-ins-focus]'))?.focus({ preventScroll: true })
+  }, [panel, visit])
+
+  useLayoutEffect(() => {
+    if (narrow && panel && !drawer.current?.contains(document.activeElement))
+      drawer.current?.querySelector<HTMLElement>('[data-ins-focus]')?.focus({ preventScroll: true })
+  }, [narrow, panel])
+  useLayoutEffect(focusLine)
+  useLayoutEffect(() => {
+    // When the window shrinks around an existing focus, the native tab
+    // order does not run again. Reveal just that control in its own pane.
+    const observer = new ResizeObserver((entries) => {
+      const current = document.activeElement
+      if (!(current instanceof HTMLElement)) return
+      for (const { target } of entries) {
+        if (target === current || !target.contains(current)) continue
+        const pane = target.getBoundingClientRect()
+        const control = current.getBoundingClientRect()
+        if (
+          control.height &&
+          control.height <= pane.height &&
+          (control.top < pane.top || control.bottom > pane.bottom)
+        )
+          current.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      }
+    })
+    modal.current?.querySelectorAll('.ins-scroll, .ins-pane-body').forEach((port) => observer.observe(port))
+    return () => observer.disconnect()
   }, [panel])
 
   useEffect(() => {
@@ -308,14 +348,29 @@ export function Inspector({
     timer.current = window.setTimeout(() => setNotice(''), 2600)
   }
 
-  function change(proceed: () => void) {
-    if (!dirty) proceed()
+  function change(proceed: () => void, leaving = false) {
+    if (leaving && modal.current?.querySelector('.iv-record[data-busy=true]')) {
+      show('Wait for the file check to finish.')
+      return
+    }
+    const review = leaving && modal.current?.querySelector('[data-review-note="true"]')
+    if (!dirty && !review) proceed()
     else if (askDiscard) askDiscard(proceed)
-    else if (window.confirm('Discard your unsaved edits?')) proceed()
+    else setDiscard(() => proceed)
   }
 
   function transition(next: Panel | null) {
-    if (!panel && next) lastTrigger.current = document.activeElement as HTMLElement | null
+    if (!!panel !== !!next) capture()
+    const active = document.activeElement as HTMLElement | null
+    if (!panel && next) lastTrigger.current = active
+    if (panel?.kind === 'task' && next && next.kind !== 'task') {
+      nested.current = {
+        id: panel.taskId,
+        top: drawer.current?.querySelector('.ins-pane-body')?.scrollTop ?? 0,
+        trigger: active?.dataset.insTrigger,
+      }
+    }
+    if (!next) nested.current = null
     setPanel(next)
     setDirty(false)
     setMode('instruction')
@@ -332,19 +387,17 @@ export function Inspector({
   }
 
   function changeTab(next: Tab) {
-    change(() => {
-      transition(null)
-      setTab(next)
-      content.current?.scrollTo(0, 0)
-    })
+    if (next === tab) return
+    capture()
+    setTab(next)
   }
 
   function close() {
-    change(onClose)
+    change(onClose, true)
   }
 
   function follow(id: string) {
-    change(() => onOpen(id))
+    change(() => onOpen(id), true)
   }
 
   function edit(fn: (node: Item, project: Project) => void, description?: string) {
@@ -423,14 +476,10 @@ export function Inspector({
     const nextParent = possibleParents.find((p) => p.id === parentId)
     const before = field(form, 'before')
     if (parent && !nextParent) return show('Choose a parent outside this branch.')
-    const siblings = nextParent
-      ? project.items.filter((n) => n.parentId === nextParent.id && n.id !== item.id)
-      : []
+    const siblings = nextParent ? project.items.filter((n) => n.parentId === nextParent.id && n.id !== item.id) : []
     const position = before ? siblings.findIndex((n) => n.id === before) : siblings.length
     if (position < 0) return show('Choose a position within the selected section.')
-    const oldPosition = project.items
-      .filter((n) => n.parentId === item.parentId)
-      .findIndex((n) => n.id === item.id)
+    const oldPosition = project.items.filter((n) => n.parentId === item.parentId).findIndex((n) => n.id === item.id)
     const moved = nextParent && (nextParent.id !== parent?.id || position !== oldPosition)
     const fields: Partial<Item> = {
       title,
@@ -470,7 +519,7 @@ export function Inspector({
       )
     }
     transition(null)
-    setTab('Overview')
+    changeTab('Overview')
     show(moved || changes.length ? 'Node updated' : 'No changes')
   }
 
@@ -541,13 +590,14 @@ export function Inspector({
 
   function annotate(anchor: string, quote: string, location: Target) {
     const count = item.comments.filter((c) => !c.resolved && sameTarget(targets.get(c.id), location)).length
-    const title = 'Comment on ' + anchor
+    const title = 'Comment on ' + anchor + (count ? ' · Open comments ' + count : '')
     return (
       <button
         type="button"
         className={'ins-annotate' + (count ? ' ins-has-comments' : '')}
         title={title}
         aria-label={title}
+        data-ins-trigger={lineKey(location)}
         onClick={() =>
           open({
             kind: 'comment',
@@ -573,7 +623,12 @@ export function Inspector({
     return rows.map((quote, i) => {
       const anchor = rows.length > 1 ? name + ' · line ' + (i + 1) : name
       return (
-        <div key={i} className="ins-line">
+        <div
+          key={i}
+          className="ins-line"
+          data-ins-line={lineKey({ ...location, line: i + 1 })}
+          data-number={rows.length > 1 ? i + 1 : undefined}
+        >
           <span>{quote || '\u00a0'}</span>
           {annotate(anchor, quote, { ...location, line: i + 1 })}
         </div>
@@ -603,11 +658,48 @@ export function Inspector({
     )
   }
 
+  function commentLinks(c: Comment, location?: Target) {
+    const source = location ?? c.source
+    if (!source?.line || (c.source?.itemId && c.source.itemId !== item.id) || !c.quote) return null
+    const rows = sourceText(project, item, source)?.split(/\r?\n/)
+    if (!rows) return null
+    const matches = location ? [source.line] : rows.flatMap((row, i) => (row === c.quote ? [i + 1] : []))
+    if (!matches.length) return null
+    const links = matches.map((line) => (
+      <button
+        key={line}
+        className="ins-text"
+        onClick={() =>
+          change(() => {
+            const next = { ...source, line }
+            visit.current = next
+            if (next.taskId) transition({ kind: 'task', taskId: next.taskId })
+            else {
+              transition(null)
+              changeTab(next.field === 'history' ? 'History' : 'Overview')
+            }
+          })
+        }
+      >
+        View line {line}
+        <ArrowUpRight size={14} />
+      </button>
+    ))
+    return matches.length === 1 ? (
+      links
+    ) : (
+      <details className="ins-matches">
+        <summary>Review {matches.length} matches</summary>
+        <div className="ins-actions">{links}</div>
+      </details>
+    )
+  }
+
   function comments(list: Comment[]) {
     return list.map((c) => {
       const location = targets.get(c.id)
       return (
-        <article key={c.id} className="ins-comment">
+        <article key={c.id} className="ins-comment" data-ins-stop={c.id}>
           <div className="ins-between">
             <span className={'ins-chip' + (c.resolved ? '' : ' ins-pending')}>
               {c.kind === 'information' ? 'In guidance' : c.resolved ? 'Resolved' : 'Instruction'}
@@ -629,6 +721,7 @@ export function Inspector({
           )}
           {c.quote && <blockquote>{c.quote}</blockquote>}
           <p>{c.body}</p>
+          {tab === 'Comments' && !panel && commentLinks(c, location)}
           <div className="ins-actions">
             <button
               className="ins-text"
@@ -717,7 +810,11 @@ export function Inspector({
           </div>
           {item.tasks.length === 0 && <p className="ins-muted">No tasks yet.</p>}
           {item.tasks.map((task) => (
-            <div key={task.id} className={'ins-task' + (activeTask?.id === task.id ? ' ins-chosen' : '')}>
+            <div
+              key={task.id}
+              data-ins-stop={task.id}
+              className={'ins-task' + (activeTask?.id === task.id ? ' ins-chosen' : '')}
+            >
               <button
                 aria-pressed={task.done}
                 className="ins-icon"
@@ -727,27 +824,24 @@ export function Inspector({
               >
                 {task.done ? <CircleCheck size={18} /> : <Circle size={18} />}
               </button>
-              <button
-                className="ins-task-main"
-                onClick={() => open({ kind: 'task', taskId: task.id })}
-                aria-label={task.title}
-              >
-                <span>{task.title}</span>
-                <small>
+              <div className="ins-task-label">
+                <button
+                  className="ins-task-main"
+                  onClick={() => open({ kind: 'task', taskId: task.id })}
+                  aria-describedby={'ins-task-' + task.id}
+                  aria-expanded={task.id === activeTask?.id}
+                  title="Open task details"
+                >
+                  <span>{task.title}</span>
+                  <ChevronRight size={15} />
+                </button>
+                <small id={'ins-task-' + task.id}>
                   {task.depth}
                   {task.done ? ' · Complete' : task.selected ? <b> · Next batch</b> : ''}
                   {task.result && ' · Result available'}
                 </small>
-              </button>
+              </div>
               {annotate('Task · ' + task.title, task.title, { field: 'taskTitle', taskId: task.id, line: 1 })}
-              <button
-                className="ins-icon"
-                onClick={() => open({ kind: 'task', taskId: task.id })}
-                aria-label={'Open task ' + task.title}
-                title={'Open task ' + task.title}
-              >
-                <ChevronRight size={15} />
-              </button>
             </div>
           ))}
         </section>
@@ -761,7 +855,15 @@ export function Inspector({
       <>
         <div className="ins-between">
           <h3>Linked items</h3>
-          <button className="ins-text" onClick={onLink}>
+          <button
+            className="ins-text"
+            onClick={() =>
+              change(() => {
+                transition(null)
+                onLink()
+              })
+            }
+          >
             <Link2 size={14} /> Link item
           </button>
         </div>
@@ -822,7 +924,11 @@ export function Inspector({
       <>
         <div className="ins-between">
           <small>{t.done ? 'Complete' : t.selected ? 'Next batch' : 'Open'}</small>
-          <button className="ins-text" onClick={() => open({ kind: 'edit-task', taskId: t.id })}>
+          <button
+            className="ins-text"
+            data-ins-trigger="edit-task"
+            onClick={() => open({ kind: 'edit-task', taskId: t.id })}
+          >
             <Pencil size={14} /> Edit task
           </button>
         </div>
@@ -863,10 +969,7 @@ export function Inspector({
             </button>
           ) : (
             t.result && (
-              <button
-                className="ins-button"
-                onClick={() => (finding ? onOpen(finding.id) : recordFinding(t))}
-              >
+              <button className="ins-button" onClick={() => (finding ? onOpen(finding.id) : recordFinding(t))}>
                 <GitBranch size={15} />
                 {finding ? 'Open linked result' : 'Add result to knowledge graph'}
               </button>
@@ -912,20 +1015,22 @@ export function Inspector({
         <>
           <form onSubmit={postComment} onInput={() => setDirty(true)}>
             <div className="ins-anchor">{anchor === 'General' ? 'Whole node' : anchor}</div>
+            {active.target.source && (
+              <small className="ins-revision">
+                Source revision{' '}
+                <time title={active.target.source.revision} dateTime={active.target.source.revision}>
+                  {active.target.source.revision.startsWith('v1-')
+                    ? active.target.source.revision
+                    : timestamp(active.target.source.revision)}
+                </time>
+              </small>
+            )}
             {quote && <blockquote>{quote}</blockquote>}
             <div className="ins-segment" role="group" aria-label="Comment type">
-              <button
-                type="button"
-                aria-pressed={mode === 'instruction'}
-                onClick={() => setMode('instruction')}
-              >
+              <button type="button" aria-pressed={mode === 'instruction'} onClick={() => setMode('instruction')}>
                 Instruction
               </button>
-              <button
-                type="button"
-                aria-pressed={mode === 'information'}
-                onClick={() => setMode('information')}
-              >
+              <button type="button" aria-pressed={mode === 'information'} onClick={() => setMode('information')}>
                 Information
               </button>
             </div>
@@ -975,6 +1080,11 @@ export function Inspector({
             url?.setCustomValidity('')
           }}
         >
+          <p className="ins-muted">
+            {parent
+              ? 'Moving this section also moves its subsections.'
+              : 'Editing this ' + label.toLowerCase() + ' only.'}
+          </p>
           <label className="ins-field">
             Title
             <input name="title" defaultValue={item.title} required pattern=".*\S.*" data-ins-focus />
@@ -1021,12 +1131,7 @@ export function Inspector({
           </label>
           <label className="ins-field">
             Current understanding
-            <textarea
-              name="summary"
-              aria-label="Current understanding"
-              rows={6}
-              defaultValue={item.summary}
-            />
+            <textarea name="summary" aria-label="Current understanding" rows={6} defaultValue={item.summary} />
           </label>
           <label className="ins-field">
             Guidance
@@ -1041,6 +1146,7 @@ export function Inspector({
       title = activeTask ? 'Edit task' : 'Add task'
       body = (
         <form onSubmit={saveTask} onInput={() => setDirty(true)}>
+          <p className="ins-muted">Task in {item.title}</p>
           <label className="ins-field">
             Task title
             <input name="title" required pattern=".*\S.*" defaultValue={activeTask?.title} data-ins-focus />
@@ -1064,8 +1170,7 @@ export function Inspector({
           )}
           {onContext && !activeTask?.done && (
             <label className="ins-check">
-              <input name="selected" type="checkbox" defaultChecked={activeTask?.selected} /> Mark for next
-              batch
+              <input name="selected" type="checkbox" defaultChecked={activeTask?.selected} /> Mark for next batch
             </label>
           )}
           <button type="submit" className="ins-button ins-primary">
@@ -1119,23 +1224,21 @@ export function Inspector({
       <div
         className={'ins-modal' + (panel ? ' ins-open' : '')}
         data-unsaved={dirty}
+        onPointerDownCapture={(e) => pointer(e.target)}
         ref={modal}
         role="dialog"
         aria-modal="true"
         aria-label={item.title}
         tabIndex={-1}
         onKeyDown={(e) => {
-          if (
-            document.querySelector('dialog[open]') ||
-            e.nativeEvent.isComposing ||
-            e.nativeEvent.keyCode === 229
-          )
+          if (document.querySelector('dialog[open]') || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
             return
           e.stopPropagation()
           if (e.key === 'Escape') {
             e.preventDefault()
-            if (!e.repeat) change(() => (panel ? transition(returnPanel(panel)) : onClose()))
-          } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey)
+              change(() => (panel ? transition(returnPanel(panel)) : onClose()), !panel)
+          } else if (!e.repeat && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
             const form = (e.target as HTMLElement).closest('form')
             if (form) {
               e.preventDefault()
@@ -1148,10 +1251,22 @@ export function Inspector({
           <div className="ins-toolbar">
             <div className="ins-path">
               <FileText size={15} />
-              <span>{ancestors.map((n) => n.title).join(' › ') || project.title}</span>
+              <span>
+                {ancestors.map((n) => n.title).join(' › ') ||
+                  (item.kind === 'Section' ? 'Project root' : project.title)}
+              </span>
               <ChevronRight size={13} />
               {label}
             </div>
+            <small className="ins-revision" role="status">
+              {pending ? (
+                'Saving…'
+              ) : (
+                <time dateTime={item.updated} title={item.updated}>
+                  {item.updated.startsWith('v1-') ? item.updated : timestamp(item.updated)}
+                </time>
+              )}
+            </small>
             <button
               className="ins-icon"
               title="Close node (Esc)"
@@ -1164,7 +1279,7 @@ export function Inspector({
           </div>
           <div className="ins-head">
             <div className="ins-title">
-              <h2>{item.title}</h2>
+              <h2 title={item.title}>{item.title}</h2>
               {annotate('Title', item.title, { field: 'title' })}
             </div>
             <div className="ins-meta">
@@ -1174,6 +1289,7 @@ export function Inspector({
                 <ChevronDown size={13} />
                 <select
                   aria-label="Node status"
+                  disabled={panel?.kind === 'edit-item'}
                   value={item.status}
                   onChange={(e) => {
                     const status = e.target.value as Status
@@ -1211,14 +1327,23 @@ export function Inspector({
           </div>
           <div className="ins-nav" role="group" aria-label="Node views">
             {tabs.map(([key, count]) => (
-              <button key={key} aria-label={key} aria-pressed={tab === key} onClick={() => changeTab(key)}>
-                {key}
-                {count > 0 && <small>{count}</small>}
-              </button>
+              <span key={key} className="ins-tab">
+                <button
+                  aria-pressed={tab === key}
+                  aria-describedby={count ? 'ins-count-' + key : undefined}
+                  onClick={() => changeTab(key)}
+                >
+                  {key}
+                </button>
+                {count > 0 && <small id={'ins-count-' + key}>{count}</small>}
+              </span>
             ))}
           </div>
-          <div className="ins-scroll" ref={content}>
-            {tab === 'Overview' && overview()}
+          {!panel && (failure || message)}
+          <div className="ins-scroll" ref={content} role="region" aria-label={tab} tabIndex={0}>
+            <div className="ins-overview" hidden={tab !== 'Overview'}>
+              {overview()}
+            </div>
             {tab === 'Comments' && (
               <>
                 <div className="ins-between">
@@ -1264,12 +1389,17 @@ export function Inspector({
               <button
                 className="ins-button"
                 disabled={dirty}
-                aria-label="Run history"
+                aria-describedby={runStatus || item.origin ? 'ins-run-state' : undefined}
                 title="Run history"
                 onClick={() => onRuns(item.origin?.runId, item.origin?.taskId)}
               >
-                <History size={15} /> {runStatus || (item.origin ? 'Source run' : 'Run history')}
+                <History size={15} /> Run history
               </button>
+            )}
+            {onRuns && (runStatus || item.origin) && (
+              <small className="ins-run-state" id="ins-run-state">
+                {runStatus || 'Source run'}
+              </small>
             )}
             {onContext && (
               <button className="ins-button" disabled={dirty} onClick={() => onContext()}>
@@ -1280,23 +1410,53 @@ export function Inspector({
             <div className="ins-actions">
               {generalButton}
               {onRework && (
-                <button
-                  className="ins-button ins-primary"
-                  aria-label="Rework"
-                  onClick={() => {
-                    if (dirty) return show('Save your edits or close the side panel before reworking.')
-                    onRework()
-                  }}
-                >
-                  <Sparkles size={15} /> Rework{openCount > 0 && <b>{openCount}</b>}
-                </button>
+                <span className="ins-rework">
+                  <button
+                    className="ins-button ins-primary"
+                    aria-describedby={openCount ? 'ins-instructions' : undefined}
+                    onClick={() => {
+                      if (dirty) return show('Save your edits or close the side panel before reworking.')
+                      onRework()
+                    }}
+                  >
+                    <Sparkles size={15} /> Rework
+                  </button>
+                  {openCount > 0 && (
+                    <b id="ins-instructions">
+                      {openCount}
+                      <span hidden> open instructions</span>
+                    </b>
+                  )}
+                </span>
               )}
             </div>
           </div>
         </div>
-        <aside className="ins-pane" aria-label="Side panel" ref={drawer} inert={!panel}>
+        <aside className="ins-pane ws-panel" aria-label="Side panel" ref={drawer} inert={!panel}>
+          {panel && (failure || message)}
           {panel && panelView(panel)}
         </aside>
+        {discard && (
+          <Modal title="Discard inspector edits?" close={() => setDiscard(undefined)}>
+            <div className="dialog-stack">
+              <p>Unsaved changes in this editor will be lost. Other drafts will be kept.</p>
+              <div className="ws-actions">
+                <button
+                  className="ws-btn danger"
+                  onClick={() => {
+                    setDiscard(undefined)
+                    discard()
+                  }}
+                >
+                  Discard edits
+                </button>
+                <button data-focus className="ws-btn primary" onClick={() => setDiscard(undefined)}>
+                  Keep editing
+                </button>
+              </div>
+            </div>
+          </Modal>
+        )}
         {notice && (
           <span className="ins-notice" role="status">
             {notice}

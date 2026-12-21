@@ -282,9 +282,14 @@ fn main() {
         .unwrap();
     }
     match model.as_str() {
-        "ui-presentation" => {
+        "ui-presentation" | "ui-usage-partial" => {
+            let release = if model == "ui-usage-partial" {
+                "usage-released"
+            } else {
+                "presentation-release"
+            };
             for _ in 0..400 {
-                if bin.join("presentation-release").exists() {
+                if bin.join(release).exists() {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(50));
@@ -304,6 +309,10 @@ fn main() {
     if claude && model == "ui-pair-b" {
         println!(
             r#"{{"is_error":false,"usage":{{"input_tokens":231,"output_tokens":46}},"structured_output":{response}}}"#
+        );
+    } else if claude && model == "ui-usage-partial" {
+        println!(
+            r#"{{"is_error":false,"usage":{{"input_tokens":0,"cache_read_input_tokens":0}},"structured_output":{response}}}"#
         );
     } else if claude {
         println!(r#"{{"is_error":false,"structured_output":{response}}}"#);

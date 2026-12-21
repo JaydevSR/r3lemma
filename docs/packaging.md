@@ -12,6 +12,8 @@ Follow the [build instructions](../README.md#build-from-source) on the target op
 | macOS, ad hoc signature | `APPLE_SIGNING_IDENTITY=- npm run desktop:bundle -- --bundles dmg` |
 | Linux | `npm run desktop:bundle -- --bundles deb,rpm` |
 
+The build produces a separate browser client in `dist/` and desktop assets in `src-tauri/target/webview/`. Package only the compiled native application and configured resources. The browser workspace, design preview, tests and local review data stay outside the archive.
+
 Look in `src-tauri/target/release/bundle/`. Windows Setup installs for the current user, creates a Start menu entry and checks for WebView2. Keep the loader DLL with the portable Windows executable when the build produces one. The Mac disk image contains an application for the build machine's architecture. Linux packages use the system WebKitGTK 4.1 libraries.
 
 The [Git attributes](../.gitattributes) keep the embedded conversation and project initialization instructions on LF line endings across platforms. The request size and recorded text include those bytes. The desktop checks compare the complete preview with the text received by a stand-in.
@@ -51,13 +53,13 @@ The workflow uses an ad hoc signature. For a verified release outside the App St
 1. Run **Build desktop installers** for the release revision with the optional tag field empty. Check the commit SHA. Wait for all five platform jobs, including native tests after the uploads. The workflow mounts and checks both Mac images, starts each extracted Linux DEB and tests Windows installation, startup and removal. It then extracts the portable ZIP and starts the app with a separate registry and WebView2 profile.
 2. Download the five artifacts from that run. Use the architecture in the job name to name the packages below. Keep the eight packages in a dedicated directory. Review their contents and test the extracted Windows build before publishing.
 3. Generate `SHA256SUMS.txt` **after** final signing, packaging and naming. Include one lowercase SHA-256 digest, two spaces and the exact filename per line. Include only the eight packages. Check that the README links match the files.
-4. Tag the tested commit, prepare a draft GitHub release with [release notes](releases/v0.3.0.md), upload all nine files and verify their names, sizes and digests. After publishing, download the public files and verify them against both the manifest and the originals.
+4. Tag the tested commit, prepare a draft GitHub release with [release notes](releases/v0.4.0.md), upload all nine files and verify their names, sizes and digests. After publishing, download the public files and verify them against both the manifest and the originals.
 5. To repeat the Windows installer check, run the workflow on the tag and put the same tag in `check_windows_tag`. This job downloads the published Setup executable and portable ZIP and tests both on a fresh Windows runner.
 
-| Workflow artifact | v0.3.0 release files |
+| Workflow artifact | v0.4.0 release files |
 | --- | --- |
-| `r3lemma-windows-x64` | `r3lemma-v0.3.0-windows-x64-setup.exe`, `r3lemma-v0.3.0-windows-x64.zip` |
-| `r3lemma-macos-arm64` | `r3lemma-v0.3.0-macos-arm64.dmg` |
-| `r3lemma-macos-x64` | `r3lemma-v0.3.0-macos-x64.dmg` |
-| `r3lemma-linux-arm64` | `r3lemma-v0.3.0-linux-arm64.deb`, `r3lemma-v0.3.0-linux-arm64.rpm` |
-| `r3lemma-linux-x64` | `r3lemma-v0.3.0-linux-x64.deb`, `r3lemma-v0.3.0-linux-x64.rpm` |
+| `r3lemma-windows-x64` | `r3lemma-v0.4.0-windows-x64-setup.exe`, `r3lemma-v0.4.0-windows-x64.zip` |
+| `r3lemma-macos-arm64` | `r3lemma-v0.4.0-macos-arm64.dmg` |
+| `r3lemma-macos-x64` | `r3lemma-v0.4.0-macos-x64.dmg` |
+| `r3lemma-linux-arm64` | `r3lemma-v0.4.0-linux-arm64.deb`, `r3lemma-v0.4.0-linux-arm64.rpm` |
+| `r3lemma-linux-x64` | `r3lemma-v0.4.0-linux-x64.deb`, `r3lemma-v0.4.0-linux-x64.rpm` |

@@ -1,20 +1,11 @@
+import { modelTrigger } from '../model-picker.mjs'
+import { composerAction } from '../composer-actions.mjs'
 import assert from 'node:assert/strict'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { drag } from '../desktop-experience.mjs'
-import { chooseModel } from '../desktop-conversation.mjs'
-import {
-  button,
-  field,
-  invoke,
-  addPaper,
-  history,
-  box,
-  focused,
-  narrow,
-  projectButton,
-  seed,
-} from './controls.mjs'
+import { chooseModel, editContext, closeReview } from '../desktop-conversation.mjs'
+import { button, field, invoke, addPaper, history, box, focused, narrow, projectButton, seed } from './controls.mjs'
 
 export async function kept(launch, quit) {
   const app = await launch(true)
@@ -34,14 +25,14 @@ export async function kept(launch, quit) {
   }
   async function park(place, name, value) {
     await box(place).fill(value)
-    await place.getByRole('button', { name: /^(Park draft|Drafts · \d+ parked)$/ }).click()
+    await composerAction(place, /^(Park draft|Drafts · \d+ parked)$/)
     await field(place, 'Name for current draft').fill(name)
     await button(place, 'Park current draft').click()
   }
   const file = path.join(data, 'observed.txt')
   await writeFile(file, 'L = 104 · selected excerpt')
   await q.fill('Find the next measurement')
-  await button(page, 'Add source').click()
+  await composerAction(page, 'Add source')
   await field(page, 'Find source').fill('Measured table')
   await field(page, 'Find source').press('Enter')
   for (const type of ['enter', 'drop']) await drag(page, type, [file], '.ask-box')
@@ -50,13 +41,11 @@ export async function kept(launch, quit) {
   await button(page, 'Attach selection').click()
   await park(page, 'This one', 'Private unsent μ')
   await park(page, 'Window sibling', 'Only in RAM')
-  await button(page, 'Drafts · 2 parked').click()
+  await composerAction(page, 'Drafts · 2 parked')
   await page.getByText('This one', { exact: true }).click()
   await button(page, 'Keep on this device').click()
   await page.getByText('L = 104 · selected excerpt', { exact: true }).waitFor()
-  registry(
-    "CREATE TRIGGER reject_draft BEFORE INSERT ON private_drafts BEGIN SELECT RAISE(FAIL,'disk test'); END",
-  )
+  registry("CREATE TRIGGER reject_draft BEFORE INSERT ON private_drafts BEGIN SELECT RAISE(FAIL,'disk test'); END")
   await button(page, 'Save on this device').click()
   await page.getByText(/Save failed. Your window draft is unchanged/).waitFor()
   assert.equal(registry('SELECT * FROM private_drafts', true).length, 0)
@@ -73,7 +62,7 @@ export async function kept(launch, quit) {
   )
   assert.equal(JSON.parse(rows[0].payload).needsFiles.length, 1)
   assert.equal(JSON.parse(rows[0].payload).sourceRevisions[ref.id], ref.updated)
-  await button(page, 'Drafts · 1 parked').click()
+  await composerAction(page, 'Drafts · 1 parked')
   await page.getByText('Window sibling', { exact: true }).click()
   await button(page, 'Discard draft').click()
   await button(page, 'Confirm discard').click()
@@ -92,10 +81,7 @@ export async function kept(launch, quit) {
   const destination = path.join(data, 'project.json')
   await invoke(page, 'export_project', { id: p.id, destination })
   for (const f of [destination, path.join(source, 'project.sqlite3')]) {
-    assert.doesNotMatch(
-      await readFile(f, 'utf8'),
-      /Private unsent|selected excerpt|Window sibling|private_drafts/,
-    )
+    assert.doesNotMatch(await readFile(f, 'utf8'), /Private unsent|selected excerpt|Window sibling|private_drafts/)
   }
   assert.equal((await invoke(page, 'list_device_drafts', { ...owner, projectId: copy.id })).here.length, 0)
   await assert.rejects(
@@ -104,14 +90,14 @@ export async function kept(launch, quit) {
   await quit()
   const next = (await launch()).page
   await projectButton(next, p).click()
-  await button(next, 'Drafts · 1 saved').click()
+  await composerAction(next, 'Drafts · 1 saved')
   const choose = () => next.getByRole('button', { name: /^This one ·/ }).click()
   await choose()
   await next.getByText('Private unsent μ', { exact: true }).waitFor()
   await button(next, 'Cancel').click()
   await box(next).fill('Already editing')
   async function openKept() {
-    await button(next, 'Park draft').click()
+    await composerAction(next, 'Park draft')
     await button(next, 'Saved on this device (1)').click()
     await choose()
   }
@@ -129,12 +115,12 @@ export async function kept(launch, quit) {
   await button(next, 'Remove source Measured table').click()
   await button(next, 'Remove observed.txt').click()
   await box(next).fill('')
-  await button(next, 'Drafts · 1 parked').click()
+  await composerAction(next, 'Drafts · 1 parked')
   await next.getByText('Already editing', { exact: true }).click()
   await button(next, 'Restore draft').click()
   assert.equal(await box(next).inputValue(), 'Already editing')
   await box(next).fill('')
-  await button(next, 'Drafts · 1 saved').click()
+  await composerAction(next, 'Drafts · 1 saved')
   await button(next, 'Delete saved draft This one').click()
   registry(
     "CREATE TRIGGER reject_delete BEFORE DELETE ON private_drafts BEGIN SELECT RAISE(FAIL,'delete test'); END",
@@ -146,7 +132,7 @@ export async function kept(launch, quit) {
   await next.getByText('No saved drafts for this discussion.').waitFor()
   await next.keyboard.press('Escape')
   await park(next, 'Clear me', 'Delete all test')
-  await button(next, 'Drafts · 1 parked').click()
+  await composerAction(next, 'Drafts · 1 parked')
   await next.getByText('Clear me', { exact: true }).click()
   await button(next, 'Keep on this device').click()
   await button(next, 'Save on this device').click()
@@ -172,7 +158,7 @@ export async function budget(launch, quit) {
   const p = await seed(app)
   const q = box(page)
   await q.fill('ΔQ = μ × 10⁻⁹')
-  await button(page, 'Add excerpt').click()
+  await composerAction(page, 'Add excerpt')
   await field(page, 'Text').fill('値 1.06000\nΔ 0.00000')
   await button(page, 'Keep excerpt').click()
   const meter = page.locator('.request-size [data-used]')
@@ -193,16 +179,16 @@ export async function budget(launch, quit) {
     return { used, limit }
   }
   await check()
-  await page.locator('.request-details>summary').click()
+  const review = await editContext(page)
   const choice = page.getByRole('checkbox', { name: /Excerpt 1/ })
   await choice.uncheck()
-  await button(page, '1 omitted').press('Enter')
+  await button(review, '1 omitted').press('Enter')
   assert.ok(await focused(button(page, 'Excerpt · Excerpt 1')))
   await page.keyboard.press('Enter')
   assert.ok(await focused(choice))
   await page.getByLabel('Question alone').check()
-  await page.locator('.request-details>summary').click()
-  await button(page, 'Conversation model').click()
+  await closeReview(page)
+  await modelTrigger(page, 'Conversation model').click()
   const popup = page.locator('[data-model-picker-content]')
   await button(popup, 'Simulation').click()
   await popup.locator('[data-model-id="Sim Analyst"]').click()
@@ -214,7 +200,7 @@ export async function budget(launch, quit) {
   await button(page, '2 omitted').press('Enter')
   await page.keyboard.press('Enter')
   assert.ok(await focused(page.getByLabel('Question alone')))
-  await page.locator('.request-details>summary').click()
+  await closeReview(page)
   const exact = 'x'.repeat(limit - used + 1)
   await q.fill(exact.slice(1))
   assert.equal((await q.inputValue()).length, exact.length - 1)
@@ -260,17 +246,14 @@ export async function omissions(launch, quit) {
   assert.doesNotMatch(await missing.innerText(), /bytes/)
   await button(unfinished, 'Inspect attempt').click()
   const dialog = page.getByRole('dialog', { name: 'Run history' })
-  await dialog
-    .getByText(/Stopped/)
-    .first()
-    .waitFor()
+  await dialog.locator('.sim-progress').getByText('Stopped', { exact: true }).waitFor()
+  assert.equal(await dialog.locator('.sim-current select').inputValue(), stopped.id)
   await page.keyboard.press('Escape')
   assert.equal(await q.inputValue(), 'Check omissions')
-  if (!(await page.locator('.request-details').evaluate((e) => e.open)))
-    await button(page, '2 omitted').click()
+  const review = await editContext(page)
   const previous = page.getByRole('checkbox', { name: /Rate > 0.1/ })
   await previous.uncheck()
-  await button(page, '3 omitted').click()
+  await button(review, '3 omitted').click()
   const excluded = list.locator('[data-reason=excluded]')
   assert.match(await excluded.innerText(), /Excluded by choice.*UTF-8 bytes/)
   await page.getByLabel('Question alone').check()
@@ -279,8 +262,8 @@ export async function omissions(launch, quit) {
   await excluded.waitFor()
   await button(excluded, 'Earlier exchange · Rate > 0.1').click()
   await previous.check()
-  await button(page, '2 omitted').waitFor()
-  await page.locator('.request-details>summary').click()
+  await button(review, '2 omitted').waitFor()
+  await closeReview(page)
   await chooseModel(page, 'ui-ask')
   await page.locator('.ask-actions button.primary:enabled').waitFor()
   const input = await page.locator('.rendered-request').textContent()
@@ -299,5 +282,101 @@ export async function omissions(launch, quit) {
   await quit()
   console.log(
     'Passed typed omission navigation, failed attempt inspection, draft preservation, live re-inclusion and exact recorded inputs.',
+  )
+}
+
+export async function savedReply(launch, quit) {
+  const app = await launch(true)
+  const { page, bin } = app
+  const p = await seed(app)
+  const { DatabaseSync } = await import('node:sqlite')
+  function project(sql) {
+    const db = new DatabaseSync(path.join(p.folder, 'project.sqlite3'))
+    try {
+      db.exec(sql)
+    } finally {
+      db.close()
+    }
+  }
+  const wide = await narrow(page)
+  const calls = () => readFile(path.join(bin, 'calls.log'), 'utf8')
+  const baseline = await calls()
+  const draft = box(page)
+  const question = 'Δq = μ × 10⁻⁹\n\nWhich value changes?'
+  const response = 'A saved reply after a temporary write failure.'
+  await draft.fill(question)
+  await draft.evaluate((el) => el.setSelectionRange(2, 8, 'backward'))
+  await writeFile(path.join(bin, 'ui-ask.json'), JSON.stringify({ answer: response }))
+  const log = page.locator('.discussion-log')
+  await page.locator('.request-size [data-used]').waitFor()
+  const before = await log.boundingBox()
+  const review = await editContext(page)
+  const text = review.locator('.rendered-request')
+  const first = await text.textContent()
+  assert.ok(first.includes('Rate > 0.1'))
+  assert.match(await review.locator('.request-destination').innerText(), /Charges may apply.*Codex CLI.*ui-ask/s)
+  assert.equal(await review.getByRole('button', { name: 'Send', exact: true }).count(), 0)
+  const alone = review.getByRole('checkbox', { name: 'Question alone' })
+  const instant = await alone.evaluate(async (el) => {
+    el.click()
+    await Promise.resolve()
+    return [
+      document.querySelector('.rendered-request')?.textContent ?? null,
+      document.querySelector('button[aria-label="Send"]').disabled,
+    ]
+  })
+  assert.deepEqual(instant, [null, true])
+  await button(review, '1 omitted').waitFor()
+  const approved = await text.textContent()
+  assert.ok(!approved.includes('Rate > 0.1') && approved.endsWith(question))
+  const heading = review.locator('.dialog-top')
+  const back = button(review, 'Back to question')
+  const bounds = async () => Promise.all([heading.boundingBox(), back.boundingBox()])
+  await button(review, 'Go to exact text').click()
+  const top = await bounds()
+  await review.locator('.request-controls').evaluate((el) => (el.scrollTop = el.scrollHeight))
+  assert.deepEqual(await bounds(), top)
+  assert.ok(top[0].y >= 0 && top[1].y + top[1].height <= 520)
+  assert.equal(await text.textContent(), approved)
+  await closeReview(page)
+  assert.ok(await focused(draft))
+  assert.deepEqual(await draft.evaluate((el) => [el.selectionStart, el.selectionEnd, el.selectionDirection]), [
+    2,
+    8,
+    'backward',
+  ])
+  assert.deepEqual(await log.boundingBox(), before)
+  assert.equal(await calls(), baseline)
+  // Fail only the write that would store the already returned answer.
+  project(
+    "CREATE TRIGGER reject_reply BEFORE UPDATE ON work_runs WHEN json_extract(NEW.record,'$.state')='Completed' BEGIN SELECT RAISE(ABORT,'reply disk test'); END",
+  )
+  await button(page, 'Send').click()
+  await page.locator('.answer-label').filter({ hasText: 'Save paused' }).waitFor()
+  const retry = button(page, 'Retry saving reply')
+  await retry.waitFor()
+  await page
+    .locator('.attempt')
+    .getByText(/reply disk test/)
+    .waitFor()
+  assert.equal(await readFile(path.join(bin, 'ui-ask.txt'), 'utf8'), approved)
+  const one = await calls()
+  assert.deepEqual(one.slice(baseline.length).trim().split(/\s+/), ['ui-ask'])
+  await page.keyboard.press('Escape')
+  assert.ok(await retry.isEnabled())
+  assert.equal((await history(page, p.id))[0].state, 'Working')
+  await page.screenshot({ path: '.ui-test/desktop-save-reply.png' })
+  project('DROP TRIGGER reject_reply')
+  await retry.press('Enter')
+  await page.locator('.answer').filter({ hasText: response }).waitFor()
+  const [last] = await history(page, p.id)
+  assert.equal(last.calls, 1)
+  assert.equal(last.attempts[0].request.text, approved)
+  assert.equal(last.attempts[0].response, response)
+  assert.equal(await calls(), one)
+  await wide()
+  await quit()
+  console.log(
+    'Passed immediate invalidation, bounded exact text, draft selection, failed reply write and save-only retry with one call.',
   )
 }

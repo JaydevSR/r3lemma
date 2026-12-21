@@ -3,7 +3,7 @@ import { deviceSetting, record } from './device'
 import { eventText, RunEvents, type RunEvent } from './runEvents'
 import type { Activity } from '../Simulation'
 import type { ResumeTarget } from '../conversation/types'
-import { modalOpen } from './menus'
+import { modalOpen, presenting } from './menus'
 
 type Alerts = { success: boolean; desktop: boolean; sound: boolean }
 const alerts = deviceSetting<Alerts>('alerts', { success: false, desktop: false, sound: false }, (raw) => {
@@ -21,6 +21,7 @@ let audio: AudioContext | undefined
 async function sound() {
   if (!audio || audio.state === 'closed') audio = new AudioContext()
   if (audio.state === 'suspended') await audio.resume()
+  if (presenting()) return
   if (audio.state !== 'running') throw new Error('Audio unavailable')
   const oscillator = audio.createOscillator(),
     gain = audio.createGain()
@@ -39,20 +40,42 @@ export function useRunAlerts(activity: Activity, open: (target: ResumeTarget) =>
   const route = useRef({ open, blocked })
   route.current = { open, blocked }
   const [last, remember] = useState<RunEvent>()
+  const notices = useRef(new Set<Notification>())
+  useEffect(() => {
+    const clear = () => {
+      for (const notification of notices.current) {
+        notification.onclick = null
+        notification.close()
+      }
+      notices.current.clear()
+    }
+    window.addEventListener('presentation-start', clear)
+    return () => {
+      window.removeEventListener('presentation-start', clear)
+      clear()
+    }
+  }, [])
   useEffect(() => {
     const event = events.take(activity.latest, activity.error ?? '')
     if (!event) return
     const prefs = alerts.current()
     if (event.kind === 'complete' && !prefs.success) return
+    if (presenting()) return
     remember(event)
-    if (document.body.classList.contains('presenting')) return
     if (prefs.sound && typeof AudioContext === 'function') void sound().catch(() => {})
     if (!prefs.desktop || !available() || Notification.permission !== 'granted') return
     try {
       const notification = new Notification('r3lemma', { body: eventText[event.kind], silent: true })
+      notices.current.add(notification)
+      notification.onclose = () => notices.current.delete(notification)
       notification.onclick = () => {
         notification.close()
-        if (!route.current.blocked && !modalOpen() && !document.querySelector('[data-unsaved=true]'))
+        if (
+          !presenting() &&
+          !route.current.blocked &&
+          !modalOpen() &&
+          !document.querySelector('[data-unsaved=true]')
+        )
           route.current.open({ project: event.project, run: event.run })
       }
     } catch {
@@ -72,8 +95,7 @@ export function AlertSettings() {
   async function enable() {
     wait(true)
     try {
-      const result =
-        Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission()
+      const result = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission()
       if (result === 'granted') save({ desktop: true })
       else tell('Desktop notifications were not allowed. Run status remains available here.')
     } catch {
@@ -95,10 +117,9 @@ export function AlertSettings() {
   }
   return (
     <div className="dialog-stack">
-      <strong>Work alerts</strong>
       <p>
-        Attention includes plans waiting for approval, changed inputs, failures and local save problems.
-        Completed runs are announced only after saving. Stopped runs stay in history.
+        Attention includes plans waiting for approval, changed inputs, failures and local save problems. Completed
+        runs are announced only after saving. Stopped runs stay in history.
       </p>
       <label className="ws-field">
         Events
@@ -113,8 +134,9 @@ export function AlertSettings() {
         </select>
       </label>
       <small>
-        Turning on sound plays a short test. Desktop permission is requested only when you enable
-        notifications. Messages use generic text. The footer always shows the current status.
+        Turning on sound plays a short test. Desktop permission is requested only when you enable notifications.
+        Messages use generic text without your questions or project names. The footer always shows the current
+        status.
       </small>
       <label className="ws-choice">
         <input

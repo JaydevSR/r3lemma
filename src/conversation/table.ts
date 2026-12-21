@@ -30,8 +30,17 @@ export function parseTable(text: string, separator: Separator) {
   const record = (end: number) => {
     cell()
     if (!expected) expected = columns
-    if (columns !== expected && !error)
-      error = 'Uneven column count at line ' + first + '. Check the delimiter or use Source.'
+    if (columns !== expected) {
+      error =
+        'Uneven column count at line ' +
+        first +
+        '. Expected ' +
+        expected +
+        ' fields but found ' +
+        columns +
+        '. Check the delimiter or use Source.'
+      return
+    }
     if (total < recordLimit) records.push({ start, end, first, last: line, cells, columns })
     maxColumns = Math.max(maxColumns, columns)
     total++
@@ -58,6 +67,7 @@ export function parseTable(text: string, separator: Separator) {
     } else if (c === separator) cell()
     else if (c === '\n' || c === '\r') {
       record(i)
+      if (error) break
       if (c === '\r' && text[i + 1] === '\n') start = ++i + 1
     } else if (closed || (c === '"' && value)) {
       error = 'Ambiguous quoting at line ' + line + '. Review Source before attaching.'
@@ -75,6 +85,9 @@ export function parseTable(text: string, separator: Separator) {
     error,
     limited: total > recordLimit || maxColumns > columnLimit,
   }
+}
+export function recordLocation(record: TableRecord) {
+  return record.first === record.last ? 'Line ' + record.first : 'Lines ' + record.first + '–' + record.last
 }
 export function lineLocator(text: string, { start, end }: TextRange) {
   const from = text.slice(0, start).split('\n').length

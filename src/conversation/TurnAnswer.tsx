@@ -1,9 +1,9 @@
-import { Check, LoaderCircle, Square } from 'lucide-react'
+import { Check, CirclePause, LoaderCircle } from 'lucide-react'
 import { destination, isSimulated } from '../ProviderChoice'
 import { Usage } from '../Usage'
 import type { Simulation } from '../platform/desktop'
 import type { Activity } from '../Simulation'
-import type { Turn } from './types'
+import type { Session, Turn } from './types'
 import { OmissionNote } from './OmissionNote'
 
 export function TurnAnswer({
@@ -11,6 +11,7 @@ export function TurnAnswer({
   history,
   activity,
   viewPair,
+  resumePair,
   retry,
   render,
 }: {
@@ -19,13 +20,14 @@ export function TurnAnswer({
   history: Simulation[]
   activity: Activity
   viewPair: (first: string) => void
+  resumePair?: Session['pausedComparison']
   retry: (turn: Turn, run: Simulation) => void
 }) {
   if (!turn.runs.length)
     return (
       <>
         <div className="answer-label">
-          <Check size={14} />{' '}
+          <Check size={16} aria-hidden />{' '}
           {turn.imported
             ? 'Externally supplied · ' + turn.imported
             : turn.externalAnswer
@@ -47,45 +49,39 @@ export function TurnAnswer({
             </p>
           )
         const working = run.state === 'Working'
+        const paused = working && !!activity.error && activity.latest?.id === id
         const complete = run.state === 'Completed'
         const pair = run.chat?.comparison
         const model = isSimulated(a.model) ? 'Simulation only' : destination(a.model)
         return (
-          <div key={id} className="attempt" data-state={run.state}>
+          <div key={id} className="attempt" data-state={run.state} data-paused={paused || undefined}>
             <div className="answer-label">
-              {working ? <LoaderCircle className="spin" size={14} /> : complete ? <Check size={14} /> : null}
-              {model} · {run.state} {turn.runs.length > 1 && ' · Attempt ' + (i + 1)}
+              {paused ? (
+                <CirclePause size={16} aria-hidden />
+              ) : working ? (
+                <LoaderCircle className="spin" size={16} aria-hidden />
+              ) : complete ? (
+                <Check size={16} aria-hidden />
+              ) : null}
+              {model} · {paused ? (activity.stopping ? 'Stop not saved' : 'Save paused') : run.state}{' '}
+              {turn.runs.length > 1 && ' · Attempt ' + (i + 1)}
               {pair && (
                 <>
                   {' · Comparison ' + (pair.firstRun === id ? 'A' : 'B')}
                   <button className="ws-btn" onClick={() => viewPair(pair.firstRun)}>
                     View comparison
                   </button>
+                  {resumePair?.first === id && (
+                    <button className="ws-btn compact" onClick={resumePair.resume}>
+                      Resume comparison
+                    </button>
+                  )}
                 </>
-              )}
-              {working && (
-                <button
-                  className="ws-btn"
-                  disabled={activity.stopping && !activity.error}
-                  onClick={() => activity.stop(run)}
-                >
-                  <Square />
-                  Stop
-                </button>
               )}
             </div>
             {complete && typeof a.response === 'string' && render(a.response, run)}
             {a.note && <p className="conversation-note">{a.note}</p>}
-            {working && activity.error && (
-              <p role="alert">
-                {activity.error}
-                {!activity.stopping && (
-                  <button className="ws-btn" onClick={activity.retry}>
-                    Retry saving reply
-                  </button>
-                )}
-              </p>
-            )}
+            {paused && <p role="alert">{activity.error}</p>}
             {!pair && !working && !complete && turn.runs.at(-1) === id && (
               <button className="ws-btn" onClick={() => retry(turn, run)}>
                 Review retry

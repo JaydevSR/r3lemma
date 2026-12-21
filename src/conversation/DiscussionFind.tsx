@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { ChevronDown, ChevronUp, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Search, TextSelect, X } from 'lucide-react'
 import { composingText } from '../desktop/menus'
+import { readLine, restoreLine } from './readingPosition'
 import { textRange } from './quote'
 
 type MatchGroup = { element: HTMLElement; first: number; offsets: number[] }
@@ -15,11 +16,10 @@ export function discussionOrigin(area: HTMLElement) {
   const focus = document.activeElement as HTMLElement | null
   const selection = window.getSelection()
   const original =
-    selection?.rangeCount && area.contains(selection.anchorNode)
-      ? selection.getRangeAt(0).cloneRange()
-      : undefined
+    selection?.rangeCount && area.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : undefined
   const edit = focus instanceof HTMLTextAreaElement ? focus : null
-  const caret = edit && ([edit.selectionStart, edit.selectionEnd] as const)
+  const caret = edit && ([edit.selectionStart, edit.selectionEnd, edit.selectionDirection] as const)
+  const line = readLine(area)
   const scroll = area.scrollTop
   const conversation = area.closest<HTMLElement>('.conversation')
   const outerScroll = conversation?.scrollTop ?? 0
@@ -31,7 +31,7 @@ export function discussionOrigin(area: HTMLElement) {
       selection?.removeAllRanges()
       selection?.addRange(original)
     }
-    area.scrollTop = scroll
+    if (!restoreLine(area, line)) area.scrollTop = scroll
     if (conversation) conversation.scrollTop = outerScroll
   }
 }
@@ -39,10 +39,12 @@ export function discussionOrigin(area: HTMLElement) {
 export function DiscussionFind({
   area,
   close,
+  choose,
   revision,
 }: {
   area: RefObject<HTMLDivElement | null>
   close: () => void
+  choose: (node: HTMLElement, start: number, quote: string) => void
   revision: unknown
 }) {
   const [query, search] = useState('')
@@ -63,8 +65,7 @@ export function DiscussionFind({
     let count = 0
     warn(false)
     if (query) {
-      const selector =
-        '.turn .question-bubble > p, .turn .answer' + (inputs ? ', .turn .recorded-input pre' : '')
+      const selector = '.turn .turn-question, .turn .answer' + (inputs ? ', .turn .recorded-input pre' : '')
       let pattern
       try {
         pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
@@ -88,8 +89,14 @@ export function DiscussionFind({
     setHits({ groups, count })
     select((prev) => Math.min(prev, Math.max(0, count - 1)))
   }, [query, inputs, area, revision])
+  const current = groups.find((group) => at < group.first + group.offsets.length / 2)
+  const index = current ? (at - current.first) * 2 : 0
+  const start = current?.offsets[index] ?? 0
+  const end = current?.offsets[index + 1] ?? 0
+  const source = current?.element.textContent ?? ''
+  const matched = source.slice(start, end)
+  const answer = current?.element.matches('.answer')
   useLayoutEffect(() => {
-    const current = groups.find((group) => at < group.first + group.offsets.length / 2)
     if (!current?.element.isConnected) return
     for (let d = current.element.closest('details'); d; d = d.parentElement?.closest('details') ?? null) {
       if (!d.open) {
@@ -97,8 +104,7 @@ export function DiscussionFind({
         d.open = true
       }
     }
-    const i = (at - current.first) * 2
-    const range = textRange(current.element, current.offsets[i], current.offsets[i + 1])
+    const range = textRange(current.element, start, end)
     if (!range) return
     if (CSS.highlights && typeof Highlight !== 'undefined') CSS.highlights.set(markName, new Highlight(range))
     else {
@@ -117,7 +123,7 @@ export function DiscussionFind({
     return () => {
       CSS.highlights?.delete(markName)
     }
-  }, [at, groups, area])
+  }, [current, start, end, area])
   useLayoutEffect(
     () => () => {
       for (const [el, position] of scrolled.current) el.scrollTop = position
@@ -138,31 +144,34 @@ export function DiscussionFind({
       aria-label="Current discussion"
       onKeyDown={(e) => {
         if (composingText(e.nativeEvent)) return
-        if (e.key === 'Escape') {
+        if (e.key === 'Escape' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
           e.preventDefault()
           e.stopPropagation()
           if (!e.repeat) close()
         }
       }}
     >
-      <input
-        autoFocus
-        aria-label="Find in discussion"
-        placeholder="Find in this discussion"
-        autoComplete="off"
-        value={query}
-        onChange={(e) => {
-          search(e.target.value)
-          select(0)
-          wrap(false)
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !composingText(e.nativeEvent)) {
-            e.preventDefault()
-            move(e.shiftKey ? -1 : 1)
-          }
-        }}
-      />
+      <div className="quicksearch">
+        <Search size={16} aria-hidden />
+        <input
+          autoFocus
+          aria-label="Find in discussion"
+          placeholder="Find in this discussion"
+          autoComplete="off"
+          value={query}
+          onChange={(e) => {
+            search(e.target.value)
+            select(0)
+            wrap(false)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !composingText(e.nativeEvent)) {
+              e.preventDefault()
+              move(e.shiftKey ? -1 : 1)
+            }
+          }}
+        />
+      </div>
       <small role="status">
         {count
           ? at + 1 + ' of ' + count + (wrapped ? ' · wrapped' : '')
@@ -190,9 +199,28 @@ export function DiscussionFind({
         />
         Recorded inputs
       </label>
+      <button
+        className="ws-icon"
+        aria-label="Select matched answer text"
+        title="Select matched answer text"
+        disabled={!answer}
+        onClick={() => current && choose(current.element, start, matched)}
+      >
+        <TextSelect aria-hidden />
+      </button>
       <button className="ws-icon" aria-label="Close discussion search" onClick={close}>
         <X />
       </button>
+      {current && (
+        <div className="match-snippet">
+          <strong>{answer ? 'Answer' : current.element.matches('pre') ? 'Recorded input' : 'Question'}</strong> ·{' '}
+          {start > 32 ? '…' : ''}
+          {source.slice(Math.max(start - 32, 0), start)}
+          <mark>{matched.length > 60 ? matched.slice(0, 60) + '…' : matched}</mark>
+          {source.slice(end, end + 48)}
+          {source.length > end + 48 ? '…' : ''}
+        </div>
+      )}
     </div>
   )
 }

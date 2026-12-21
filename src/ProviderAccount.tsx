@@ -1,6 +1,6 @@
 // Adapted from T3 Code's ProviderAuthenticationSection.tsx.
 // Copyright (c) 2026 T3 Tools Inc. See THIRD_PARTY_NOTICES.md for the MIT license.
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import { desktop } from './platform/desktop'
 import { names, publishProviders } from './model-picker/choices'
@@ -27,24 +27,35 @@ export function ProviderAccount({
   status,
   onChange,
   onPending,
+  catalogUnavailable,
 }: {
   provider: AccountProvider
   status?: AccountState
   onChange: (status?: AccountState) => void
   onPending: (busy: boolean) => void
+  catalogUnavailable: () => void
 }) {
   const [confirming, setConfirm] = useState(false)
   const [error, setError] = useState('')
   const [pending, setPending] = useState<Action>()
   const pendingRef = useRef<{ action: Action; canceling: boolean } | undefined>(undefined)
+  const nextAction = useRef<HTMLButtonElement>(null)
+  const restore = useRef(false)
+  const cancel = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    if (!restore.current) return
+    if (pending === 'login') {
+      cancel.current?.focus()
+    } else if (!pending && !confirming) {
+      restore.current = false
+      if (document.activeElement === document.body || document.activeElement?.matches('dialog'))
+        nextAction.current?.focus()
+    }
+  }, [pending, confirming])
   const signedIn = status === 'signedIn'
   const confirm = confirming && signedIn
   const active = pending === 'login' || pending === 'cancel'
-  const accountDescription = pending
-    ? progress[pending]
-    : status
-      ? descriptions[status]
-      : 'Sign-in not checked'
+  const accountDescription = pending ? progress[pending] : status ? descriptions[status] : 'Sign-in not checked'
 
   async function run(action: Action) {
     const current = pendingRef.current
@@ -68,6 +79,7 @@ export function ProviderAccount({
     if (current) return
     const request = { action, canceling: false }
     pendingRef.current = request
+    restore.current = true
     setPending(action)
     onPending(true)
     setConfirm(false)
@@ -83,7 +95,8 @@ export function ProviderAccount({
         // The driver invalidates the previous account's models even if a
         // login is interrupted. Reload its new snapshot before re-enabling edits.
         await desktop.providers().then(publishProviders, () => {
-          setError('Reopen provider settings to reload the model list.')
+          catalogUnavailable()
+          setError('Refresh providers to reload the model list for this account.')
         })
       }
       pendingRef.current = undefined
@@ -110,7 +123,8 @@ export function ProviderAccount({
             {active ? (
               <button
                 type="button"
-                className="catalog-button"
+                className="ws-btn catalog-button"
+                ref={cancel}
                 disabled={pending === 'cancel'}
                 onClick={() => run('cancel')}
               >
@@ -120,8 +134,9 @@ export function ProviderAccount({
               <>
                 <button
                   type="button"
-                  className="catalog-ghost"
+                  className="ws-btn quiet catalog-ghost"
                   disabled={!!pending}
+                  ref={nextAction}
                   onClick={() => run('status')}
                 >
                   Check sign-in
@@ -129,16 +144,19 @@ export function ProviderAccount({
                 {signedIn ? (
                   <button
                     type="button"
-                    className="catalog-button"
+                    className="ws-btn catalog-button"
                     disabled={!!pending}
-                    onClick={() => setConfirm(true)}
+                    onClick={() => {
+                      restore.current = true
+                      setConfirm(true)
+                    }}
                   >
                     Sign out
                   </button>
                 ) : (
                   <button
                     type="button"
-                    className="catalog-button"
+                    className="ws-btn catalog-button"
                     disabled={!!pending}
                     onClick={() => run('login')}
                   >
@@ -153,7 +171,12 @@ export function ProviderAccount({
       {confirm ? (
         <div
           onKeyDown={(event) => {
-            if (event.key === 'Escape') {
+            if (
+              event.key === 'Escape' &&
+              !event.repeat &&
+              !event.nativeEvent.isComposing &&
+              event.keyCode !== 229
+            ) {
               event.preventDefault()
               event.stopPropagation()
               setConfirm(false)
@@ -161,14 +184,17 @@ export function ProviderAccount({
           }}
         >
           <p>
-            Sign out of {names[provider]} on this computer? Other apps sharing this CLI sign-in may lose
-            access.
+            Sign out of {names[provider]} on this computer? Other apps sharing this CLI sign-in may lose access.
           </p>
           <div className="catalog-inline">
-            <button type="button" autoFocus className="catalog-button" onClick={() => setConfirm(false)}>
+            <button type="button" autoFocus className="ws-btn catalog-button" onClick={() => setConfirm(false)}>
               Cancel
             </button>
-            <button type="button" className="catalog-button catalog-danger" onClick={() => run('logout')}>
+            <button
+              type="button"
+              className="ws-btn danger catalog-button catalog-danger"
+              onClick={() => run('logout')}
+            >
               Confirm sign-out
             </button>
           </div>

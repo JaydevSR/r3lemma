@@ -1,7 +1,8 @@
 import { useEffect, useState, useRef } from 'react'
-import { Search } from 'lucide-react'
+import { Check, LockKeyhole } from 'lucide-react'
+import { Match, SearchField, useResults } from './Find'
 import { desktop, type Hit } from './platform/desktop'
-import { composingText, runChoice, type ActionChoice } from './desktop/menus'
+import { runChoice, type ActionChoice } from './desktop/menus'
 
 export type DiscussionHit = Hit & { turnId: string; quote: string }
 export function ProjectSearch({
@@ -11,6 +12,9 @@ export function ProjectSearch({
   go,
   actions = [],
   close,
+  unavailable,
+  current,
+  available,
 }: {
   id: string
   open: (id: string) => void
@@ -18,11 +22,13 @@ export function ProjectSearch({
   go?: (turnId: string, quote: string) => void
   actions?: ActionChoice[]
   close?: () => void
+  unavailable: (message: string) => void
+  current?: string
+  available?: (id: string, turn: boolean) => boolean
 }) {
   const [text, setText] = useState('')
   const [mode, setMode] = useState<'project' | 'actions' | 'literal'>(id ? 'project' : 'actions')
   const actionMode = mode === 'actions' || (mode !== 'literal' && text.startsWith('>'))
-  const input = useRef<HTMLInputElement>(null)
   const used = useRef(false)
   const query = text.replace(/^>/, '').trim().toLowerCase()
   const choices = actions
@@ -32,21 +38,33 @@ export function ProjectSearch({
         .every((word) => [a.label, a.aliases, a.title, a.keys].join(' ').toLowerCase().includes(word)),
     )
     .sort(
-      (a, b) =>
-        Number(b.label.toLowerCase().startsWith(query)) - Number(a.label.toLowerCase().startsWith(query)),
+      (a, b) => Number(b.label.toLowerCase().startsWith(query)) - Number(a.label.toLowerCase().startsWith(query)),
     )
   function act(choice: ActionChoice) {
     if (used.current || choice.reason) return
     used.current = true
     close?.()
-    runChoice(choice, id)
+    runChoice(choice, id, unavailable)
   }
   const [hits, setHits] = useState<(Hit | DiscussionHit)[]>([])
   function choose(hit: Hit | DiscussionHit) {
+    if (available && !available(hit.id, 'turnId' in hit)) {
+      setError('This result is no longer available. Search again to refresh the list.')
+      setHits([])
+      return
+    }
     if ('turnId' in hit) go?.(hit.turnId, hit.quote)
     else open(hit.id)
   }
-  const [index, setIndex] = useState(0)
+  const total = actionMode ? choices.length : hits.length
+  const results = useResults(
+    total,
+    (i) => {
+      if (actionMode) act(choices[i])
+      else choose(hits[i])
+    },
+    mode + '/' + text,
+  )
   const [pending, setPending] = useState(false)
   const [rebuild, setRebuild] = useState(false)
   const [error, setError] = useState('')
@@ -70,12 +88,10 @@ export function ProjectSearch({
   }, [text, id, rebuild, actionMode])
   function changeMode(next: typeof mode) {
     setMode(next)
-    if (actionMode === (next === 'actions')) setIndex(0)
-    else reset(text)
-    input.current?.focus()
+    if (actionMode !== (next === 'actions')) reset(text)
+    results.input.current?.focus()
   }
   function reset(value: string) {
-    setIndex(0)
     setHits([])
     setPending(!!value.trim())
     setError('')
@@ -93,7 +109,7 @@ export function ProjectSearch({
     }
   }
   return (
-    <div className="dialog-stack">
+    <div className="dialog-stack search-layout">
       {id && (
         <div className="ws-actions" role="group" aria-label="Find in">
           <button
@@ -108,86 +124,89 @@ export function ProjectSearch({
           </button>
         </div>
       )}
-      <label className="quicksearch">
-        <Search size={16} />
-        <input
-          data-focus
-          ref={input}
-          autoComplete="off"
-          aria-label={id ? 'Find in project' : 'Find actions'}
-          placeholder={
-            actionMode ? 'What do you want to do?' : 'Find a phrase, task or author · > for actions'
-          }
-          value={text}
-          onChange={(event) => {
-            if (mode === 'literal' && !event.target.value.startsWith('>')) setMode('project')
-            reset(event.target.value)
-          }}
-          onKeyDown={(event) => {
-            if (composingText(event.nativeEvent)) return
-            const count = actionMode ? choices.length : hits.length
-            if (!count) return
-            if (event.key === 'Enter') {
-              event.preventDefault()
-              if (!event.repeat) {
-                if (actionMode) act(choices[index])
-                else choose(hits[index])
-              }
-            }
-            if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-              event.preventDefault()
-              const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + count) % count
-              setIndex(next)
-              document.querySelectorAll('.project-hits button')[next]?.scrollIntoView({ block: 'nearest' })
-            }
-          }}
-        />
-      </label>
-      <small role="status">
-        {actionMode ? choices.length + ' actions' : !pending && text.trim() ? hits.length + ' matches' : ''}
+      <SearchField
+        results={results}
+        label={id ? 'Find in project' : 'Find actions'}
+        query={text}
+        hint={actionMode ? 'What do you want to do?' : 'Find a phrase, task or author · > for actions'}
+        change={(value) => {
+          if (mode === 'literal' && !value.startsWith('>')) setMode('project')
+          reset(value)
+        }}
+      />
+      <small role="status" aria-atomic="true">
+        {actionMode
+          ? total + (total === 1 ? ' action' : ' actions')
+          : rebuild
+            ? 'Rebuilding index…'
+            : pending
+              ? 'Searching…'
+              : error
+                ? 'Search unavailable'
+                : text.trim()
+                  ? total + (total === 1 ? ' match' : ' matches')
+                  : 'Type > to search actions.'}
       </small>
       {actionMode ? (
-        <div className="ws-find-list project-hits">
+        <div className="ws-find-list project-hits" {...results.list} aria-label={total ? 'Actions' : undefined}>
           {choices.length === 0 && <p>No matching actions.</p>}
           {choices.map((choice, i) => (
             <button
-              type="button"
-              className={index === i ? 'is-active' : ''}
+              {...results.option(i)}
+              aria-current={choice.current ? 'page' : undefined}
               aria-disabled={!!choice.reason}
+              aria-describedby={choice.reason ? 'disabled-action-' + i : undefined}
               key={choice.entry ?? choice.id}
-              onClick={() => act(choice)}
             >
               <span className="ws-row">
-                <strong>{choice.label}</strong>
-                <kbd>{choice.keys}</kbd>
+                {choice.current && <Check size={16} aria-label="Current" />}
+                <strong>
+                  <Match text={choice.label} query={query} />
+                </strong>
+                {choice.keys && <kbd>{choice.keys}</kbd>}
               </span>
-              {choice.title && <span className="hit-excerpt">{choice.title}</span>}
-              {choice.reason && <small>{choice.reason}</small>}
+              {choice.title && (
+                <span className="hit-excerpt">
+                  <Match text={choice.title} query={query} />
+                </span>
+              )}
+              {choice.reason && (
+                <small className="unavailable-action" id={'disabled-action-' + i}>
+                  <LockKeyhole size={14} aria-hidden />
+                  {choice.reason}
+                </small>
+              )}
             </button>
           ))}
         </div>
       ) : (
         <>
-          <div className="ws-find-list project-hits" aria-live="polite">
+          <div
+            className="ws-find-list project-hits"
+            {...results.list}
+            aria-label={total ? 'Project results' : undefined}
+          >
             {error ? (
               <p role="alert">{error}</p>
-            ) : rebuild ? (
-              'Rebuilding index…'
-            ) : pending ? (
-              'Searching…'
-            ) : hits.length ? (
+            ) : rebuild || pending ? null : hits.length ? (
               hits.map((hit, i) => (
                 <button
-                  type="button"
-                  className={index === i ? 'is-active' : ''}
+                  {...results.option(i)}
+                  aria-current={hit.id === current ? 'location' : undefined}
                   key={hit.kind + '/' + hit.id}
-                  onClick={() => choose(hit)}
                 >
                   <span className="ws-row">
-                    <strong>{hit.title}</strong>
+                    {current === hit.id && <Check size={16} aria-label="Current" />}
+                    <strong>
+                      <Match text={hit.title} query={text} />
+                    </strong>
                     <small>{hit.kind}</small>
                   </span>
-                  <span className="hit-excerpt">{hit.excerpt}</span>
+                  {hit.excerpt && hit.excerpt !== hit.title && (
+                    <span className="hit-excerpt">
+                      <Match text={hit.excerpt} query={text} />
+                    </span>
+                  )}
                 </button>
               ))
             ) : text.trim() ? (

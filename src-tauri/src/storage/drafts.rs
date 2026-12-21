@@ -22,6 +22,8 @@ pub struct Brief {
     contribution: String,
     constraints: String,
     sources: Vec<Excerpt>,
+    #[serde(default, skip_serializing, rename = "textSources")]
+    text_sources: Vec<TextChoice>,
     #[serde(default, skip_serializing, rename = "fileSources")]
     file_sources: Vec<FileChoice>,
     #[serde(default, skip_serializing)]
@@ -30,6 +32,14 @@ pub struct Brief {
 
 // These fields are kept only in the native creation session. Only the
 // explicit, validated text projection below can enter the model's brief.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TextChoice {
+    source: Excerpt,
+    include: bool,
+    keep: bool,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileChoice {
@@ -52,6 +62,7 @@ impl FileChoice {
 
 struct ApprovedSources {
     available: Vec<Excerpt>,
+    keep_text: Vec<String>,
     files: Vec<FileChoice>,
 }
 
@@ -161,6 +172,18 @@ impl Storage {
         check_files(self, &brief.file_sources, None)?;
         let mut ids: std::collections::HashSet<_> =
             brief.sources.iter().map(|s| s.id.clone()).collect();
+        // Build the provider projection from explicit choices. Never serialize
+        // locally retained notes, even in the preview or simulator.
+        brief.text_sources.retain(|s| s.keep || s.include);
+        for choice in &brief.text_sources {
+            outline::source_index(std::slice::from_ref(&choice.source))?;
+            if !ids.insert(choice.source.id.clone()) {
+                return Err("Select each excerpt only once.".into());
+            }
+            if choice.include {
+                brief.sources.push(choice.source.clone());
+            }
+        }
         for choice in &brief.file_sources {
             if !ids.insert(choice.source.excerpt.id.clone()) {
                 return Err("Select each file excerpt only once.".into());
@@ -255,10 +278,20 @@ impl Storage {
         let files = prepared.brief.file_sources;
         let mut available = prepared.brief.sources;
         available.truncate(prepared.manual_count);
+        let mut keep_text = Vec::new();
+        for choice in prepared.brief.text_sources.into_iter().filter(|s| s.keep) {
+            keep_text.push(choice.source.id.clone());
+            available.push(choice.source);
+        }
         available.extend(files.iter().filter(|f| f.keep).map(FileChoice::material));
-        session
-            .sources
-            .insert(id, ApprovedSources { available, files });
+        session.sources.insert(
+            id,
+            ApprovedSources {
+                available,
+                keep_text,
+                files,
+            },
+        );
         Ok(outline)
     }
 
@@ -280,7 +313,7 @@ impl Storage {
         &self,
         id: String,
         folder: String,
-        outline: Outline,
+        mut outline: Outline,
     ) -> Result<Project, String> {
         let mut session = self.session()?;
         let sources = session
@@ -288,6 +321,15 @@ impl Storage {
             .get(&id)
             .ok_or("This draft was already approved or discarded.")?;
         check_files(self, &sources.files, Some(&folder))?;
+        // An explicitly kept passage belongs to the project even when the
+        // proposal did not cite it. The review shows this root fallback.
+        for id in &sources.keep_text {
+            if !outline.sections.iter().any(|s| s.source_ids.contains(id)) {
+                if let Some(root) = outline.sections.iter_mut().find(|s| s.parent_id.is_none()) {
+                    root.source_ids.push(id.clone());
+                }
+            }
+        }
         let mut document = outline::document(&outline, &sources.available)?;
         for file in sources.files.iter().filter(|file| file.keep) {
             // Files selected for retention remain notes even when the
@@ -405,6 +447,7 @@ mod tests {
             contribution: String::new(),
             constraints: String::new(),
             sources: vec![],
+            text_sources: vec![],
             file_sources: vec![],
             inherit: false,
         };
@@ -445,6 +488,75 @@ mod tests {
             .approve_draft(id, tmp.path().to_string_lossy().into(), draft)
             .is_err());
         assert_eq!(store.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn typed_passages_obey_separate_request_and_install_choices() {
+        let tmp = tempdir().unwrap();
+        let store = Storage::new(tmp.path().join("registry"));
+        let passage = |id: &str, include: bool, keep: bool| {
+            json!({
+                "source": {"id":id, "kind":"Reference", "title":id, "text":format!("excerpt-{id}")},
+                "include":include, "keep":keep
+            })
+        };
+        let value = json!({"title":"Study", "question":"What changed?", "constraints":"",
+        "contribution":"", "sources":[], "textSources":[
+          passage("local",false,true), passage("sent",true,false),
+          passage("both",true,true), passage("neither",false,false)
+        ]});
+        let p = store
+            .preview_draft(
+                serde_json::from_value(value.clone()).unwrap(),
+                SIM.into(),
+                "normal".into(),
+            )
+            .unwrap();
+        let request = p.text.split_once("## Research brief\n").unwrap().1;
+        for excluded in [
+            "excerpt-local",
+            "excerpt-neither",
+            "textSources",
+            "keep",
+            "include",
+        ] {
+            assert!(!request.contains(excluded));
+        }
+        assert!(request.contains("excerpt-sent") && request.contains("excerpt-both"));
+        let mut proposal = store.generate_draft(p.id.clone()).unwrap();
+        let target = tmp.path().join("output");
+        std::fs::create_dir(&target).unwrap();
+        let folder = target.to_string_lossy().to_string();
+        proposal.sections[0].source_ids.push("sent".into());
+        assert!(store
+            .approve_draft(p.id.clone(), folder.clone(), proposal.clone())
+            .is_err());
+        assert!(store.list().unwrap().is_empty());
+        for section in &mut proposal.sections {
+            section.source_ids.clear();
+        }
+        let project = store.approve_draft(p.id, folder, proposal).unwrap();
+        let data = serde_json::to_string(&project.document).unwrap();
+        assert!(data.contains("excerpt-local") && data.contains("excerpt-both"));
+        assert!(!data.contains("excerpt-sent") && !data.contains("excerpt-neither"));
+        assert_eq!(
+            project
+                .document
+                .links
+                .iter()
+                .filter(|l| l.label == "Cites")
+                .count(),
+            2
+        );
+        let mut duplicate = value;
+        duplicate["textSources"][0]["source"]["id"] = json!("sent");
+        assert!(store
+            .preview_draft(
+                serde_json::from_value(duplicate).unwrap(),
+                SIM.into(),
+                "normal".into()
+            )
+            .is_err());
     }
 
     #[test]

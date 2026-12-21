@@ -116,10 +116,10 @@ async function checkPromotionEvidence(page) {
 
   await click('Review inbox')
   await modal.getByLabel('Filter concerns').selectOption('answers')
-  await modal.locator('summary').filter({ hasText: 'Earlier evidence' }).first().click()
+  await modal.locator('[data-concern]').filter({ hasText: 'Earlier evidence' }).first().click()
   await click('Defer', modal)
   await modal.getByText('Deferred · 1', { exact: true }).click()
-  await modal.locator('.deferred summary[data-concern]').click()
+  await modal.locator('.deferred [data-concern]').click()
   await click('Bring back', modal)
   await button('Compare original answer', modal).waitFor()
   await escape()
@@ -152,19 +152,8 @@ async function checkPromotionEvidence(page) {
 }
 
 export async function testBatch(page, directory, data) {
-  const {
-    button,
-    click,
-    modal,
-    review,
-    history,
-    progress,
-    entries,
-    escape,
-    input,
-    checkFinding,
-    selectTask,
-  } = controls(page)
+  const { button, click, modal, review, history, progress, entries, escape, input, checkFinding, selectTask } =
+    controls(page)
   const effects = data.items.find((i) => i.id === 'effects')
   effects.contextIds = ['dataset', 'delta']
   Object.assign(effects.tasks[0], { selected: true, depth: 'Quick assessment' })

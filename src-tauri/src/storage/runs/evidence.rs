@@ -19,6 +19,11 @@ pub struct EvidenceReview {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Change {
+    // Presentation metadata stays outside the approval digest and reminder IDs.
+    #[serde(skip)]
+    source_id: String,
+    #[serde(skip)]
+    excerpt_lines: Option<(usize, usize)>,
     name: String,
     item_id: Option<String>,
     recorded: Option<String>,
@@ -83,6 +88,11 @@ impl Attempt {
                         .unwrap_or_default();
                     if body != source.summary || locator != current || title != source.title {
                         changes.push(Change {
+                            source_id: source.id.clone(),
+                            excerpt_lines: Some((
+                                format!("{title} · {locator}").split('\n').count(),
+                                format!("{} · {current}", source.title).split('\n').count(),
+                            )),
                             name: source.title.clone(),
                             item_id: Some(source.id.clone()),
                             recorded: Some(format!("{title} · {locator}\n{body}")),
@@ -138,6 +148,8 @@ impl Attempt {
                     );
                 }
                 Change {
+                    source_id: id.into(),
+                    excerpt_lines: None,
                     name: item
                         .map(|i| i.title.clone())
                         .or_else(|| recorded.and_then(|t| t.lines().next()).map(String::from))
@@ -161,6 +173,8 @@ impl Attempt {
                     .and_then(|t| t.lines().next())
                     .unwrap_or("Removed relationship");
                 Change {
+                    source_id: id.into(),
+                    excerpt_lines: None,
                     name: name.into(),
                     item_id: None,
                     recorded: recorded.cloned(),
@@ -225,9 +239,15 @@ impl Storage {
                 .as_str()
                 .map(str::to_owned)
                 .unwrap_or_else(|| attempt.response.to_string());
-            review.inspection = Some(
-                json!({"title":attempt.title,"request":attempt.request.text,"answer":answer,"revisions":revisions}),
-            );
+            let inputs: Vec<_> = review
+                .changes
+                .iter()
+                .map(|c| json!({"id": c.source_id, "excerptLines": c.excerpt_lines}))
+                .collect();
+            review.inspection = Some(json!({
+                "title": attempt.title, "request": attempt.request.text, "answer": answer,
+                "revisions": revisions, "inputs": inputs
+            }));
         }
         Ok(review)
     }
@@ -270,7 +290,11 @@ impl Storage {
                     .map(|c| c.name)
                     .chain(review.blocked)
                     .collect();
-                entries.push(json!({"run":run.id,"task":task,"finding":a.finding_id,"title":a.title,"changes":changes,"digest":digest}));
+                entries.push(json!({
+                    "run": run.id, "started": run.started, "task": task,
+                    "itemId": a.request.item_id, "finding": a.finding_id,
+                    "title": a.title, "changes": changes, "digest": digest
+                }));
             }
         }
         Ok(entries)

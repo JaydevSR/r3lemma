@@ -1,58 +1,87 @@
 .ins-modal .iv-version {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
   overflow-wrap: anywhere;
-  gap: 2px;
-  padding: 9px 0;
-  border-top: 1px solid var(--ins-line);
+  gap: var(--lp-2);
+  padding-block: var(--lp-3);
+  border-top: 1px solid var(--lp-line);
 }
-.iv-earlier summary {
-  color: var(--muted);
+.ins-modal .iv-version .ins-between {
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--lp-1) var(--lp-2);
+}
+.iv-version summary {
+  color: var(--lp-link);
   cursor: pointer;
-  font-size: 12px;
+  font: var(--lp-medium) var(--lp-label);
+  padding-block: var(--lp-1);
+  min-height: var(--lp-compact);
 }
-.ins-modal .iv-earlier button {
-  display: block;
+.ins-modal .iv-version button {
   text-align: left;
+  justify-self: start;
   white-space: normal;
 }
+.iv-earlier button {
+  display: block;
+}
 .ins-modal .iv-version code {
-  font-size: 11px;
+  font: var(--lp-code);
+  user-select: text;
 }
 .ins-modal .iv-state {
-  flex: none;
-  padding: 1px 8px;
-  border-radius: 99px;
-  font-size: 11px;
-  border: 1px solid currentColor;
-  color: var(--muted);
+  color: var(--lp-muted);
+  font: var(--lp-medium) var(--lp-meta);
+  display: inline-flex;
+  border-radius: var(--lp-radius-xs);
+  padding: var(--lp-1) var(--lp-2);
+  background: var(--lp-surface);
 }
 .ins-modal .iv-matching {
-  color: var(--accent);
+  color: var(--lp-complete);
+  background: var(--lp-complete-bg);
 }
 .ins-modal :is(.iv-changed, .iv-flag) {
-  color: var(--amber);
+  color: var(--lp-review);
+}
+.ins-modal .iv-changed {
+  background: var(--lp-review-bg);
 }
 .ins-modal .iv-unavailable {
-  color: var(--danger);
+  color: var(--lp-danger);
+  background: var(--lp-danger-bg);
 }
-.ins-modal .iv-record {
+.iv-hash {
   display: grid;
-  gap: 4px;
-  margin-top: 10px;
+  gap: var(--lp-2);
+  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+  margin-bottom: var(--lp-2);
 }
-.ins-modal .iv-row {
-  display: flex;
-  gap: 6px;
-  align-items: center;
+.iv-hash > div {
+  padding: var(--lp-2);
+  border-radius: var(--lp-radius-sm);
+  background: var(--lp-surface);
 }
-.ins-modal .iv-row input {
-  flex: 1;
+.iv-hash code {
+  display: block;
+  margin-top: var(--lp-1);
+}
+.iv-digests p {
+  font: var(--lp-label);
+  color: var(--lp-secondary);
+  margin: var(--lp-1) 0;
+}
+.ins-modal .iv-record fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--lp-2);
   min-width: 0;
-  padding: 6px 9px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--ins-tint);
-  color: var(--text);
-  font: inherit;
+  border: 0;
+  margin: var(--lp-3) 0 0;
+  padding: 0;
+}
+.ins-modal .iv-record .ws-btn {
+  justify-self: start;
 }

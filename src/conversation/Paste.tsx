@@ -48,18 +48,23 @@ export function PasteChoice({
 }) {
   return (
     <Modal title="Large paste" close={cancel}>
-      <div className="dialog-stack" data-unsubmitted>
-        <p>
-          {bytes(paste.text).toLocaleString()} UTF-8 bytes. Starting at 4 KiB, you can keep a paste in the
-          question or attach it as a named excerpt.
-        </p>
-        <textarea data-focus aria-label="Full paste" readOnly rows={8} value={paste.text} />
-        {bytes(pastedText(paste)) > 500000 && (
-          <p role="alert">
-            This would exceed the 500,000-byte question limit. Shorten it before saving or sending.
+      <div className="dialog-stack material-box" data-unsubmitted>
+        <div className="material-scroll dialog-stack">
+          <strong>Clipboard · {bytes(paste.text).toLocaleString()} UTF-8 bytes</strong>
+          <p>
+            {paste.start !== paste.end
+              ? 'Keeping this inline replaces the selected question text.'
+              : 'Keep this text at the cursor.'}{' '}
+            Making an excerpt keeps the question intact and lets you choose what to include.
           </p>
-        )}
-        <div className="ws-actions">
+          <textarea data-focus aria-label="Full paste" readOnly rows={8} value={paste.text} />
+          {bytes(pastedText(paste)) > 500000 && (
+            <p role="alert">
+              This would exceed the 500,000-byte question limit. Shorten it before saving or sending.
+            </p>
+          )}
+        </div>
+        <div className="material-footer ws-actions">
           <button className="ws-btn" onClick={cancel}>
             Cancel
           </button>

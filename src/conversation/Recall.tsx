@@ -38,16 +38,19 @@ export function useRecall(draft: Draft, turns: Turn[], enabled: boolean, change:
     e.preventDefault()
     e.stopPropagation()
     if (e.repeat) return true
-    const next = escape
-      ? undefined
-      : turns[active < 0 ? turns.length - 1 : Math.max(0, active + (down ? 1 : -1))]
+    const next = escape ? undefined : turns[active < 0 ? turns.length - 1 : Math.max(0, active + (down ? 1 : -1))]
     recall(next?.id)
     change(next?.question ?? '')
-    requestAnimationFrame(() => field.setSelectionRange(field.value.length, field.value.length))
+    const value = next?.question ?? ''
+    requestAnimationFrame(() => {
+      if (field.dataset.draft === draft.id && field.value === value)
+        field.setSelectionRange(value.length, value.length)
+    })
     return true
   }
   const dialog = picked && (
     <RecallDialog
+      position={turns.indexOf(picked) + 1}
       turn={picked}
       draft={draft}
       close={() => show(undefined)}
@@ -63,12 +66,14 @@ export function useRecall(draft: Draft, turns: Turn[], enabled: boolean, change:
 }
 
 function RecallDialog({
+  position,
   turn,
   draft,
   close,
   use: insert,
 }: {
   turn: Turn
+  position: number
   draft: Draft
   close: () => void
   use: (question: string) => void
@@ -77,21 +82,22 @@ function RecallDialog({
   const [problem, warn] = useState('')
   return (
     <Modal title="Recall question" close={close}>
-      <div className="dialog-stack">
-        <div className="ws-quote">{turn.question}</div>
+      <div className="dialog-stack recall-dialog">
+        <strong>Question {position} · This discussion</strong>
+        <div className="ws-quote" tabIndex={0}>
+          {turn.question}
+        </div>
         <p>Copy just the question. Your current model and context choices stay in place.</p>
         {draft.question && (
           <details open>
             <summary>Current text will be replaced</summary>
-            <div className="ws-quote">{draft.question}</div>
+            <div className="ws-quote" tabIndex={0}>
+              {draft.question}
+            </div>
           </details>
         )}
         <label className="ws-choice">
-          <input
-            type="checkbox"
-            checked={enabled}
-            onChange={(e) => warn(arrowRecall.save(e.target.checked))}
-          />
+          <input type="checkbox" checked={enabled} onChange={(e) => warn(arrowRecall.save(e.target.checked))} />
           Use Up and Down to recall from an empty question
         </label>
         {problem && <p role="alert">{problem}</p>}

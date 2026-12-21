@@ -4,8 +4,8 @@ import { uid } from '../model'
 import type { DeviceDraft, Draft, Parked, DraftOwner, DraftIndex } from './types'
 
 export function useDeviceDrafts(projectId: string, threadId: string) {
-  const key = JSON.stringify([projectId, threadId])
   const [stamp, refresh] = useState(0)
+  const key = JSON.stringify([projectId, threadId, stamp])
   const [response, set] = useState<{ key: string; index?: DraftIndex; error?: string }>()
   useEffect(() => {
     let live = true
@@ -20,7 +20,7 @@ export function useDeviceDrafts(projectId: string, threadId: string) {
     return () => {
       live = false
     }
-  }, [key, stamp])
+  }, [key])
   return {
     owner: { projectId, threadId },
     index: response?.key === key ? response.index : undefined,

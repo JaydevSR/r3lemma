@@ -1,9 +1,10 @@
+import { composerAction } from './composer-actions.mjs'
 import assert from 'node:assert/strict'
 import { readFile, writeFile, mkdir, readdir, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
-import { modelPicker } from './model-picker.mjs'
+import { modelPicker, modelTrigger } from './model-picker.mjs'
 
 const table = (await readFile('experiments/finite-size/measurements.csv', 'utf8')).trim().replaceAll('\r', '')
 const prompt = 'Can system size alone explain this?'
@@ -12,7 +13,7 @@ const field = (p, name) => p.getByRole('textbox', { name, exact: true })
 const invoke = (p, command, args = {}) =>
   p.evaluate(([op, input]) => window.__TAURI_INTERNALS__.invoke(op, input), [command, args])
 export async function excerpt(page, name, text) {
-  await button(page, 'Add excerpt').click()
+  await composerAction(page, 'Add excerpt')
   await field(page, 'Excerpt name').fill(name)
   await field(page, 'Text').fill(text)
   await button(page, 'Keep excerpt').click()
@@ -51,6 +52,9 @@ export async function testConversation(page, directory) {
   await field(page, 'Project name').fill('Testing the conversation')
   await button(page, 'Rename').click()
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  const picker = page.getByRole('combobox', { name: 'Discussion' })
+  assert.equal(await picker.locator('option:checked').innerText(), 'Main discussion')
+  assert.equal(await picker.getAttribute('title'), prompt)
   await box.fill('Pending follow-up')
   await button(page, 'Project tree').click()
   await page.locator('.tree-map').waitFor()
@@ -61,6 +65,7 @@ export async function testConversation(page, directory) {
   await box.fill('Another thread')
   await button(page, 'Save locally').click()
   await page.locator('.turn').getByText('Another thread').waitFor()
+  assert.deepEqual(await picker.locator('option').allInnerTexts(), ['New question here', prompt, 'Another thread'])
   await page.screenshot({ path: '.ui-test/ask-local.png' })
   return id
 }
@@ -91,16 +96,16 @@ export async function reopenConversation(page, id, directory, bin) {
   await page.getByRole('dialog').waitFor()
   await page.keyboard.press('Escape')
   assert.equal(await box.inputValue(), 'How do the measurements differ?')
-  await button(page, 'Copy for my agent').click()
+  await composerAction(page, 'Copy for my agent')
   assert.ok((await field(page, 'Text to copy').inputValue()).includes(table))
   await button(page, 'Copy text').click()
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
   await box.fill('Changed after copying')
-  await button(page, 'Paste answer').click()
+  await composerAction(page, 'Paste answer')
   assert.equal(await field(page, 'Original question').inputValue(), 'How do the measurements differ?')
   await page.keyboard.press('Escape')
   assert.equal((await invoke(page, 'list_projects')).length, base)
-  await button(page, 'Paste answer').click()
+  await composerAction(page, 'Paste answer')
   await field(page, 'External answer').fill('Compare a pair with the same size.')
   await button(page, 'Save exchange').click()
   await page.getByText('Externally supplied', { exact: true }).waitFor()
@@ -134,7 +139,7 @@ const finding =
   'In the two controlled comparisons, increasing system size and reducing the time step each lowered Q by 0.04375.'
 const answer = 'Size alone is insufficient. ' + finding
 export async function chooseModel(page, id, provider = 'Codex CLI', port, trigger = 'Conversation model') {
-  await button(page, trigger).click()
+  await modelTrigger(page, trigger).click()
   const popup = page.locator('[data-model-picker-content]')
   await button(popup, provider).click()
   await button(popup, 'Enter model ID').click()
@@ -143,16 +148,34 @@ export async function chooseModel(page, id, provider = 'Codex CLI', port, trigge
   await button(popup, 'Use model').click()
   // A first selection closes automatically. During its exit animation the
   // popup can still be visible and another Escape would close its parent dialog.
-  if ((await button(page, trigger).getAttribute('aria-expanded')) === 'true')
-    await page.keyboard.press('Escape')
+  if (await page.locator('.model-popup:not([inert])').count()) await page.keyboard.press('Escape')
   await popup.waitFor({ state: 'hidden' })
-  assert.ok((await button(page, trigger).getAttribute('title')).includes(id))
+  assert.ok((await modelTrigger(page, trigger).getAttribute('title')).includes(id))
+}
+export async function openReview(page) {
+  const review = page.getByRole('dialog', { name: 'Review request' })
+  if (!(await review.isVisible())) await page.locator('.request-open').click()
+  await review.waitFor()
+  return review
+}
+export async function editContext(page) {
+  const review = await openReview(page)
+  const context = review.locator('.request-context')
+  if (!(await context.evaluate((el) => el.open))) await context.locator(':scope > summary').click()
+  return review
+}
+export async function closeReview(page) {
+  const review = page.getByRole('dialog', { name: 'Review request' })
+  await button(review, 'Back to question').click()
+  await review.waitFor({ state: 'hidden' })
 }
 async function reviewRequest(page) {
-  const details = page.locator('.request-details')
-  if (!(await details.evaluate((d) => d.open))) await details.locator(':scope > summary').click()
-  await page.locator('.rendered-request').waitFor()
-  return page.locator('.rendered-request').textContent()
+  const review = await openReview(page)
+  const exact = review.locator('.rendered-request')
+  await exact.waitFor()
+  const text = await exact.textContent()
+  await closeReview(page)
+  return text
 }
 
 export async function testFirstAsk(page, bin) {
@@ -234,14 +257,14 @@ export async function testOffline(page) {
   const before = await invoke(page, 'list_projects')
   const box = field(page, 'Your question')
   await box.fill('A question with no provider')
-  await button(page, 'Connect a model').click()
+  await composerAction(page, 'Connect a model')
   await page.getByText('Not installed', { exact: true }).first().waitFor()
   await page.keyboard.press('Escape')
   assert.equal(await box.inputValue(), 'A question with no provider')
   assert.equal(await button(page, 'Send').count(), 0)
-  await button(page, 'Copy for my agent').click()
+  await composerAction(page, 'Copy for my agent')
   await button(page, 'Copy text').click()
-  await button(page, 'Paste answer').click()
+  await composerAction(page, 'Paste answer')
   await field(page, 'External answer').fill('An external observation.')
   await button(page, 'Save exchange').click()
   await button(page, 'Use in draft').click()
@@ -255,7 +278,7 @@ export async function testOffline(page) {
   assert.deepEqual(await invoke(page, 'run_history', { id }), [])
   await button(page, 'New conversation').click()
   await box.fill('Test deliberate simulation')
-  await button(page, 'Conversation model').click()
+  await modelTrigger(page, 'Conversation model').click()
   const picker = page.locator('[data-model-picker-content]')
   await button(picker, 'Simulation').click()
   await picker.locator('[data-model-id="Sim Analyst"]').click()
@@ -304,7 +327,7 @@ async function testSending(page, bin) {
   await excerpt(page, 'Exclude this', 'PRIVATE-NOTE')
   await button(page, 'Use Codex CLI').click()
   await chooseModel(page, 'ui-ask')
-  await reviewRequest(page)
+  await editContext(page)
   await page.getByRole('checkbox', { name: /Exclude this/ }).uncheck()
   const approved = await reviewRequest(page)
   assert.ok(!approved.includes('PRIVATE-NOTE') && approved.includes(table))
@@ -331,6 +354,7 @@ async function testSending(page, bin) {
   assert.equal(run.calls, 1)
   await box.fill('Which pair?')
   assert.ok((await reviewRequest(page)).includes(answer))
+  await editContext(page)
   await page.getByRole('checkbox', { name: 'Question alone' }).check()
   assert.ok(!(await reviewRequest(page)).includes(answer))
   await reply({ answer: '  ' })
@@ -350,11 +374,12 @@ async function testSending(page, bin) {
   await button(page, 'Send').click()
   await button(page, 'Stop').waitFor()
   await page.locator('.work-status strong').filter({ hasText: 'Running' }).waitFor()
-  await button(page, 'Add excerpt').click()
+  await composerAction(page, 'Add excerpt')
   await field(page, 'Excerpt name').waitFor()
   await page.keyboard.press('Escape')
   await field(page, 'Excerpt name').waitFor({ state: 'hidden' })
-  assert.ok(await button(page, 'Add excerpt').evaluate((el) => el === document.activeElement))
+  await page.locator('.question-input:focus').waitFor()
+  assert.ok(await box.evaluate((el) => el === document.activeElement))
   assert.equal((await history())[0].state, 'Working')
   assert.ok(await button(page, 'Stop').isVisible())
   await box.press('Escape')
@@ -363,9 +388,7 @@ async function testSending(page, bin) {
   await box.fill('Interrupt this attempt.')
   await button(page, 'Send').click()
   await button(page, 'Stop').waitFor()
-  console.log(
-    'Passed exact request, answer, filtered context, failed answer, explicit retry and keyboard stop.',
-  )
+  console.log('Passed exact request, answer, filtered context, failed answer, explicit retry and keyboard stop.')
   return project
 }
 
@@ -386,8 +409,7 @@ export async function reopenNative(page, project, bin) {
   await testBringWork(page, project, bin, 14)
 }
 
-const revised =
-  'The controlled decreases are 0.04000 and 0.04750. Size alone cannot account for the observations.'
+const revised = 'The controlled decreases are 0.04000 and 0.04750. Size alone cannot account for the observations.'
 async function selectQuote(locator, text) {
   await locator.evaluate((node, quote) => {
     const range = document.createRange()
@@ -513,9 +535,7 @@ async function testAdvanced(page, project, bin) {
   await button(dialog, 'Open side question').click()
   const side = await reviewRequest(page)
   assert.ok(
-    side.includes('SIDE-ONLY PREMISE') &&
-      side.includes(finding) &&
-      side.includes('Keep uncertainties explicit'),
+    side.includes('SIDE-ONLY PREMISE') && side.includes(finding) && side.includes('Keep uncertainties explicit'),
   )
   assert.ok(!side.includes('PERSONAL NOTE CANARY') && !side.includes('Use the two rows at L = 80.'))
   await writeFile(path.join(bin, 'ui-ask.json'), JSON.stringify({ answer: 'SIDE-ONLY-ANSWER' }))
@@ -556,9 +576,7 @@ async function testAdvanced(page, project, bin) {
   await button(dialog, 'Start review').waitFor()
   const text = await field(dialog, 'Review request').inputValue()
   assert.ok(
-    text.includes(finding) &&
-      text.includes('Passage to examine') &&
-      text.includes('Approved conversation request'),
+    text.includes(finding) && text.includes('Passage to examine') && text.includes('Approved conversation request'),
   )
   await button(dialog, 'Start review').click()
   await button(dialog, 'Return to answer').click()
@@ -706,7 +724,7 @@ async function testIntents(page, project, bin) {
   await button(page, 'Use Codex CLI').click()
   await chooseModel(page, 'ui-ask')
   await box.fill('Remember the caveat, use this paper and investigate both explanations.')
-  await reviewRequest(page)
+  await editContext(page)
   await page.getByText('Select project sources', { exact: true }).click()
   await page.getByRole('checkbox', { name: /Reference · Synthetic/ }).check()
   await page.getByRole('checkbox', { name: /Result · Finding from conversation/ }).check()
@@ -790,7 +808,7 @@ export async function testBringWork(page, project, bin, base = 12) {
   const saved = () => invoke(page, 'open_project', { id: project.id })
   const dialog = page.locator('dialog[open]').last()
   const box = field(page, 'Your question')
-  const attach = () => button(page, 'Attach files or conversation').click()
+  const attach = () => composerAction(page, 'Attach files or conversation')
   async function paste(value) {
     await attach()
     await button(dialog, 'Paste conversation or handoff').click()
@@ -804,6 +822,9 @@ export async function testBringWork(page, project, bin, base = 12) {
   assert.equal((await saved()).journal.turns.length, before.journal.turns.length)
   await paste(handoff)
   await dialog.getByRole('checkbox', { name: 'Next step' }).uncheck()
+  const original = field(dialog, 'Conversation or handoff')
+  await original.fill((await original.inputValue()) + '\nDo not save this.')
+  assert.equal(await dialog.getByRole('checkbox', { name: 'Next step' }).isChecked(), false)
   await button(dialog, 'Save selected passages').click()
   await dialog.waitFor({ state: 'hidden' })
   const imported = (await saved()).journal.turns.at(-1)
@@ -881,10 +902,12 @@ export async function testBringWork(page, project, bin, base = 12) {
   ])
     assert.ok(!text.includes(canary))
   assert.ok(text.includes('Only this line') && text.includes('Assistant: Look at the control'))
+  await editContext(page)
   await page.getByRole('checkbox', { name: 'Question alone' }).check()
   const short = await reviewRequest(page)
   assert.ok(!short.includes('Only this line') && !short.includes('PRIVATE-') && !short.includes('SIDE-ONLY'))
   await chooseModel(page, 'ui-ask', 'Claude Code')
+  await editContext(page)
   await page.getByRole('checkbox', { name: 'Question alone' }).uncheck()
   const switched = await reviewRequest(page)
   assert.equal(switched, text)
@@ -950,9 +973,7 @@ export async function checkReturn(page, project) {
     .waitFor()
   assert.equal(await button(page, 'Review proposal').count(), 0)
   assert.deepEqual(
-    (await invoke(page, 'open_project', { id: project.id })).journal.decisions
-      .slice(-5)
-      .map((d) => d.accepted),
+    (await invoke(page, 'open_project', { id: project.id })).journal.decisions.slice(-5).map((d) => d.accepted),
     [true, true, false, false, false],
   )
   await page.getByText('Where you left off', { exact: true }).click()
@@ -964,8 +985,7 @@ export async function checkReturn(page, project) {
   await button(page, 'Original answer').click()
   await page.locator('.turn .answer').getByText(answer, { exact: true }).waitFor()
   await page.waitForFunction(
-    (text) =>
-      getSelection()?.toString() === text && getSelection()?.anchorNode?.parentElement?.matches('.answer'),
+    (text) => getSelection()?.toString() === text && getSelection()?.anchorNode?.parentElement?.matches('.answer'),
     finding,
   )
   await button(page, 'Open linked finding').first().waitFor()
@@ -980,9 +1000,7 @@ export async function checkReturn(page, project) {
   assert.equal(await button(page, 'Review proposal').count(), 0)
   assert.equal((await invoke(page, 'run_history', { id: project.id })).length, 15)
   await button(page, 'New conversation').click()
-  console.log(
-    'Passed restart with a similar restored project, last discussion, wording history and renamed topic.',
-  )
+  console.log('Passed restart with a similar restored project, last discussion, wording history and renamed topic.')
 }
 
 export async function testNarrow(page, bin) {
@@ -1004,12 +1022,13 @@ export async function testNarrow(page, bin) {
   const before = await invoke(page, 'list_projects')
   await box.focus()
   await page.keyboard.insertText('First observation\nSecond observation')
+  await use('Add context')
   await use('Add excerpt')
   await field(page, 'Excerpt name').fill('Keyboard evidence')
   await field(page, 'Text').fill('A = 1\nB = 2')
   await use('Keep excerpt')
   await use('Use Codex CLI')
-  await use('Conversation model')
+  await press(modelTrigger(page, 'Conversation model'))
   const popup = page.locator('[data-model-picker-content]')
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Search models')
   await press(button(popup, 'Enter model ID'))
@@ -1068,6 +1087,7 @@ export async function testNarrow(page, bin) {
   await press(button(dialog, 'Start review'))
   await press(button(dialog, 'Return to answer'))
   await button(turn, 'Independent review · Completed').waitFor()
+  await use('Add context')
   await use('Attach files or conversation')
   await press(button(dialog, 'Paste conversation or handoff'))
   await field(dialog, 'Conversation or handoff').focus()
@@ -1080,7 +1100,7 @@ export async function testNarrow(page, bin) {
   assert.equal(p.journal.turns.at(-1).excerpts.length, 4)
   assert.equal(p.document.items.filter((i) => i.kind === 'Result').length, 1)
   assert.equal((await invoke(page, 'run_history', { id: project.id })).length, 2)
-  await use('Conversation model')
+  await press(modelTrigger(page, 'Conversation model'))
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Search models')
   await press(button(popup, 'Enter model ID'))
   await field(popup, 'Model ID').fill('ui-slow')

@@ -1,5 +1,5 @@
-import { useLayoutEffect, useState } from 'react'
-import { AlertCircle, Check, FilePenLine, LoaderCircle } from 'lucide-react'
+import { useLayoutEffect, useState, type ReactNode } from 'react'
+import { AlertCircle, Check, FilePenLine, LoaderCircle, Square } from 'lucide-react'
 import { Modal } from '../Dialogs'
 import type { Location } from '../platform/desktop'
 import type { Activity } from '../Simulation'
@@ -12,11 +12,12 @@ type Props = {
   activity: Activity
   locked: boolean
   saving: boolean
+  receipt?: ReactNode
   failed: boolean
   open: (target: ResumeTarget) => void
 }
 
-export function StatusBar({ memory, projects, active, activity, locked, saving, failed, open }: Props) {
+export function StatusBar({ memory, projects, active, activity, locked, saving, failed, open, receipt }: Props) {
   const [list, setList] = useState(false)
   const [editing, setEditing] = useState(false)
   useLayoutEffect(() => {
@@ -35,8 +36,13 @@ export function StatusBar({ memory, projects, active, activity, locked, saving, 
   const drafts = memory.pending()
   const parked = Array.from(memory.parked.values())
   const count = drafts.length + parked.length
-  const name = (id: string) =>
-    id ? projects.find((p) => p.id === id)?.title || 'Project' : 'New conversation'
+  const name = (id: string) => (id ? projects.find((p) => p.id === id)?.title || 'Project' : 'New conversation')
+  function projectName(id: string) {
+    const title = name(id)
+    return projects.some((p) => p.id !== id && p.title === title)
+      ? title + ' · ' + projects.find((p) => p.id === id)?.folder
+      : title
+  }
   const state = failed
     ? 'Save failed'
     : saving
@@ -47,14 +53,23 @@ export function StatusBar({ memory, projects, active, activity, locked, saving, 
           ? 'Saved locally'
           : ''
   const work = error
-    ? 'Retry save'
+    ? activity.stopping
+      ? 'Retry stop'
+      : 'Retry save'
     : activity.stopping
       ? 'Stopping'
       : latest?.state === 'Working'
-        ? 'Running'
+        ? activity.settling
+          ? 'Saving reply'
+          : activity.received
+            ? 'Reply received'
+            : 'Running'
         : latest?.state
+  // Project titles may be generated from the first question. Do not copy
+  // those, paths, provider errors or partial replies into a background notice.
+  const owner = latest?.projectId === active ? 'This project' : 'Other project'
   return (
-    <footer className="workspace-status">
+    <footer className="workspace-status" aria-label="Workspace status">
       <span className="saved" role="status" title={state}>
         {!state && !count && !work && 'Ready'}
         {failed ? (
@@ -68,6 +83,7 @@ export function StatusBar({ memory, projects, active, activity, locked, saving, 
         ) : null}
         {state && (count && state === 'Saved locally' ? 'Project saved locally' : state)}
       </span>
+      {receipt}
       <span role="status">
         {count > 0 && (
           <button
@@ -81,23 +97,48 @@ export function StatusBar({ memory, projects, active, activity, locked, saving, 
           </button>
         )}
       </span>
+      {active && (
+        <div className="project-title" title={projects.find((p) => p.id === active)?.folder}>
+          <span>{name(active)}</span>
+        </div>
+      )}
       {latest && (
         <span className="work-status">
           <button
             type="button"
             disabled={locked}
             onClick={() => open({ project: latest.projectId, run: latest.id })}
-            title={name(latest.projectId) + ' · ' + (error || work) + ' · Open run history'}
+            title={owner + ' · ' + work + ' · Open run history'}
           >
             {latest.state === 'Working' && !error && <LoaderCircle className="spin" />}
             <strong>{work}</strong>
-            <span>{name(latest.projectId)}</span>
+            <span>
+              {owner} · {latest.id.slice(0, 6)}
+            </span>
           </button>
+          {latest.state === 'Working' && !activity.settling && (!error || activity.stopping) && (
+            <button
+              type="button"
+              className="work-stop"
+              aria-label={error ? 'Retry stop on active run' : 'Stop active run'}
+              title={'Stop run · ' + owner}
+              disabled={activity.stopping && !error}
+              onKeyDown={(e) => {
+                if (e.repeat) e.preventDefault()
+              }}
+              onClick={(e) => {
+                if (e.detail <= 1) void activity.stop(latest)
+              }}
+            >
+              <Square aria-hidden fill="currentColor" />
+              {error ? 'Retry stop' : 'Stop'}
+            </button>
+          )}
         </span>
       )}
       {list && (
         <Modal title="Drafts in this window" close={() => setList(false)}>
-          <div className="dialog-stack">
+          <div className="dialog-stack window-drafts">
             <p>These drafts will be lost if you close the window. Open one to edit or save it.</p>
             <div className="ws-find-list">
               {drafts.map(([key, draft]) => {
@@ -113,8 +154,9 @@ export function StatusBar({ memory, projects, active, activity, locked, saving, 
                     }}
                   >
                     <span>
-                      <strong>{name(project)}</strong>
-                      <small>{draft.question || draft.excerpts[0]?.title || 'Selected sources'}</small>
+                      <strong>{projectName(project)}</strong>
+                      <small>Unsent · {memory.discussionLabels.get(key) ?? 'New question'}</small>
+                      <span>{draft.question.slice(0, 140) || draft.excerpts[0]?.title || 'Selected sources'}</span>
                     </span>
                   </button>
                 )
@@ -134,7 +176,7 @@ export function StatusBar({ memory, projects, active, activity, locked, saving, 
                     <span>
                       <strong>{entry.name}</strong>
                       <small>
-                        Parked · {name(project)} · {entry.discussion} · {entry.id.slice(0, 8)}
+                        Parked · {projectName(project)} · {entry.discussion}
                       </small>
                     </span>
                   </button>

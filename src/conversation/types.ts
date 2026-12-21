@@ -1,3 +1,4 @@
+import type { ReadingLine } from './readingPosition'
 import { uid } from '../model'
 import type { Anchor } from './quote'
 import type { Visit, VisitLog } from '../desktop/history'
@@ -42,6 +43,8 @@ export type Jump = {
   quote: string
   thread?: string
   offset?: number
+  runId?: string
+  line?: ReadingLine
   anchor?: Anchor | null
   question?: boolean
 }
@@ -165,10 +168,14 @@ export function hasDraft(draft: Draft) {
 export class ConversationMemory {
   drafts = new Map<string, Draft>()
   parked = new Map<string, Parked>()
+  discussionLabels = new Map<string, string>()
   models = new Map<string, string>()
   copied = new Map<string, Submission>()
   selected = new Map<string, string>()
   scroll = new Map<string, number>()
+  lines = new Map<string, ReadingLine>()
+  // Neighboring answer text stays in this window. Never copy it into a project.
+  keptOrigins = new Map<string, Anchor>()
   carets = new Map<string, [number, number, 'forward' | 'backward' | 'none']>()
   pending() {
     return [...this.drafts].filter(([, draft]) => hasDraft(draft))
@@ -188,7 +195,9 @@ export type Session = {
   draftsChanged: () => void
   activity: Activity
   compare: (draft: ComparisonDraft) => void
+  pausedComparison?: { first: string; resume: () => void }
   visits: VisitLog
+  navigationProblem: (message: string) => void
   runOwner: string
   showRun: () => void
   memory: ConversationMemory

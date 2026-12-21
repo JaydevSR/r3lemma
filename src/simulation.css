@@ -1,290 +1,405 @@
-.usage-filters,
-.usage-metrics {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
-  gap: 10px;
+.ws-modal:has(.sim-history) {
+  width: min(1060px, 96vw);
 }
-.project-usage :is(label, select) {
+.dialog-sheet:has(> .dialog-content > .sim-history) {
+  height: min(804px, 92dvh);
+}
+.dialog-content:has(> .sim-history) {
+  padding: 0;
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+.sim-history {
+  --sim-pad: var(--lp-5);
+  flex: 1;
+  min-height: 0;
   min-width: 0;
-  max-width: 100%;
-}
-.project-usage .usage-attempt {
-  width: 100%;
-  height: auto;
-  white-space: normal;
-  display: grid;
-  gap: 4px;
-  text-align: left;
-  justify-content: start;
-  padding: 10px;
-  margin-top: 8px;
-}
-.project-usage :is(summary, small, span) {
+  display: flex;
+  flex-direction: column;
+  font: var(--lp-label);
   overflow-wrap: anywhere;
 }
-.usage-metrics small {
+.sim-history small,
+.sim-history time {
   display: block;
+  color: var(--lp-secondary);
+  font: var(--lp-meta);
+  font-variant-numeric: tabular-nums lining-nums;
 }
-.project-usage summary {
-  cursor: pointer;
-  font-weight: 600;
-  margin-bottom: 8px;
+.sim-history p {
+  margin: 0;
 }
-.ws-modal:has(.sim-history) {
-  width: min(940px, 94vw);
+.sim-history strong {
+  font-weight: var(--lp-strong);
 }
-.sim-editor,
-.sim-workers,
-.provider-worker,
-.sim-limit,
-.sim-result-actions {
+.sim-header,
+.sim-header-actions,
+.sim-current,
+.sim-progress,
+.sim-title,
+.sim-stage,
+.sim-worker,
+.sim-result-actions,
+.sim-error,
+.sim-request > span,
+.sim-history [data-state]:is(strong, span) {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--lp-2);
+}
+.sim-header,
+.sim-current,
+.sim-error,
+.sim-recovery {
+  flex: none;
+  padding: var(--lp-2) var(--sim-pad);
+  border-bottom: 1px solid var(--lp-line);
+}
+.sim-header,
+.sim-title,
+.sim-stage,
+.sim-request > span {
+  justify-content: space-between;
+}
+.sim-header-actions,
+.sim-progress,
+.sim-title .ws-btn {
+  flex-shrink: 0;
+}
+.sim-header-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 76%;
+}
+.sim-owner,
+.sim-title > div {
   min-width: 0;
 }
-.sim-progress,
-.sim-result-actions,
-.sim-editor,
-.sim-workers {
-  flex-wrap: wrap;
+.sim-owner strong {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font: var(--lp-strong) var(--lp-ui);
 }
-.sim-editor,
-.sim-workers,
-.provider-worker {
-  font-size: 13px;
+.sim-current {
+  gap: var(--lp-4);
 }
-.sim-editor > span,
-.sim-workers > span {
-  width: 95px;
-  color: var(--muted);
-  font-weight: 500;
+.sim-current select {
+  flex: 1;
+  padding-block: var(--lp-1);
+  min-height: var(--lp-control);
+  font: var(--lp-label);
 }
-.sim-editor {
-  padding: 7px 0;
-  border-block: 1px solid var(--border);
+.sim-progress {
+  color: var(--lp-secondary);
+  font-variant-numeric: tabular-nums lining-nums;
 }
-.desktop .sim-editor .sim-scenario,
-.desktop .sim-editor .sim-limit input {
-  padding: 5px 8px;
-  font-size: 12px;
-  min-height: 30px;
-  border-radius: 6px;
-  background: var(--surface);
-  border-color: transparent;
+.sim-history [data-state]:is(strong, span) {
+  font: var(--lp-medium) var(--lp-label);
+  gap: var(--lp-1);
+  font-variant-numeric: tabular-nums;
 }
-.desktop .sim-editor .sim-scenario {
-  margin-left: auto;
-  max-width: 100%;
-  width: auto;
+.sim-history-btn[data-alert='true'],
+.sim-history :is([data-state='Interrupted'], [data-state='Needs review'], [data-state='Awaiting approval']) {
+  color: var(--lp-review);
 }
-.sim-limit {
-  margin-left: auto;
-  color: var(--muted);
+.sim-history [data-state='Working'] {
+  color: var(--lp-accent);
 }
-.sim-scenario + .sim-limit {
-  margin-left: 8px;
+.sim-history [data-state='Completed'] {
+  color: var(--lp-complete);
 }
-.desktop .sim-limit input {
-  width: 64px;
+.sim-history [data-state='Failed'] {
+  color: var(--lp-danger);
 }
-.sim-workers .ws-choice {
-  padding: 5px 9px;
-  gap: 6px;
-  border-radius: 7px;
-  background: var(--surface);
-  font-size: 12px;
+.sim-history :is([data-state='Waiting'], [data-state='Not started']) {
+  color: var(--lp-secondary);
 }
-.sim-workers button {
-  margin-left: auto;
+.sim-recovery,
+.sim-error {
+  max-height: 16dvh;
+  overflow: auto;
+  color: var(--lp-secondary);
+  background: var(--lp-surface);
 }
-.provider-worker {
-  padding: 3px 0 0 103px;
+.sim-recovery span {
+  display: block;
+  color: var(--lp-complete);
 }
-.provider-destinations {
-  display: grid;
-  gap: 4px;
-  font-size: 13px;
-  overflow-wrap: anywhere;
+.sim-error {
+  color: var(--lp-danger);
+  background: var(--lp-danger-bg);
+  justify-content: space-between;
+  align-items: start;
 }
-.provider-destinations > div {
-  display: grid;
-  grid-template-columns: minmax(100px, 17%) minmax(0, 1fr);
-  gap: 8px;
+.sim-error .ws-btn {
+  flex: none;
 }
-.provider-destinations strong {
-  color: var(--muted);
-  font-weight: 500;
+.sim-empty {
+  flex: 1;
+  min-height: 0;
+  align-content: center;
+  max-width: 424px;
+  margin: auto;
+  text-align: center;
+  color: var(--lp-secondary);
+  padding: var(--sim-pad);
+  overflow: auto;
 }
-.provider-destinations small {
-  line-height: 1.55;
-  margin-top: 3px;
+.sim-empty svg {
+  margin: auto;
+  color: var(--lp-accent);
 }
-.provider-confirm {
-  color: var(--amber);
+.sim-empty h3,
+.sim-title h3 {
+  color: var(--lp-ink);
+  font: var(--lp-strong) var(--lp-heading);
+  margin: var(--lp-1) 0 0;
 }
-.work-save:has(.provider-confirm),
-.work-save:has(.provider-confirm) span {
-  flex-wrap: wrap;
-}
-.sim-options {
-  padding: 10px 0;
-  border-block: 1px solid var(--border);
-}
-.sim-entries button {
-  padding: 10px 12px;
-  background: var(--surface);
-  border-radius: 8px;
-}
-.sim-options summary,
-.sim-output summary {
-  cursor: pointer;
-  font-weight: 550;
-}
-.sim-options summary small {
-  font-weight: 400;
-}
-.sim-settings {
-  display: grid;
-  gap: 10px;
-}
-.sim-options .sim-settings {
-  margin-top: 8px;
-}
-.sim-options .sim-editor {
-  border: none;
-  padding: 0;
-}
-.sim-extra summary {
-  color: var(--muted);
-  font-weight: 500;
-  font-size: 12px;
-}
-.sim-extra > div {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
-  gap: 12px;
-  margin-top: 10px;
+.sim-empty h3 {
+  margin-block: var(--lp-3);
 }
 .sim-grid {
   display: grid;
-  grid-template-columns: minmax(205px, 31%) minmax(0, 1fr);
-  gap: 14px;
+  min-height: 0;
+  flex: 1;
+  grid-template-columns: minmax(220px, 30%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
-.sim-progress span {
-  margin-right: auto;
+.sim-rail {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--lp-surface);
+  border-right: 1px solid var(--lp-line);
+  padding-top: var(--lp-2);
+}
+.sim-rail .sim-trigger {
+  align-self: flex-start;
+  margin-inline: var(--lp-2);
+  color: var(--lp-link);
 }
 .sim-entries,
+.sim-runs,
 .sim-output {
-  max-height: 53dvh;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   overflow: auto;
-  padding: 3px;
+  overscroll-behavior: contain;
+  scroll-padding: var(--lp-2);
+  padding: var(--lp-2);
 }
-.sim-entries button {
+:is(.sim-entries, .sim-runs) button {
   display: grid;
-  gap: 4px;
   width: 100%;
-  margin-bottom: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  margin-block-end: var(--lp-1);
+  gap: var(--lp-1);
+  padding: var(--lp-3);
+  border-radius: var(--lp-radius-sm);
   text-align: left;
-  border: 1px solid var(--border);
+  color: var(--lp-secondary);
+  font: var(--lp-meta);
+  font-variant-numeric: tabular-nums lining-nums;
+  overflow-wrap: anywhere;
+  transition: background var(--lp-response) var(--lp-move);
 }
-.sim-entries button[aria-pressed='true'] {
-  background: var(--accent-soft);
-  border-color: var(--accent);
+:is(.sim-entries, .sim-runs) button:hover {
+  background: var(--lp-hover);
 }
-.sim-entries button:hover {
-  border-color: var(--accent);
+:is(.sim-entries, .sim-runs) button[aria-pressed='true'] {
+  background: var(--lp-selected);
+  box-shadow: inset 3px 0 var(--lp-accent);
 }
-.sim-entries span {
-  font-size: 12px;
-  color: var(--muted);
+:is(.sim-entries, .sim-runs) button strong {
+  color: var(--lp-ink);
+  font: var(--lp-strong) var(--lp-ui);
 }
-.sim-history-btn[data-alert='true'],
-.sim-history [data-state='Interrupted'],
-.sim-history [data-state='Working'],
-.sim-history [data-state='Needs review'] {
-  color: var(--amber);
+:is(.sim-entries, .sim-runs) button[aria-pressed='true'] strong,
+.sim-worker > span {
+  color: var(--lp-accent);
 }
-.sim-history [data-state='Completed'] {
-  color: var(--accent);
+.sim-worker {
+  align-items: baseline;
 }
-.sim-history [data-state='Failed'] {
-  color: var(--danger);
+.sim-output {
+  padding: var(--lp-4) var(--sim-pad) var(--sim-pad);
+  scroll-padding: var(--lp-3);
+  scrollbar-gutter: stable;
 }
+.sim-output:focus-visible {
+  outline-offset: -3px;
+}
+.sim-stage {
+  border-bottom: 1px solid var(--lp-line);
+  padding-block-end: var(--lp-2);
+  margin-bottom: var(--lp-3);
+}
+.sim-record,
 .sim-retry {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--lp-3);
+}
+.sim-record > * {
+  min-width: 0;
+}
+.sim-output .sim-decision {
+  background: var(--lp-surface);
+  border-radius: var(--lp-radius-md);
+  margin-bottom: var(--lp-4);
+}
+.sim-decision > summary {
+  padding: var(--lp-2) var(--lp-3);
+}
+.sim-decision :is(.sim-retry, .assignment-review) {
+  padding: 0 var(--lp-3) var(--lp-3);
+}
+.sim-retry {
   justify-items: start;
-  gap: 8px;
-  max-height: 23dvh;
-  overflow: auto;
-  padding: 12px;
-  border-radius: 8px;
-  background: var(--surface);
+  gap: var(--lp-2);
 }
-.sim-result,
-.sim-output pre,
-.sim-source {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.55;
-  background: var(--surface);
-  padding: 11px;
-  border-radius: 8px;
+.sim-retry .ws-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--lp-2);
+  min-height: var(--lp-compact);
 }
-.sim-output pre,
-.sim-source {
-  font-size: 12px;
-  margin: 7px 0;
+.sim-facts {
+  display: grid;
+  min-width: 0;
+  gap: var(--lp-1);
+  color: var(--lp-secondary);
 }
-.sim-output textarea {
-  line-height: 1.5;
-}
-.sim-output .sim-note {
-  color: var(--text);
-}
-.sim-output .ws-btn {
-  align-self: flex-start;
-}
-.sim-output .ws-row {
+.sim-title {
   align-items: flex-start;
 }
+.sim-output p.sim-note {
+  padding-left: var(--lp-3);
+  border-left: 2px solid currentColor;
+  white-space: pre-wrap;
+}
+.sim-answer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--lp-1);
+}
+.sim-result,
+.sim-record pre,
+.sim-document p,
+.sim-source {
+  white-space: pre-wrap;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.sim-result {
+  width: min(100%, var(--lp-measure));
+  font: var(--lp-body);
+  color: var(--lp-ink);
+}
+.sim-document summary {
+  cursor: pointer;
+  min-height: var(--lp-control);
+  align-content: center;
+  font: var(--lp-medium) var(--lp-label);
+  color: var(--lp-link);
+}
+.sim-document summary:hover {
+  text-decoration: underline;
+}
+.sim-document > pre,
+.sim-source,
+.sim-document p {
+  margin: var(--lp-2) 0;
+  padding: var(--lp-3);
+  background: var(--lp-surface);
+  border-radius: var(--lp-radius-sm);
+  font: var(--lp-code);
+}
+.sim-source strong {
+  font: var(--lp-strong) var(--lp-label);
+}
 .sim-source code {
-  color: var(--muted);
+  color: var(--lp-secondary);
 }
-@media (max-width: 1120px) {
-  .desktop .views span,
-  .desktop .sim-history-btn span {
-    display: none;
-  }
+.sim-result-actions {
+  flex-wrap: wrap;
+  min-width: 0;
+  align-items: flex-start;
 }
-@media (max-width: 740px) {
-  .sim-grid,
-  .sim-settings {
-    grid-template-columns: minmax(0, 1fr);
+.sim-result-actions > .sim-delegate-help {
+  width: 100%;
+}
+.sim-output .sim-request textarea {
+  min-height: 148px;
+  resize: vertical;
+  line-height: 1.55;
+}
+.sim-id {
+  border-top: 1px solid var(--lp-line);
+  padding-top: var(--lp-3);
+  user-select: text;
+}
+@media (max-width: 760px) {
+  .sim-history {
+    --sim-pad: var(--lp-3);
   }
-  .sim-entries {
-    max-height: 22dvh;
+  .sim-header {
+    padding-block: var(--lp-1);
+  }
+  .sim-current {
+    gap: var(--lp-2);
+  }
+  .sim-progress,
+  .sim-header-actions {
+    gap: var(--lp-1);
+  }
+  .sim-progress {
+    display: grid;
+    grid-template-columns: auto auto auto;
+    gap: 0 var(--lp-2);
+  }
+  .sim-progress small {
+    grid-column: 1/3;
+  }
+  .sim-progress .ws-btn {
+    grid-area: 1 / 3 / span 2;
   }
   .sim-output {
-    max-height: none;
+    padding-block: var(--lp-3);
+  }
+  .sim-entries,
+  .sim-runs {
+    padding: var(--lp-1);
+  }
+  :is(.sim-entries, .sim-runs) button {
+    padding: var(--lp-2);
   }
 }
-
-.task-policy {
-  display: grid;
-  gap: 6px;
-  padding: 4px 10px 8px;
-  min-width: 0;
+@media (max-width: 560px) {
+  .sim-header,
+  .sim-current {
+    flex-wrap: wrap;
+  }
+  .sim-header-actions {
+    max-width: 100%;
+  }
+  .sim-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 38%) minmax(0, 1fr);
+  }
+  .sim-rail {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--lp-line);
+  }
 }
-.task-policy select,
-.assignment-review select {
-  max-width: 100%;
-  min-width: 0;
-}
-.assignment-review {
-  max-height: 34vh;
-  overflow: auto;
-  padding: 12px;
-  background: var(--bg);
-  border-radius: 8px;
+@media (forced-colors: active) {
+  :is(.sim-entries, .sim-runs) button[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }

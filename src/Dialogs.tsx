@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { X, Search, ChevronRight, Pencil } from 'lucide-react'
+import { useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { X, ChevronRight, Pencil } from 'lucide-react'
+import { Match, SearchField, useResults } from './Find'
 import { kinds, newItem, entry, uid, now, type Link, type Project, type Kind, type Update } from './model'
 import { duplicateReference, sourceUrl } from './references'
 import { root } from './workspace'
@@ -7,6 +8,8 @@ import { root } from './workspace'
 // Keep keyboard traversal inside the current dialog, including nested editors.
 export function wrapDialogTab(event: React.KeyboardEvent<HTMLElement>) {
   if (event.key !== 'Tab' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+  // Base UI owns the nested focus loop, including its portal sentinels.
+  if ((event.target as Element).closest('.ws-popup')) return
   const targets = Array.from(
     event.currentTarget.querySelectorAll<HTMLElement>(
       'button,a[href],input,textarea,select,summary,[tabindex],[contenteditable=true]',
@@ -32,42 +35,134 @@ export function wrapDialogTab(event: React.KeyboardEvent<HTMLElement>) {
   }
 }
 
+// In WebView2, Ctrl+Home/End in a read-only textarea can move the selection
+// into the page while keeping focus on the field. Keep both ends inside it.
+function sourceBoundary(event: React.KeyboardEvent<HTMLDialogElement>) {
+  const field = event.target
+  if (
+    !(field instanceof HTMLTextAreaElement) ||
+    !field.readOnly ||
+    !(event.ctrlKey || event.metaKey) ||
+    event.altKey ||
+    event.defaultPrevented ||
+    event.nativeEvent.isComposing ||
+    event.keyCode === 229 ||
+    (event.key !== 'Home' && event.key !== 'End')
+  )
+    return
+  event.preventDefault()
+  const end = event.key === 'End'
+  const to = end ? field.value.length : 0
+  const from = event.shiftKey
+    ? field.selectionDirection === 'backward'
+      ? field.selectionEnd
+      : field.selectionStart
+    : to
+  field.setSelectionRange(Math.min(from, to), Math.max(from, to), from > to ? 'backward' : 'forward')
+  field.scrollTop = end ? field.scrollHeight : 0
+  field.scrollLeft = end && field.wrap === 'off' ? field.scrollWidth : 0
+}
+
+// The label stays the name of the action. Its explanatory line can change
+// independently and still belongs to the same full-size pointer target.
+export function DescribedOption({
+  icon,
+  description,
+  children,
+  ...action
+}: ButtonHTMLAttributes<HTMLButtonElement> & { icon: ReactNode; description: ReactNode }) {
+  const hint = useId()
+  return (
+    <div className="ws-described">
+      <button {...action} type="button" className="ws-option" aria-describedby={hint}>
+        {icon}
+        <span>{children}</span>
+      </button>
+      <span className="ws-description" id={hint}>
+        {description}
+      </span>
+    </div>
+  )
+}
+
 export function Modal({
   title,
   children,
   close,
+  open = true,
 }: {
   title: string
   children: ReactNode
   close?: () => void
+  open?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const composing = useRef(false)
   useLayoutEffect(() => {
+    if (!open) return
     const d = ref.current!
-    const origin=document.activeElement
-    const input=origin instanceof HTMLTextAreaElement || origin instanceof HTMLInputElement ? origin : null
-    const selection=input && input.selectionStart!==null ? {
-      start:input.selectionStart, end:input.selectionEnd, direction:input.selectionDirection, value:input.value
-    }:undefined
+    const origin = document.activeElement
+    const input = origin instanceof HTMLTextAreaElement || origin instanceof HTMLInputElement ? origin : null
+    const selection =
+      input && input.selectionStart !== null
+        ? {
+            start: input.selectionStart,
+            end: input.selectionEnd,
+            direction: input.selectionDirection,
+            value: input.value,
+          }
+        : undefined
     d.showModal()
-    const field = d.querySelector<HTMLElement>('[data-focus]')
+    const field = d.querySelector<HTMLElement>('[data-focus]:not(:disabled)')
     field?.focus()
     return () => {
       d.close()
-      if (input?.isConnected && selection && input.value===selection.value && document.activeElement===input) {
-        input.setSelectionRange(selection.start,selection.end,selection.direction??'none')
+      if (origin && !origin.isConnected) {
+        queueMicrotask(() => {
+          if (document.activeElement !== document.body) return
+          const host = document.querySelector('dialog[open]') ?? document
+          host
+            .querySelector<HTMLElement>(
+              '[data-focus]:enabled,.question-input:enabled,.tree-map,.kg-viewport,button:enabled',
+            )
+            ?.focus({ preventScroll: true })
+        })
+      }
+      if (input?.isConnected && selection && input.value === selection.value && document.activeElement === input) {
+        input.setSelectionRange(selection.start, selection.end, selection.direction ?? 'none')
       }
     }
-  }, [])
+  }, [open])
   return (
     <dialog
       className="ws-modal"
       ref={ref}
       aria-label={title}
+      onCompositionStart={() => {
+        composing.current = true
+      }}
+      onCompositionEnd={() => {
+        composing.current = false
+      }}
+      onBlur={() => {
+        composing.current = false
+      }}
       onKeyDown={(e) => {
         e.stopPropagation()
         wrapDialogTab(e)
-        if (e.key === 'Escape' && (e.repeat || e.nativeEvent.isComposing)) e.preventDefault()
+        if (!composing.current) sourceBoundary(e)
+        if (
+          e.key === 'Escape' &&
+          (e.repeat ||
+            composing.current ||
+            e.nativeEvent.isComposing ||
+            e.keyCode === 229 ||
+            e.altKey ||
+            e.ctrlKey ||
+            e.metaKey ||
+            e.shiftKey)
+        )
+          e.preventDefault()
       }}
       onCancel={(e) => {
         e.preventDefault()
@@ -78,7 +173,7 @@ export function Modal({
         if (e.target === ref.current) close?.()
       }}
     >
-      <div>
+      <div className="dialog-sheet">
         <div className="dialog-top">
           <h2>{title}</h2>
           {close && (
@@ -435,55 +530,39 @@ export function Links({
 }
 
 export function SearchItems({ p, open }: { p: Project; open: (id: string) => void }) {
-  const [q, set] = useState(''),
-    [idx, cursor] = useState(0)
+  const [q, set] = useState('')
   const list = p.items.filter((n) =>
     [n.title, n.summary, n.objective, n.guidance, n.citation, ...n.tasks.map((t) => t.title)]
       .join(' ')
       .toLowerCase()
       .includes(q.toLowerCase()),
   )
+  const results = useResults(list.length, (index) => open(list[index].id), q)
   return (
-    <div className="dialog-stack">
-      <label className="quicksearch">
-        <Search size={16} />
-        <input
-          autoComplete="off"
-          data-focus
-          value={q}
-          aria-label="Find in project"
-          placeholder="Find a section, task or source…"
-          onChange={(e) => {
-            set(e.target.value)
-            cursor(0)
-          }}
-          onKeyDown={(e) => {
-            if (!list.length) return
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              open(list[idx].id)
-            }
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-              e.preventDefault()
-              const i = (idx + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length
-              cursor(i)
-              document.querySelectorAll('.ws-find-list button')[i]?.scrollIntoView({ block: 'nearest' })
-            }
-          }}
-        />
-      </label>
-      <div className="ws-find-list">
-        {list.map((i, k) => (
-          <button
-            key={i.id}
-            onClick={() => open(i.id)}
-            className={'ws-row ' + (idx === k ? 'is-active' : '')}
-          >
-            <span>{i.title}</span>
-            <small>{i.kind}</small>
-            <ChevronRight size={14} />
-          </button>
-        ))}
+    <div className="dialog-stack search-layout">
+      <SearchField
+        results={results}
+        label="Find in project"
+        query={q}
+        change={set}
+        hint="Find a section, task or source…"
+      />
+      <small role="status">
+        {list.length} {list.length === 1 ? 'match' : 'matches'}
+      </small>
+      <div className="ws-find-list" {...results.list} aria-label={list.length ? 'Project items' : undefined}>
+        {list.map((i, k) => {
+          const option = results.option(k)
+          return (
+            <button key={i.id} {...option} className={'ws-row ' + (option.className ?? '')}>
+              <span>
+                <Match text={i.title} query={q} />
+              </span>
+              <small>{i.kind}</small>
+              <ChevronRight size={14} />
+            </button>
+          )
+        })}
         {!list.length && <p>No matching items.</p>}
       </div>
     </div>

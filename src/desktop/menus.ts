@@ -1,6 +1,6 @@
 import { useLayoutEffect } from 'react'
 import { LogicalPosition } from '@tauri-apps/api/dpi'
-import { CheckMenuItem, Menu, MenuItem, type MenuOptions, type SubmenuOptions } from '@tauri-apps/api/menu'
+import { CheckMenuItem, Menu, MenuItem, Submenu, type MenuOptions, type SubmenuOptions } from '@tauri-apps/api/menu'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { deviceSetting, record } from './device'
 import { sendMode } from './reading'
@@ -9,9 +9,10 @@ import { bindingIssue, captureKey, showKey, type Keys } from './shortcuts'
 export const mac = navigator.platform.startsWith('Mac')
 export const modifier = mac ? '⌘' : 'Ctrl+'
 export const views = ['Project tree', 'Knowledge graph', 'References', 'Conversation'] as const
+export const presenting = () => document.body.classList.contains('presenting')
 const overlay = 'dialog[open],[role="dialog"],[role="menu"],[role="listbox"],.model-popup'
 export function modalOpen() {
-  return !!document.querySelector(overlay)
+  return Array.from(document.querySelectorAll(overlay)).some((el) => !el.closest('.ws-popup[inert]'))
 }
 
 export const commands = {
@@ -100,6 +101,7 @@ const aliases: Partial<Record<Id, string>> = {
   References: 'library sources bibliography',
 }
 export type ActionChoice = {
+  current?: boolean
   id: Id
   entry?: string
   label: string
@@ -192,6 +194,7 @@ export function commandChoices(): ActionChoice[] {
     return [
       {
         id,
+        current: handler.checked,
         label: commands[id][0].replace(/  \(\d\)$/, ''),
         keys: shortcut(id),
         aliases: handler.aliases ?? aliases[id] ?? '',
@@ -210,21 +213,20 @@ export function commandChoices(): ActionChoice[] {
     ]
   })
 }
-export function runChoice(choice: ActionChoice, project: string) {
+export function runChoice(choice: ActionChoice, project: string, unavailable: (message: string) => void) {
   requestAnimationFrame(() => {
+    const handler = handlers.get(choice.id)
     if (
-      document.querySelector<HTMLElement>('.workspace')?.dataset.project !== project ||
-      choice.reason ||
-      handlers.get(choice.id)?.target !== choice.target
-    )
-      return
-    if (choice.entry) {
-      if (availability()(choice.id))
-        handlers
-          .get(choice.id)
-          ?.entries?.find((e) => e.id === choice.entry)
-          ?.run()
-    } else dispatch(choice.id)
+      document.querySelector<HTMLElement>('.workspace')?.dataset.project === project &&
+      !choice.reason &&
+      handler?.target === choice.target &&
+      availability()(choice.id)
+    ) {
+      if (!choice.entry) return dispatch(choice.id)
+      const entry = handler?.entries?.find((e) => e.id === choice.entry)
+      if (entry) return entry.run()
+    }
+    unavailable('This action is no longer available here. Open Find again to refresh the list.')
   })
 }
 const handlers = new Map<Id, Handler>()
@@ -242,11 +244,11 @@ export function composingText(event: KeyboardEvent) {
 // Native menu accelerators may bypass DOM key handlers. Check the same guards
 // both when displaying the menu and when dispatching a queued command.
 function availability() {
-  const blocked = composing || modalOpen()
+  const blocked = composing || presenting() || modalOpen()
   const sidebar = !!document.querySelector('.desktop.overlay-open')
   return (id: Id) => !!handlers.get(id)?.run && !blocked && (!sidebar || id === 'sidebar')
 }
-function dispatch(id: Id) {
+export function dispatch(id: Id) {
   if (availability()(id)) handlers.get(id)?.run?.()
   checked.delete(id) // A native check item toggles itself, even on the current view.
   scheduleSync()
@@ -408,7 +410,8 @@ async function installBar() {
       ],
     },
   )
-  const bar = await Menu.new({ items: main })
+  menuHeadings = await Promise.all(main.map((options) => Submenu.new(options)))
+  const bar = await Menu.new({ items: menuHeadings })
   await bar.setAsAppMenu()
   sync()
   // Dialogs also open in the inspector and in portaled model pickers.
@@ -423,7 +426,7 @@ async function installBar() {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ['open', 'role'],
+    attributeFilter: ['open', 'role', 'inert'],
   })
 }
 
@@ -435,14 +438,25 @@ type Point = Pick<MouseEvent, 'clientX' | 'clientY' | 'preventDefault'> & {
 }
 const popups = new Map<string, Promise<Menu>>()
 let target: { element: Element; actions: Action[] } | undefined
-function popup(
-  e: Point,
-  key: string,
-  element: Element,
-  contents: MenuOptions['items'],
-  actions: Action[] = [],
-) {
+let menuHeadings: Submenu[] = []
+let menuChange = Promise.resolve()
+
+// A dialog already disables commands. During presentation also block the
+// native menus themselves, including built-in editing items. Serialize native
+// changes so a rapid exit cannot leave a heading disabled.
+export function setPresentationMenus() {
+  target = undefined
+  scheduleSync()
+  menuChange = menuChange
+    .then(async () => {
+      const active = !presenting()
+      await Promise.all(menuHeadings.map((item) => item.setEnabled(active)))
+    })
+    .catch((error) => console.error('Desktop menu headings unavailable', error))
+}
+function popup(e: Point, key: string, element: Element, contents: MenuOptions['items'], actions: Action[] = []) {
   e.preventDefault()
+  if (presenting()) return
   const current = { element, actions }
   target = current
   let menu = popups.get(key)
@@ -453,7 +467,7 @@ function popup(
         ...actions.map(({ label }, index) => ({
           text: label,
           action: () => {
-            if (target?.element.isConnected && target.actions[index]?.label === label)
+            if (!presenting() && target?.element.isConnected && target.actions[index]?.label === label)
               target.actions[index].run()
             target = undefined
           },
@@ -465,7 +479,7 @@ function popup(
   const point = new LogicalPosition(e.clientX, e.clientY)
   void menu
     .then((m) => {
-      if (target === current && element.isConnected) return m.popup(point)
+      if (!presenting() && target === current && element.isConnected) return m.popup(point)
     })
     .catch((error) => {
       popups.delete(key)
@@ -536,6 +550,11 @@ function contextMenu(e: MouseEvent) {
 
 function keydown(event: KeyboardEvent) {
   if (composingText(event) || event.defaultPrevented) return
+  if (presenting()) {
+    if (event.altKey || event.ctrlKey || event.metaKey || ['ContextMenu', 'F5', 'F10'].includes(event.key))
+      event.preventDefault()
+    return
+  }
   if ((event.target as Element)?.closest?.('[data-capturing]')) return
   const { key, altKey, shiftKey, ctrlKey, metaKey } = event
   if (key === 'ContextMenu' || (key === 'F10' && shiftKey)) {

@@ -1,9 +1,11 @@
+import { composerAction } from '../composer-actions.mjs'
 import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { native, drag } from '../desktop-experience.mjs'
-import { chooseModel } from '../desktop-conversation.mjs'
+import { chooseModel, editContext, closeReview } from '../desktop-conversation.mjs'
 import {
+  narrow,
   button,
   field,
   invoke,
@@ -23,7 +25,7 @@ export async function sources(launch, quit) {
   const p = await seed(app)
   const { ref, saved } = await addPaper(page, p)
   const q = box(page)
-  const show = () => button(page, 'Add source').click()
+  const show = () => composerAction(page, 'Add source')
   await q.pressSequentially('Read @table')
   const list = page.locator('.composer-results')
   assert.equal(await list.count(), 0)
@@ -39,11 +41,11 @@ export async function sources(launch, quit) {
   await lookup.fill('Measured table')
   await lookup.press('Enter')
   assert.equal(await button(page, 'Remove source Measured table').count(), 1)
-  await page.locator('.request-details>summary').click()
+  await editContext(page)
   const check = page.getByRole('checkbox', { name: /Reference · Measured table/ })
   assert.equal(await check.isChecked(), true)
   await check.uncheck()
-  await page.locator('.request-details>summary').click()
+  await closeReview(page)
   await q.fill('')
   await q.pressSequentially('Read @table')
   await list.waitFor()
@@ -137,6 +139,7 @@ export async function ask(launch, quit) {
   await previous.uncheck()
   await preview.waitFor({ state: 'attached' })
   assert.doesNotMatch(await preview.textContent(), /1\.05625|Edited selection/)
+  await closeReview(page)
   assert.equal((await history(page, p.id)).length, 1)
   await q.fill('')
   await quit()
@@ -153,7 +156,7 @@ export async function recall(launch, quit) {
   await q.press('ArrowUp')
   assert.equal(await q.inputValue(), '')
   await q.fill('Second question')
-  await button(page, 'Add excerpt').click()
+  await composerAction(page, 'Add excerpt')
   await field(page, 'Text').fill('Never recall attachment')
   await button(page, 'Keep excerpt').click()
   await button(page, 'Save locally').click()
@@ -184,7 +187,7 @@ export async function recall(launch, quit) {
   await q.press('ArrowUp')
   assert.equal(await q.inputValue(), 'Second question edited')
   await q.fill('')
-  await button(page, 'Add excerpt').click()
+  await composerAction(page, 'Add excerpt')
   await field(page, 'Text').fill('Preserve this')
   await button(page, 'Keep excerpt').click()
   await q.press('ArrowUp')
@@ -212,7 +215,7 @@ export async function parked(launch, quit) {
   await button(page, 'Stop').waitFor()
   async function park(name, text) {
     await q.fill(text)
-    await page.getByRole('button', { name: /^(Park draft|Drafts · \d+ parked)$/ }).click()
+    await composerAction(page, /^(Park draft|Drafts · \d+ parked)$/)
     await field(page, 'Name for current draft').fill(name)
     await button(page, 'Park current draft').click()
     assert.equal(await q.inputValue(), '')
@@ -233,7 +236,9 @@ export async function parked(launch, quit) {
   await q.fill('Separate discussion')
   await button(page, 'Save locally').click()
   await page.locator('.turn').getByText('Separate discussion').waitFor()
+  await button(page, 'Question actions').click()
   assert.equal(await button(page, 'Drafts · 2 parked').count(), 0)
+  await page.keyboard.press('Escape')
   await page.locator('.draft-status').click()
   await page.getByText('First alternative', { exact: true }).click()
   await button(page, 'Restore draft').click()
@@ -244,12 +249,12 @@ export async function parked(launch, quit) {
     .waitFor()
   assert.equal(await button(page, 'Send').isDisabled(), true)
   await button(page, 'Remove initial.txt').click()
-  const manage = button(page, 'Drafts · 1 parked')
-  await manage.click()
+  const manage = () => composerAction(page, 'Drafts · 1 parked')
+  await manage()
   await page.getByText('Second alternative', { exact: true }).click()
   await button(page, 'Cancel').click()
   assert.equal(await q.inputValue(), 'L at 80')
-  await manage.click()
+  await manage()
   await page.getByText('Second alternative', { exact: true }).click()
   await field(page, 'Parked draft name').fill('Revised')
   await button(page, 'Rename parked draft').click()
@@ -257,11 +262,15 @@ export async function parked(launch, quit) {
   await button(page, 'Park current and restore').click()
   assert.equal(await q.inputValue(), 'L at 10')
   await q.fill('')
-  await manage.waitFor()
+  await button(page, 'Question actions').click()
+  await button(page, 'Drafts · 1 parked').waitFor()
+  await page.keyboard.press('Escape')
   assert.equal((await history(page, p.id)).length, 2)
   native(pid, 'close')
   await button(page, 'Keep editing').click()
-  await manage.waitFor()
+  await button(page, 'Question actions').click()
+  await button(page, 'Drafts · 1 parked').waitFor()
+  await page.keyboard.press('Escape')
   native(pid, 'close')
   await button(page, 'Discard and close').waitFor()
   await quit(() => {
@@ -285,9 +294,7 @@ async function pasteText(page, text) {
     el.focus()
     const clipboardData = new DataTransfer()
     clipboardData.setData('text/plain', value)
-    const native = el.dispatchEvent(
-      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
-    )
+    const native = el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
     if (native) document.execCommand('insertText', false, value)
     return native
   }, text)
@@ -365,7 +372,7 @@ export async function prompts(launch, quit) {
   const dialog = page.getByRole('dialog', { name: 'Research prompts' })
   await q.fill('Before middle after')
   await q.evaluate((el) => el.setSelectionRange(7, 13))
-  await button(page, 'Prompts').click()
+  await composerAction(page, 'Prompts')
   await button(dialog, 'Create prompt').click()
   await field(dialog, 'Prompt name').fill('Review dimensions')
   await field(dialog, 'Prompt text').fill('Report {{unit}} exactly')
@@ -413,11 +420,245 @@ export async function prompts(launch, quit) {
   await next.locator('.answer').waitFor()
   await action(next, 'review dimensions copy')
   await button(next, 'Delete prompt').click()
+  await button(next, 'Keep prompt').click()
+  assert.ok(await focused(button(next, 'Delete prompt')))
+  await button(next, 'Delete prompt').click()
   await button(next, 'Confirm deletion').click()
-  assert.equal(await next.locator('option').filter({ hasText: 'Review dimensions copy' }).count(), 0)
+  const options = next.getByRole('option')
+  await options.filter({ hasText: 'Review dimensions' }).first().waitFor()
+  assert.equal(await options.filter({ hasText: 'Review dimensions copy' }).count(), 0)
   await next.keyboard.press('Escape')
   await quit()
   console.log(
     'Passed prompt editor, reserved names, placeholders, cancellation, action selection, slash, literal paste, quote value, exact preview and restart.',
+  )
+}
+
+export async function insertions(launch, quit) {
+  const app = await launch(true)
+  const { page } = app
+  const p = await seed(app)
+  const draft = box(page)
+  const restore = await narrow(page)
+  const prompt = page.getByRole('dialog', { name: 'Research prompts' })
+  const select = (name) => button(prompt, name).click()
+  await draft.fill('A replacement here.')
+  await draft.evaluate((el) => el.setSelectionRange(2, 13, 'backward'))
+  await composerAction(page, 'Prompts')
+  const query = field(prompt, 'Filter prompts')
+  await query.fill('No prompt with this name')
+  await prompt.getByText('No matching prompts.').waitFor()
+  assert.ok(await button(prompt, 'Insert prompt').isDisabled())
+  await select('Clear search')
+  await page.evaluate(() => {
+    const save = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'r3lemma.prompts' && !window.allowPrompts) throw Error('test storage failure')
+      return save.call(this, key, value)
+    }
+  })
+  const value = field(prompt, 'Prompt text')
+  for (let i = 1; i <= 7; i++) {
+    await select('Create prompt')
+    await field(prompt, 'Prompt name').fill('Limit ' + i)
+    await value.fill('literal $1 · α\n' + i)
+    if (i === 1) {
+      await select('Save prompt')
+      await prompt.getByRole('alert').filter({ hasText: 'Could not save' }).waitFor()
+      await value.evaluate((e) => {
+        e.focus()
+        e.setSelectionRange(2, 6, 'backward')
+      })
+      await page.keyboard.press('Escape')
+      await select('Keep editing')
+      assert.ok(await focused(value))
+      assert.deepEqual(await value.evaluate((e) => [e.selectionStart, e.selectionEnd, e.selectionDirection]), [
+        2,
+        6,
+        'backward',
+      ])
+      assert.equal(await value.inputValue(), 'literal $1 · α\n1')
+      await page.evaluate(() => (window.allowPrompts = true))
+    }
+    await select('Save prompt')
+    assert.ok(await focused(query))
+    await prompt
+      .locator('.prompt-detail h3')
+      .getByText('Limit ' + i)
+      .waitFor()
+  }
+  const saved = prompt.getByRole('option', { selected: true })
+  assert.match(await saved.innerText(), /Limit 7/)
+  assert.equal(await saved.getAttribute('aria-current'), 'true')
+  await query.fill('limit 6')
+  await query.press('Enter')
+  const preview = prompt.locator('.ws-quote')
+  const expected = 'A literal $1 · α\n6 here.'
+  assert.equal(await preview.textContent(), expected)
+  const caret = expected.indexOf(' here.')
+  await select('Insert prompt')
+  await page.waitForFunction((caret) => document.querySelector('.question-input').selectionStart === caret, caret)
+  assert.equal(await draft.inputValue(), expected)
+  await draft.fill('')
+  await draft.pressSequentially('/limit')
+  const menu = page.getByRole('listbox', { name: 'Matching prompts' })
+  await menu.waitFor()
+  assert.equal(await menu.getByRole('option').count(), 7)
+  await draft.press('ArrowUp')
+  const active = menu.locator('[aria-selected=true]')
+  assert.match(await active.innerText(), /Limit 7/)
+  assert.equal(await draft.getAttribute('aria-activedescendant'), await active.getAttribute('id'))
+  assert.ok(
+    await active.evaluate((el) => {
+      const row = el.getBoundingClientRect()
+      const menu = el.parentElement.getBoundingClientRect()
+      const q = document.querySelector('.question-input').getBoundingClientRect()
+      return (
+        row.top >= menu.top &&
+        row.bottom <= menu.bottom &&
+        menu.top >= 0 &&
+        menu.bottom <= innerHeight &&
+        (menu.bottom <= q.top + 6 || menu.top >= q.top + 22)
+      )
+    }),
+  )
+  const composing = async (type) => draft.dispatchEvent(type, { data: 'λ' })
+  await composing('compositionstart')
+  await draft.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', isComposing: true })
+  await composing('compositionend')
+  assert.equal(await menu.count(), 0)
+  assert.equal(await draft.inputValue(), '/limit')
+  assert.equal(await prompt.count(), 0)
+  await draft.fill('')
+  await draft.pressSequentially('/limit')
+  await draft.press('Escape')
+  assert.equal(await menu.count(), 0)
+  assert.equal(await draft.inputValue(), '/limit')
+  assert.equal((await history(page, p.id)).length, 1)
+  await draft.fill('')
+  await restore()
+  await quit()
+  console.log(
+    'Passed failed prompt write, edit guard, search, Unicode replacement and caret, visible last option, IME cancellation, literal Escape and no calls.',
+  )
+}
+
+export async function materials(launch, quit) {
+  const { page, pid, data } = await launch(true, true)
+  const attach = () => composerAction(page, 'Attach files or conversation')
+  const q = box(page)
+  const question = 'Which control is comparable?'
+  const original = 'Δ 1.05625\n80,0.1000,1.05625'
+  const pathA = path.join(data, 'measurement.csv')
+  await writeFile(pathA, original)
+  const dialog = page.locator('dialog[open]')
+  const press = (name) => button(dialog, name).click()
+  await q.fill(question)
+  const restore = await narrow(page)
+  await attach()
+  const pick = button(dialog, 'Choose text files')
+  await pick.press('Enter')
+  await dialog.locator('.attachment-options:disabled').waitFor()
+  assert.equal(native(pid, 'cancelPicker'), true)
+  await dialog.locator('.attachment-options button:focus').waitFor()
+  assert.ok(await focused(pick))
+  await page.keyboard.press('Escape')
+  await page.locator('.question-input:focus').waitFor()
+  assert.equal(await q.inputValue(), question)
+  // The target may disappear before an asynchronous directory read returns.
+  await page.evaluate(() => {
+    const normal = window.fetch
+    window.fetch = async (...args) => {
+      const result = normal(...args)
+      if (String(args[0]).endsWith('/list_text_files')) {
+        window.fetch = normal
+        await new Promise((resolve) => (window.finishListing = resolve))
+        window.inspectionResponse = result.then(() => true)
+      }
+      return result
+    }
+  })
+  for (const action of ['enter', 'drop']) await drag(page, action, [pathA], '.ask-box')
+  await page.getByText('Inspecting local files…').waitFor()
+  await composerAction(page, 'Add excerpt')
+  await field(dialog, 'Text').fill('Protected text')
+  await page.evaluate(async () => {
+    window.finishListing()
+    await Promise.resolve()
+    await window.inspectionResponse
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
+  assert.equal(await field(dialog, 'Text').inputValue(), 'Protected text')
+  await press('Cancel')
+  assert.deepEqual(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('list_projects')), [])
+  for (const action of ['enter', 'drop']) await drag(page, action, [pathA], '.ask-box')
+  await press('measurement.csv')
+  const raw = field(dialog, 'File contents')
+  await raw.press('Control+Home')
+  await raw.press('Shift+ArrowRight')
+  await dialog.getByText('Lines 1–1 · 2 UTF-8 bytes').waitFor()
+  await raw.press('Control+Shift+End')
+  assert.deepEqual(await raw.evaluate((el) => [el.selectionStart, el.selectionEnd]), [0, original.length])
+  await raw.press('Control+End')
+  await raw.press('Shift+ArrowLeft')
+  assert.equal(await raw.evaluate((el) => el.selectionDirection), 'backward')
+  await raw.press('Control+Shift+Home')
+  assert.deepEqual(await raw.evaluate((el) => [el.selectionStart, el.selectionEnd]), [0, original.length])
+  await press('Keep full text')
+  await press('Selected · 1 · Review excerpts')
+  await dialog.locator('.selected-passage summary:focus').waitFor()
+  await page.keyboard.press('Enter')
+  assert.equal(await dialog.locator('.selected-passage details[open] .ws-quote').textContent(), original)
+  await press('Attach selection')
+  await page.locator('.question-input:focus').waitFor()
+  assert.equal(await q.inputValue(), question)
+  // Keep the host clipboard untouched and count attempted writes.
+  await page.evaluate(() => {
+    window.clips = []
+    Object.defineProperty(navigator.clipboard, 'writeText', {
+      configurable: true,
+      value: async (value) => window.clips.push(value),
+    })
+  })
+  await composerAction(page, 'Copy for my agent')
+  assert.equal(
+    await field(dialog, 'Text to copy').inputValue(),
+    question + '\n\nmeasurement.csv · Lines 1–2\n' + original,
+  )
+  await writeFile(pathA, 'Changed')
+  await press('Copy text')
+  await dialog.getByRole('alert').filter({ hasText: 'changed' }).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.clips), [])
+  await dialog.getByRole('checkbox', { name: /measurement\.csv/ }).uncheck()
+  await press('Copy text')
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual(await page.evaluate(() => window.clips), [question])
+  await q.fill('Newer draft')
+  await composerAction(page, 'Paste answer')
+  await dialog.getByText(/draft has changed/).waitFor()
+  const answer = field(dialog, 'External answer')
+  await answer.fill('A quoted answer')
+  await press('Use current draft instead')
+  await field(dialog, 'Original question').fill('Manually edited')
+  await press('Return to copied request')
+  assert.equal(await field(dialog, 'Original question').inputValue(), question)
+  await press('Use current draft instead')
+  assert.equal(await field(dialog, 'Original question').inputValue(), 'Manually edited')
+  await press('Return to copied request')
+  assert.equal(await answer.inputValue(), 'A quoted answer')
+  await press('Save exchange')
+  await page.locator('.turn').waitFor()
+  assert.equal(await q.inputValue(), 'Newer draft')
+  const [project] = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('list_projects'))
+  const stored = await invoke(page, 'open_project', { id: project.id })
+  assert.equal(stored.journal.turns[0].question, question)
+  assert.deepEqual(stored.journal.turns[0].excerpts, [])
+  assert.deepEqual(await history(page, project.id), [])
+  await q.fill('')
+  await button(page, 'Remove measurement.csv').click()
+  await restore()
+  await quit()
+  console.log(
+    'Passed native text picker cancel, interrupted listing, stale copy rejection, exact clipboard text, edited question recovery, changed draft and zero calls.',
   )
 }

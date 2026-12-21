@@ -30,11 +30,13 @@ type Change = { id: string; fields: Partial<LocalProject>; restore?: Scope }
 export function ProjectList({
   projects,
   active,
+  working,
   open,
   locked,
 }: {
   projects: Location[]
   active?: string
+  working?: { id: string; run: string }
   open: (project: Location) => void
   locked: boolean
 }) {
@@ -81,7 +83,7 @@ export function ProjectList({
   const problem = failed && (
     <div role="alert" className="project-feedback">
       Could not save on this device.{' '}
-      <button className="ins-text" onClick={() => apply(failed)}>
+      <button className="ws-inline" onClick={() => apply(failed)}>
         Retry organization
       </button>
     </div>
@@ -103,7 +105,7 @@ export function ProjectList({
       {undo && (
         <div className="project-feedback" role="status">
           List updated.{' '}
-          <button className="ins-text" onClick={() => apply(undo)}>
+          <button className="ws-inline" onClick={() => apply(undo)}>
             Undo organization
           </button>
         </div>
@@ -115,10 +117,18 @@ export function ProjectList({
           const title = info.label || p.title
           const duplicate = rows.some(
             (other) =>
-              other.p.id !== p.id &&
-              (other.p.title === p.title || (other.info.label || other.p.title) === title),
+              other.p.id !== p.id && (other.p.title === p.title || (other.info.label || other.p.title) === title),
           )
-          const name = [info.pinned && 'Pinned', info.archived && 'Archived', info.label, p.title, p.folder]
+          const showFolder = display.folders || duplicate
+          const running = working?.id === p.id ? 'Run ' + working.run : undefined
+          const name = [
+            running,
+            info.pinned && 'Pinned',
+            info.archived && 'Archived',
+            info.label,
+            p.title,
+            p.folder,
+          ]
             .filter(Boolean)
             .join(' · ')
           return (
@@ -128,13 +138,21 @@ export function ProjectList({
                 aria-current={current || undefined}
                 disabled={locked}
                 title={name}
-                aria-label={name}
+                aria-label={showFolder ? undefined : name}
+                aria-description={
+                  showFolder
+                    ? [info.pinned && 'Pinned', info.archived && 'Archived', info.label && p.title]
+                        .filter(Boolean)
+                        .join(' · ') || undefined
+                    : undefined
+                }
                 onClick={() => open(p)}
               >
                 <Icon size={16} />
                 <span>
                   {title}
-                  {(display.folders || duplicate) && (
+                  {running && <small className="project-run">{running}</small>}
+                  {showFolder && (
                     <small>
                       <bdi dir="ltr">{p.folder}</bdi>
                     </small>
@@ -156,10 +174,7 @@ export function ProjectList({
           )
         })}
         {!lists[scope].length && rows.length > 0 && (
-          <button
-            className="ws-btn"
-            onClick={() => filter(scope === 'All active' ? 'Archived' : 'All active')}
-          >
+          <button className="ws-btn" onClick={() => filter(scope === 'All active' ? 'Archived' : 'All active')}>
             {scope === 'All active' ? 'See archived projects' : 'Show active projects'}
           </button>
         )}
@@ -176,8 +191,7 @@ export function ProjectList({
             <strong>{editing.title}</strong>
             <small className="file-report">{editing.folder}</small>
             <p>
-              Only on this computer. Archiving leaves the project open and keeps its folder and contents
-              intact.
+              Only on this computer. Archiving leaves the project open and keeps its folder and contents intact.
             </p>
             <label className="ws-field">
               Display label

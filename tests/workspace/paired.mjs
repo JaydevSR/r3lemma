@@ -1,3 +1,5 @@
+import { modelTrigger } from '../model-picker.mjs'
+import { composerAction } from '../composer-actions.mjs'
 import assert from 'node:assert/strict'
 import { readFile, writeFile, rm } from 'node:fs/promises'
 import path from 'node:path'
@@ -51,20 +53,19 @@ async function fixtures({ bin }) {
 }
 
 async function simulate(page, trigger) {
-  await button(page, trigger).click()
+  await modelTrigger(page, trigger).click()
   const picker = page.locator('[data-model-picker-content]')
   await button(picker, 'Simulation').click()
   await picker.locator('[data-model-id="Sim Analyst"]').click()
-  if ((await button(page, trigger).getAttribute('aria-expanded')) === 'true')
-    await button(picker, 'Done').click()
+  if (await page.locator('.model-popup:not([inert])').count()) await button(picker, 'Done').click()
   await picker.waitFor({ state: 'hidden' })
 }
 
 async function prepare(page, model = secondModel, provider = 'Claude Code', menu = false) {
   if (menu) await action(page, 'compare new answers')
-  else await button(page, 'Compare new answers').click()
+  else await composerAction(page, 'Compare new answers')
   const d = modal(page)
-  await button(d, 'Second answer model').waitFor()
+  await modelTrigger(d, 'Second answer model').waitFor()
   assert.match(await d.innerText(), /Up to two calls may be billed/)
   assert.match(await d.innerText(), /Challenge shares/)
   assert.equal(await button(d, 'Review first request').isEnabled(), false)
@@ -113,7 +114,7 @@ export async function paired(launch, quit) {
   await box(page).fill('Are the bounds consistent?')
   await chooseModel(page, firstModel)
   await excerpt(page, 'Included excerpt', 'MEASURED-VAL-9')
-  await button(page, 'Add source').click()
+  await composerAction(page, 'Add source')
   await field(page, 'Find source').fill(ref.title)
   await field(page, 'Find source').press('Enter')
   const input = await prepare(page, secondModel, 'Claude Code', true)
@@ -198,14 +199,14 @@ export async function pairRecovery(launch, quit) {
   const calls = async () => (await launches(bin)).slice(base)
   const question = 'Can either call be skipped?'
   await openDraft(page, question)
-  await button(page, 'Compare new answers').click()
+  await composerAction(page, 'Compare new answers')
   await simulate(page, 'Second answer model')
   await button(modal(page), 'Review first request').click()
   await button(modal(page), 'Approve first call').waitFor()
   assert.match(await modal(page).innerText(), /Only the first call may be billed/)
   await button(modal(page), 'Cancel comparison').click()
   await simulate(page, 'Conversation model')
-  await button(page, 'Compare new answers').click()
+  await composerAction(page, 'Compare new answers')
   await chooseModel(page, secondModel, 'Claude Code', undefined, 'Second answer model')
   await button(modal(page), 'Review first request').click()
   await button(modal(page), 'Approve first call').waitFor()
@@ -289,7 +290,7 @@ export async function pairRecovery(launch, quit) {
   const beforeSimulation = await launches(bin)
   await box(offline).fill('Run an offline comparison')
   await simulate(offline, 'Conversation model')
-  await button(offline, 'Compare new answers').click()
+  await composerAction(offline, 'Compare new answers')
   await simulate(offline, 'Second answer model')
   const dialog = modal(offline)
   await dialog.getByText(/same destination twice/).waitFor()
@@ -414,7 +415,15 @@ export async function pairInFlight(launch, quit) {
   await page.keyboard.press('Enter')
   assert.equal((await launches(bin)).length, base)
   await button(modal(page), 'Approve first call').press('Enter')
-  await reviewSecond(page)
+  const frozen = await reviewSecond(page)
+  await page.keyboard.press('Escape')
+  const resume = button(page, 'Resume comparison')
+  await resume.waitFor()
+  assert.equal((await launches(bin)).length, base + 1)
+  await resume.press('Enter')
+  await button(modal(page), 'Review second request').waitFor()
+  assert.equal(await button(modal(page), 'Approve second call').count(), 0)
+  assert.equal(await reviewSecond(page), frozen)
   await page.keyboard.press('Enter')
   assert.equal((await launches(bin)).length, base + 1)
   await button(modal(page), 'Approve second call').press('Enter')
@@ -440,7 +449,7 @@ export async function pairInFlight(launch, quit) {
   await button(r, 'Done').click()
   await quit()
   console.log(
-    'Passed keyboard approvals, no implicit Enter activation, close during B, live comparison state and stopped B with A intact.',
+    'Passed keyboard approvals, pause and fresh re-review, no implicit Enter activation, close during B, live comparison state and stopped B with A intact.',
   )
 }
 
@@ -464,6 +473,8 @@ export async function pairPassage(launch, quit) {
     })
     await button(reader, 'Review selected passage').click()
     await field(reader, 'Source name').fill('Review copy')
+    assert.equal(await field(reader, 'Source name').inputValue(), 'Review copy')
+    assert.equal(await field(reader, 'Passage text').inputValue(), 'Repeat number.')
     await reader.getByLabel('I checked the passage against this page').check()
     await button(reader, 'Add PDF excerpt').click()
     await page

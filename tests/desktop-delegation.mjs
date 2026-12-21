@@ -37,9 +37,7 @@ function project() {
     parentId: root.id,
     title: 'Time step comparison',
     objective: '',
-    tasks: [
-      { id: 'compare', title: task, depth: 'Quick assessment', details: '', selected: true, done: false },
-    ],
+    tasks: [{ id: 'compare', title: task, depth: 'Quick assessment', details: '', selected: true, done: false }],
   }
   const sibling = {
     ...root,
@@ -197,9 +195,7 @@ export async function testDelegation(page, directory, bin) {
   expectedCalls.push(reviewer)
   await checkLinks(page, directory, bin, true)
   assert.equal(await readFile(path.join(bin, reviewer + '.txt'), 'utf8'), reviewInput)
-  console.log(
-    'Verified a single Claude review of the approved Codex request and answer without project edits.',
-  )
+  console.log('Verified a single Claude review of the approved Codex request and answer without project edits.')
 }
 
 export async function checkDelegationReopened(page, directory, bin) {
@@ -215,6 +211,12 @@ export async function checkDelegationReopened(page, directory, bin) {
   await click('Promote to finding')
   const inspector = page.locator('.ins-modal')
   await inspector.getByText('Second opinions · 1', { exact: true }).click()
+  await click('Compare with original', inspector)
+  const compare = page.getByRole('dialog', { name: 'Original and critique' })
+  await compare.getByText(/This is a critique/).waitFor()
+  assert.deepEqual(await compare.locator('.compared-text').allTextContents(), [answer, review])
+  await click('Done', compare)
+  assert.deepEqual(await calls(bin), expectedCalls)
   const response = inspector.getByRole('textbox', { name: 'Reviewer response' })
   await response.selectText()
   await click('Use selected excerpt', inspector)
@@ -222,9 +224,7 @@ export async function checkDelegationReopened(page, directory, bin) {
     .locator('.review-box')
     .filter({ has: page.getByText('Use review excerpt', { exact: true }) })
     .last()
-  await citation
-    .getByRole('textbox', { name: 'Objection', exact: true })
-    .fill('Check the original assumption.')
+  await citation.getByRole('textbox', { name: 'Objection', exact: true }).fill('Check the original assumption.')
   await click('Save objection', citation)
   await page.locator('.saved').filter({ hasText: 'Saved locally' }).waitFor()
   const saved = await snapshot(page, directory)

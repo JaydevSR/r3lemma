@@ -18,6 +18,25 @@ export const box = (page) => field(page, 'Your question')
 
 export const focused = (control) => control.evaluate((el) => el === document.activeElement)
 
+// Enter and move again in the same frame. A pending focus callback would
+// redirect subsequent typing to the first field despite the later move.
+export async function checkFocusHandoff(trigger, parent, fields) {
+  const focus = await trigger.evaluate(
+    async (action, [closest, selector]) => {
+      const scope = action.closest(closest)
+      action.click()
+      await Promise.resolve()
+      const [first, next] = scope.querySelectorAll(selector)
+      const entered = first === document.activeElement
+      next.focus()
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      return { entered, stayed: document.activeElement === next }
+    },
+    [parent, fields],
+  )
+  assert.deepEqual(focus, { entered: true, stayed: true })
+}
+
 export async function narrow(page) {
   const driver = await page.context().newCDPSession(page)
   await driver.send('Emulation.setDeviceMetricsOverride', {

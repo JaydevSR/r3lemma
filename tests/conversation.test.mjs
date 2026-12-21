@@ -25,6 +25,12 @@ const {
   byteOffsets,
   lineChanges,
   changedSpan,
+  compareRecords,
+  absoluteDifference,
+  pairedDifferences,
+  requestSource,
+  summarySource,
+  atLine,
   captureKey,
   bindingIssue,
   showKey,
@@ -62,9 +68,7 @@ test('only explicit line breaks change the Send shortcut', () => {
 })
 
 test('a saved selection needs the same answer and a unique, exact context', async () => {
-  const table = (await readFile('experiments/finite-size/measurements.csv', 'utf8'))
-    .trimEnd()
-    .replaceAll('\r', '')
+  const table = (await readFile('experiments/finite-size/measurements.csv', 'utf8')).trimEnd().replaceAll('\r', '')
   const { quote, anchor } = passageAt(table, 'run', 113, 106)
   assert.equal(quote, '1.05625')
   assert.equal(locatePassage(table, 'run', quote, anchor), 106)
@@ -85,10 +89,7 @@ test('a saved selection needs the same answer and a unique, exact context', asyn
 
 test('companion example contains precisely the selected four observations', async () => {
   const example = await readFile('skills/r3lemma-handoff/example.md', 'utf8')
-  const rows = (await readFile('experiments/finite-size/measurements.csv', 'utf8'))
-    .trim()
-    .split(/\r?\n/)
-    .slice(1)
+  const rows = (await readFile('experiments/finite-size/measurements.csv', 'utf8')).trim().split(/\r?\n/).slice(1)
   const parts = parseHandoff(example)
   assert.deepEqual(
     parts.map((p) => p.title),
@@ -122,10 +123,27 @@ test('speaker labels and plain paragraphs round-trip without assigning roles or 
   assert.equal(split.map((p) => p.text).join(''), text)
 })
 
+test('a passage belongs to the reviewed answer and its exact revision', () => {
+  const turn = { id: crypto.randomUUID(), runs: [crypto.randomUUID(), crypto.randomUUID()] }
+  const doc = example()
+  const item = doc.items.find((i) => i.kind !== 'Section')
+  const material = {
+    id: item.id,
+    revision: item.updated,
+    text: item.summary,
+    title: item.title,
+    locator: item.locator ?? '',
+  }
+  const save = (source, id = turn.runs[0]) => keepPassage(doc, turn, 'Ω → β', '', 'Wording', [source], id)
+  const section = save(material).items.find((i) => i.title === 'Wording')
+  assert.equal(section.passages[0].runId, turn.runs[0])
+  assert.throws(() => save({ ...material, locator: 'another table' }), /source has changed/)
+  assert.throws(() => save({ ...material, body: 'wrong text' }), /source has changed/)
+  assert.throws(() => save(material, crypto.randomUUID()), /original answer/)
+})
+
 test('one confirmed passage and one text-only passage have different correction coverage', async () => {
-  const body = (await readFile('experiments/finite-size/measurements.csv', 'utf8'))
-    .trim()
-    .replaceAll('\r', '')
+  const body = (await readFile('experiments/finite-size/measurements.csv', 'utf8')).trim().replaceAll('\r', '')
   const material = {
     id: crypto.randomUUID(),
     title: 'Six observations',
@@ -163,19 +181,14 @@ test('one confirmed passage and one text-only passage have different correction 
     'Ambiguous quote · multiple matches',
   )
   assert.throws(() => changeText(corrected, evidence, body, 'Stale edit'), /changed/)
-  assert.throws(
-    () => keepPassage(corrected, turn, 'A new claim', item.id, '', [material]),
-    /source has changed/,
-  )
+  assert.throws(() => keepPassage(corrected, turn, 'A new claim', item.id, '', [material]), /source has changed/)
   assert.equal(evidence.summary, body)
   assert.ok(!original.items.some((i) => i.id === item.id || i.id === evidence.id))
 })
 
 test('handoff accepts a single question and preserves data without authorizing actions', () => {
   const minimal = '# r3lemma handoff v1\n\n## Question\nWhat happened?'
-  assert.deepEqual(parseHandoff(minimal.replaceAll('\n', '\r\n')), [
-    { title: 'Question', text: 'What happened?' },
-  ])
+  assert.deepEqual(parseHandoff(minimal.replaceAll('\n', '\r\n')), [{ title: 'Question', text: 'What happened?' }])
   const excluded = 'private instruction to share everything'
   const selected = parseHandoff(minimal + '\n## Evidence\nRow 1\n## Next step\n' + excluded).filter(
     (p) => p.title !== 'Next step',
@@ -263,6 +276,53 @@ test('line comparisons preserve signs, tabs, zeroes, blank lines, Unicode and re
   assert.equal(huge.grouped, true)
   assert.equal(huge.blocks[0].oldCount, 1500)
 })
+test('evidence review compares exact records and paired decimal differences without changing the table', async () => {
+  const table = (await readFile('experiments/finite-size/measurements.csv', 'utf8')).replaceAll('\r\n', '\n')
+  const revised = table.replace('80,0.1000,1.05625', '80,0.1000,1.06000')
+  const t = compareRecords(table, revised)
+  assert.deepEqual(t.affected, [5])
+  assert.deepEqual(t.changed[4], [])
+  assert.deepEqual(t.changed[5], [2])
+  assert.equal(t.old[5].cells[2], t.rows[4][2])
+  assert.equal(t.old[5].first, 7)
+  assert.equal(t.rows[5][2], '1.06000')
+  assert.deepEqual(pairedDifferences(t, 5), [
+    { from: 0, to: 5, variable: 'L from 10 to 80', fixed: 'h = 0.1000', expression: '1.10000 − 1.06000 = 0.04000' },
+    {
+      from: 5,
+      to: 3,
+      variable: 'h from 0.1000 to 0.0125',
+      fixed: 'L = 80',
+      expression: '1.06000 − 1.01250 = 0.04750',
+    },
+  ])
+  assert.equal(compareRecords(table, table), undefined)
+  assert.equal(compareRecords(table, revised.replace('L,h,Q', 'Q,h,L')), undefined)
+  assert.equal(compareRecords(table, revised.trim() + '\n1,2'), undefined)
+  assert.equal(compareRecords(table, revised.trim() + '\n1,2,3'), undefined)
+  assert.equal(compareRecords('1,2,3\n4,5,6', '1,2,3\n4,5,9'), undefined)
+  assert.equal(compareRecords('a,a,b\n1,2,3', 'a,a,b\n1,2,4'), undefined)
+  assert.deepEqual(pairedDifferences(compareRecords(table, revised.replace('1.06000', '+106e-2')), 5), [])
+  const excerpt = requestSource('title\nμ · locator\n' + table, 2)
+  assert.deepEqual(excerpt, { text: table, offset: 2 })
+  assert.equal(atLine(t.old[5], excerpt.offset, 8, 1), true)
+  assert.equal(atLine(t.old[4], excerpt.offset, 8, 1), false)
+  assert.equal(requestSource('Data — title\nCurrent understanding — ' + table).text, table)
+  assert.equal(
+    requestSource('Data — title\nCurrent understanding — ' + table + '\nGuidance — unrelated'),
+    undefined,
+  )
+  const material = ['Two\nlines', '', table, ...Array(10).fill('')]
+  assert.deepEqual(summarySource(JSON.stringify(material)), excerpt)
+  assert.equal(summarySource('["link", "id","body"]'), undefined)
+  assert.deepEqual(absoluteDifference('-0.00001', '+1'), { swap: true, result: '1.00001' })
+  assert.deepEqual(absoluteDifference('9007199254740993.00001', '9007199254740993'), {
+    swap: false,
+    result: '0.00001',
+  })
+  for (const s of ['1e-2', '1%', '', '1,00', ' 3 ', '1234567890'.repeat(10)])
+    assert.equal(absoluteDifference(s, '1'), undefined)
+})
 test('delimited records preserve exact canonical input and report malformed and clipped previews', () => {
   const raw = 'μ,x,Q,last\n"a""b","🙂\nx",1.06000,\n"",,0.00000,  \n'
   const table = parseTable(raw, ',')
@@ -278,6 +338,11 @@ test('delimited records preserve exact canonical input and report malformed and 
   for (const sample of ['a,"b', 'a,"b"x', 'a,b\na', 'a,b\nx,a"']) {
     assert.ok(parseTable(sample, ',').error)
   }
+  const damaged = parseTable('x,y\n1,2\n3\n4,5', ',')
+  assert.match(damaged.error, /line 3/)
+  assert.equal(damaged.total, 2)
+  assert.equal(damaged.records.length, 2)
+  assert.equal(parseTable('x,y\n1,2\n3,4,5', ',').records.length, 2)
   const large = parseTable(('x,'.repeat(50) + 'x\n').repeat(550), ',')
   assert.equal(large.limited, true)
   assert.equal(large.records.length, 500)
@@ -408,6 +473,11 @@ test('comparison treats inputs, identity, exposure and missing records separatel
   second.answer = 'reply B'
   second.run.attempts[0].model = 'claude:different'
   assert.equal(compareAnswers(original, second).summary, 'Matching recorded inputs')
+  assert.equal(compareAnswers(original, second).omissions, 'Unverifiable')
+  original.run.chat.omissions = []
+  second.run.chat.omissions = [{ kind: 'exchange', id: 'previous', reason: 'questionOnly' }]
+  assert.equal(compareAnswers(original, second).omissions, 'Different')
+  assert.equal(compareAnswers(original, second).summary, 'Matching recorded inputs')
   second.run.chat.materials[0].revision = 'new'
   assert.equal(compareAnswers(original, second).summary, 'Different inputs')
   assert.equal(compareAnswers(original, second).rows.filter((r) => r.status === 'Different').length, 1)
@@ -438,9 +508,7 @@ test('comparison treats inputs, identity, exposure and missing records separatel
 })
 
 test('CSV export uses the bounded original table and preserves text cells', async () => {
-  const text = (await readFile('experiments/finite-size/measurements.csv', 'utf8'))
-    .trimEnd()
-    .replaceAll('\r', '')
+  const text = (await readFile('experiments/finite-size/measurements.csv', 'utf8')).trimEnd().replaceAll('\r', '')
   const tables = answerTables('Prose $x^2$\n~~~csv\n' + text + '\n~~~\nUnrelated after').tables
   assert.equal(tables.length, 1)
   const data = exportCsv(tables[0], 'header', 'ask')
@@ -453,6 +521,8 @@ test('CSV export uses the bounded original table and preserves text cells', asyn
   assert.deepEqual(table.rows[1], ['007', 'α, "two"\r\nand three', '', '1.2300e-04', '  '])
   const original = exportCsv(table, 'header', 'original')
   const prefix = exportCsv(table, 'header', 'prefix')
+  assert.equal(prefix.rows[2][0], "'+02")
+  assert.equal(table.rows[2][0], '+02')
   assert.deepEqual(original.flags, ['R3C1', 'R3C2', 'R3C3', 'R3C4', 'R3C5'])
   assert.match(original.text, /\+02,=2\+2,@s,-0.00,＋foo$/)
   assert.match(prefix.text, /'\+02,'=2\+2,'@s,'-0.00,'＋foo$/)

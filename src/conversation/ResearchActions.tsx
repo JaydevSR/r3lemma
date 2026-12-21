@@ -53,9 +53,7 @@ export function ResearchAction({ c, action, close }: { c: Context; action: Actio
 
   function remember() {
     const org = structuredClone(snapshot.journal.organization)
-    const exists = org.notes.some(
-      (n) => n.scope === scope && n.text === text.trim() && n.turnId === c.turn.id,
-    )
+    const exists = org.notes.some((n) => n.scope === scope && n.text === text.trim() && n.turnId === c.turn.id)
     if (!exists) org.notes.push({ id: uid(), text: text.trim(), turnId: c.turn.id, scope })
     void save(undefined, decision, org)
   }
@@ -200,7 +198,7 @@ export function ResearchAction({ c, action, close }: { c: Context; action: Actio
                   disabled={busy || !q.trim()}
                   onClick={() => {
                     close()
-                    c.explore({ turnId: c.turn.id, quote: c.quote }, q)
+                    c.explore({ turnId: c.turn.id, quote: c.quote, anchor: c.anchor }, q)
                   }}
                 >
                   Explore question {i + 1}
@@ -208,8 +206,8 @@ export function ResearchAction({ c, action, close }: { c: Context; action: Actio
               </div>
             ))}
             <p>
-              Deferred tasks start unfinished and unmarked. Batch review selects just these two tasks for
-              review before any work starts.
+              Deferred tasks start unfinished and unmarked. Batch review selects just these two tasks for review
+              before any work starts.
             </p>
             <div className="ws-actions">
               {questions.length === 1 ? (

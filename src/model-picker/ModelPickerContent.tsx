@@ -1,14 +1,15 @@
 // Adapted from T3 Code v0.1.16, chat/{ProviderModelPicker,ModelPickerContent,ModelListRow}.tsx.
 // Copyright (c) 2026 T3 Tools Inc. See THIRD_PARTY_NOTICES.md.
 import { Combobox } from '@base-ui/react/combobox'
-import { ArrowLeft, Check, Plus, Search, Star, X } from 'lucide-react'
-import { useState, useRef, type RefObject } from 'react'
+import { ArrowLeft, Check, Plus, Search, SlidersHorizontal, Star, X } from 'lucide-react'
+import { useState, useRef, useLayoutEffect, type RefObject } from 'react'
 import { desktop, type ModelInfo, type ProviderStatus } from '../platform/desktop'
+import { composingText } from '../desktop/menus'
 import { ProviderIcon } from '../ProviderIcon'
 import { rankModelPickerSearch } from './modelSearch'
 import { ModelPickerSidebar, type Tab } from './ModelPickerSidebar'
 import { EffortColumn, PickerFooter } from './ComposerModelEffort'
-import { choiceError, modelForId, names, parse, publishProviders, type Provider } from './choices'
+import { choiceError, modelForId, names, parse, publishProviders, unsupported, type Provider } from './choices'
 
 type Item = { key: string; id: string; name: string; provider: Provider; info?: ModelInfo }
 const LEGACY_TOGGLE = 'legacy-toggle'
@@ -31,22 +32,10 @@ function catalog(providers: ProviderStatus[] | undefined, simulated: string[], v
   return value ? items : [...items, ...simulatedItems]
 }
 
-function ModelListRow({
-  item,
-  index,
-  selected,
-  inFavorites,
-  toggle,
-  pending,
-}: {
-  item: Item
-  index: number
-  selected: boolean
-  inFavorites: boolean
-  toggle: () => void
-  pending: boolean
-}) {
-  const favorite = item.info?.favorite
+function ModelListRow({ item, index, selected }: { item: Item; index: number; selected: boolean }) {
+  const hint = [item.name, names[item.provider], item.name !== item.id && item.id, item.info?.legacy && 'Legacy']
+    .filter(Boolean)
+    .join(' · ')
   return (
     <Combobox.Item
       index={index}
@@ -54,37 +43,49 @@ function ModelListRow({
       className="model-item"
       data-model-id={item.id}
       data-provider={item.provider}
-      title={names[item.provider] + ' · ' + item.id}
+      aria-label={hint}
+      title={hint}
+      data-current={selected || undefined}
     >
       <ProviderIcon provider={item.provider} size={16} />
-      <span className="model-item-name">
-        {item.name}
-        <span className="model-sr">, {names[item.provider]}</span>
-      </span>
+      <span className="model-item-name">{item.name}</span>
       {item.info?.legacy && <span className="model-legacy">Legacy</span>}
-      {selected && <Check size={14} aria-hidden />}
-      {item.info && item.info.source !== 'alias' && (
-        <button
-          type="button"
-          className="model-star"
-          aria-pressed={favorite}
-          data-show={favorite && !inFavorites}
-          aria-disabled={pending}
-          title={favorite ? 'Remove from favorites' : 'Add to favorites'}
-          aria-label={(favorite ? 'Unfavorite ' : 'Favorite ') + item.id}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={(e) => {
-            e.stopPropagation()
-            if (!pending) toggle()
-          }}
-          onKeyDown={(e) => {
-            if (e.key !== 'Escape') e.stopPropagation()
-          }}
-        >
-          <Star aria-hidden size={14} fill={favorite ? 'currentColor' : 'none'} />
-        </button>
-      )}
+      {!item.info && item.provider !== 'sim' && <span className="model-legacy">Manual</span>}
+      {selected && <Check size={16} aria-hidden />}
     </Combobox.Item>
+  )
+}
+
+// Keep interactive favorite buttons out of both the option and its listbox.
+// They share the scrolling rows and remain operable from the keyboard.
+function Favorites({ items, pending, toggle }: { items: Item[]; pending: boolean; toggle: (item: Item) => void }) {
+  if (!items.some((item) => item.info && item.info.source !== 'alias')) return null
+  return (
+    <div className="model-stars" role="group" aria-label="Model favorites">
+      {items.map((item) => {
+        const favorite = item.info?.favorite
+        return (
+          <div key={item.key}>
+            {item.info && item.info.source !== 'alias' && (
+              <button
+                type="button"
+                className="model-star"
+                aria-pressed={favorite}
+                aria-disabled={pending}
+                title={favorite ? 'Remove from favorites' : 'Add to favorites'}
+                aria-label={(favorite ? 'Unfavorite ' : 'Favorite ') + item.id}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  if (!pending) toggle(item)
+                }}
+              >
+                <Star aria-hidden size={14} fill={favorite ? 'currentColor' : 'none'} />
+              </button>
+            )}
+          </div>
+        )
+      })}
+    </div>
   )
 }
 
@@ -112,6 +113,9 @@ function ManualEntry({
   return (
     <form
       className="model-manual"
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && (composingText(e.nativeEvent) || e.repeat)) e.preventDefault()
+      }}
       onSubmit={(e) => {
         e.preventDefault()
         if (!error) choose(key)
@@ -124,6 +128,7 @@ function ManualEntry({
         Model ID
         <input
           autoFocus
+          aria-invalid={!!id && !!error && !error.includes('port')}
           maxLength={128}
           value={id}
           autoComplete="off"
@@ -134,7 +139,13 @@ function ManualEntry({
       {local && (
         <label>
           Server port
-          <input inputMode="numeric" maxLength={5} value={port} onChange={(e) => setPort(e.target.value)} />
+          <input
+            aria-invalid={!!error?.includes('port')}
+            inputMode="numeric"
+            maxLength={5}
+            value={port}
+            onChange={(e) => setPort(e.target.value)}
+          />
         </label>
       )}
       {error && (id || !Number(port)) && <span role="alert">{error}</span>}
@@ -151,14 +162,14 @@ export function ModelPickerContent({
   simulated,
   searchInputRef,
   onChange,
-  close,
+  setup,
 }: {
   value: string
   providers?: ProviderStatus[]
   simulated: string[]
   searchInputRef: RefObject<HTMLInputElement | null>
   onChange: (value: string) => void
-  close: () => void
+  setup?: (provider?: ProviderStatus['provider']) => void
 }) {
   const { base, provider, model } = parse(value)
   const panel = useRef<HTMLDivElement>(null)
@@ -172,6 +183,23 @@ export function ModelPickerContent({
     return 'all'
   })
   const [manual, setManual] = useState(false)
+  const [narrow] = useState(() => matchMedia('(max-width: 760px)'))
+  const [compact, compress] = useState(narrow.matches)
+  const [options, editOptions] = useState(false)
+  const hasOptions = !!(
+    selected?.info?.efforts.length ||
+    selected?.info?.priority ||
+    unsupported(value, selected?.info)
+  )
+  const detail = compact && options && hasOptions
+  useLayoutEffect(() => {
+    const update = () => {
+      if (narrow.matches) editOptions(!!panel.current?.querySelector('.model-effort:focus-within'))
+      compress(narrow.matches)
+    }
+    narrow.addEventListener('change', update)
+    return () => narrow.removeEventListener('change', update)
+  }, [narrow])
   const [expandedLegacy, setExpandedLegacy] = useState(!!selected?.info?.legacy)
   const [query, search] = useState('')
   const [error, fail] = useState('')
@@ -188,9 +216,7 @@ export function ModelPickerContent({
         isFavorite: item.info?.favorite,
       }))
     : items
-        .filter(
-          (item) => tab === 'all' || (tab === 'favorites' ? item.info?.favorite : item.provider === tab),
-        )
+        .filter((item) => tab === 'all' || (tab === 'favorites' ? item.info?.favorite : item.provider === tab))
         .sort((a, b) => Number(!!b.info?.favorite) - Number(!!a.info?.favorite))
 
   // T3's legacy section only folds unstarred models while browsing.
@@ -207,11 +233,21 @@ export function ModelPickerContent({
     allKeys.push(LEGACY_TOGGLE)
   }
 
+  // Commit focus with the pane. A callback in the next frame could take
+  // focus back after a fast Tab to Done, or after a different picker opens.
+  const [destination, moveTo] = useState<{ pane: 'search' | 'effort' }>()
+  useLayoutEffect(() => {
+    if (!destination || !panel.current?.isConnected || panel.current.closest('[inert]')) return
+    if (destination.pane === 'effort' && focusEffort()) return
+    searchInputRef.current?.focus()
+  }, [destination, searchInputRef])
   function focusSearch() {
-    if (!matchMedia('(pointer:coarse)').matches) requestAnimationFrame(() => searchInputRef.current?.focus())
+    if (document.documentElement.dataset.input === 'keyboard' || !matchMedia('(pointer: coarse)').matches)
+      moveTo({ pane: 'search' })
   }
   function selectTab(next: Tab) {
     setManual(false)
+    editOptions(false)
     setTab(next)
     search('')
     fail('')
@@ -221,7 +257,8 @@ export function ModelPickerContent({
     const column = panel.current?.querySelector('[data-model-picker-effort]')
     const row =
       column?.querySelector<HTMLElement>('[data-effort-level][aria-checked="true"]') ??
-      column?.querySelector<HTMLElement>('button')
+      column?.querySelector<HTMLElement>('button:not(.model-back)') ??
+      column?.querySelector<HTMLElement>('.model-back')
     row?.focus({ preventScroll: true })
     row?.scrollIntoView({ block: 'nearest' })
     return !!row
@@ -235,12 +272,16 @@ export function ModelPickerContent({
     if (items.find((item) => item.key === key)?.info?.legacy) setExpandedLegacy(true)
     if (key !== base) onChange(key)
     setManual(false)
-    search('')
     fail('')
-    if (searching || manual) setTab(parse(key).provider)
-    requestAnimationFrame(() => {
-      if (!focusEffort()) focusSearch()
-    })
+    if (!compact) {
+      search('')
+      if (searching || manual) setTab(parse(key).provider)
+    }
+    const selected = items.find((item) => item.key === key)
+    const adjust = !!(selected?.info?.efforts.length || selected?.info?.priority)
+    editOptions(adjust)
+    if (adjust) moveTo({ pane: 'effort' })
+    else focusSearch()
   }
   async function toggle(item: Item) {
     save(true)
@@ -266,7 +307,7 @@ export function ModelPickerContent({
             : status?.catalogNote || 'No models available. Check Provider settings.'
   const settings = { value, info: selected?.info, onChange }
   return (
-    <div ref={panel} data-model-picker-content>
+    <div ref={panel} data-model-picker-content data-compact={compact} data-options={detail}>
       <div className="model-columns">
         <ModelPickerSidebar
           selected={tab}
@@ -282,7 +323,10 @@ export function ModelPickerContent({
               providers={providers}
               value={value}
               query={query.trim()}
-              back={() => selectTab(tab)}
+              back={() => {
+                setManual(false)
+                focusSearch()
+              }}
               choose={choose}
             />
           ) : (
@@ -297,6 +341,13 @@ export function ModelPickerContent({
               inputValue={query}
               onItemHighlighted={(key) => {
                 highlighted.current = key ?? null
+                if (key)
+                  requestAnimationFrame(() => {
+                    if (key === highlighted.current)
+                      panel.current
+                        ?.querySelector('.model-item[data-highlighted]')
+                        ?.scrollIntoView({ block: 'nearest' })
+                  })
               }}
               onValueChange={(key) => {
                 if (key) choose(key)
@@ -314,19 +365,25 @@ export function ModelPickerContent({
                   onChange={(event) => search(event.target.value)}
                   onKeyDown={(e) => {
                     e.stopPropagation()
-                    if (e.nativeEvent.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey)
+                    if (
+                      composingText(e.nativeEvent) ||
+                      e.altKey ||
+                      e.ctrlKey ||
+                      e.metaKey ||
+                      (e.repeat && e.key === 'Enter')
+                    ) {
+                      e.preventBaseUIHandler?.()
                       return
+                    }
                     if ((e.key === 'ArrowLeft' && !query) || (e.key === 'Tab' && e.shiftKey)) {
                       e.preventDefault()
                       panel.current
-                        ?.querySelector<HTMLButtonElement>(
-                          '[data-model-picker-sidebar] button[aria-pressed=true]',
-                        )
+                        ?.querySelector<HTMLButtonElement>('[data-model-picker-sidebar] button[aria-pressed=true]')
                         ?.focus()
                     }
                     if (
                       e.key === 'Enter' ||
-                      (e.key === 'ArrowRight' && e.currentTarget.selectionStart === query.length)
+                      (e.key === 'ArrowRight' && !e.shiftKey && e.currentTarget.selectionStart === query.length)
                     ) {
                       e.preventDefault()
                       e.preventBaseUIHandler?.()
@@ -350,34 +407,34 @@ export function ModelPickerContent({
                   </button>
                 )}
               </div>
-              <Combobox.List className="model-list" aria-label="Models">
-                {visible.map((item, index) => (
-                  <ModelListRow
-                    key={item.key}
-                    item={item}
-                    index={index}
-                    pending={pending}
-                    toggle={() => void toggle(item)}
-                    selected={item.key === base}
-                    inFavorites={tab === 'favorites' && !searching}
-                  />
-                ))}
-                {hasLegacy && (
-                  <Combobox.Item
-                    className="model-item"
-                    data-model-legacy-toggle
-                    index={visible.length}
-                    value={LEGACY_TOGGLE}
-                    aria-expanded={expandedLegacy}
-                  >
-                    {expandedLegacy ? 'Show less' : 'Show more'}
-                  </Combobox.Item>
-                )}
-              </Combobox.List>
+              <div className="model-scroll">
+                <Combobox.List className="model-list" aria-label="Models">
+                  {visible.map((item, index) => (
+                    <ModelListRow key={item.key} item={item} index={index} selected={item.key === base} />
+                  ))}
+                  {hasLegacy && (
+                    <Combobox.Item
+                      className="model-item"
+                      data-model-legacy-toggle
+                      index={visible.length}
+                      value={LEGACY_TOGGLE}
+                      aria-expanded={expandedLegacy}
+                    >
+                      {expandedLegacy ? 'Show less' : 'Show more'}
+                    </Combobox.Item>
+                  )}
+                </Combobox.List>
+                <Favorites items={visible} pending={pending} toggle={toggle} />
+              </div>
               {!filtered.length && (
                 <div className="model-empty" role="status">
                   {empty}
                 </div>
+              )}
+              {setup && (!status?.capable || !filtered.length) && !searching && tab !== 'sim' && (
+                <button type="button" className="model-enter" onClick={() => setup(status?.provider)}>
+                  <SlidersHorizontal size={14} /> Provider settings
+                </button>
               )}
               {status?.capable && (
                 <button type="button" className="model-enter" onClick={() => setManual(true)}>
@@ -400,13 +457,36 @@ export function ModelPickerContent({
             if (event.key !== 'ArrowLeft' || event.altKey || event.ctrlKey || event.metaKey) return
             event.preventDefault()
             event.stopPropagation()
-            searchInputRef.current?.focus()
+            editOptions(false)
+            moveTo({ pane: 'search' })
           }}
         >
+          {detail && (
+            <button
+              className="model-back ws-btn quiet compact"
+              type="button"
+              onClick={() => {
+                editOptions(false)
+                moveTo({ pane: 'search' })
+              }}
+            >
+              <ArrowLeft size={16} aria-hidden /> Back to models
+            </button>
+          )}
           <EffortColumn {...settings} />
         </div>
       </div>
-      <PickerFooter {...settings} close={close} />
+      <PickerFooter
+        {...settings}
+        adjust={
+          compact && !detail && !manual && hasOptions
+            ? () => {
+                editOptions(true)
+                moveTo({ pane: 'effort' })
+              }
+            : undefined
+        }
+      />
     </div>
   )
 }

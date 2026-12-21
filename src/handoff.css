@@ -1,0 +1,102 @@
+.handoff-panel .ws-field,
+.handoff-panel .ws-input {
+  width: 100%;
+}
+.handoff-panel .review-note p {
+  font: var(--lp-label);
+}
+.handoff-choices {
+  display: grid;
+  gap: var(--lp-2);
+}
+.handoff-choices > div {
+  padding-top: var(--lp-1);
+  border-top: 1px solid var(--lp-line);
+}
+.handoff-choices .handoff-choice {
+  display: flex;
+  gap: var(--lp-2);
+  align-items: flex-start;
+  min-height: var(--lp-control);
+  padding-block: var(--lp-2);
+  cursor: pointer;
+}
+.handoff-choice input {
+  flex: none;
+  margin-top: 3px;
+}
+.handoff-choice span {
+  font: var(--lp-medium) var(--lp-label);
+}
+.handoff-choice small {
+  margin-top: var(--lp-1);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: pre-wrap;
+}
+.handoff-choices .ws-input {
+  resize: vertical;
+  line-height: 1.6;
+}
+.handoff-tally {
+  font-variant-numeric: tabular-nums;
+}
+.handoff-tally small,
+.handoff-warning small {
+  margin-top: var(--lp-1);
+}
+.handoff-preview {
+  scroll-margin: var(--lp-3);
+}
+.handoff-preview:focus-visible {
+  outline: var(--lp-ring) solid var(--lp-focus);
+  outline-offset: var(--lp-1);
+  border-radius: var(--lp-radius-xs);
+}
+.handoff-preview iframe {
+  width: 100%;
+  height: clamp(240px, 44dvh, 480px);
+  border-radius: var(--lp-radius-sm);
+  border: 1px solid var(--lp-edge);
+  color-scheme: light;
+  background: #fff;
+}
+.handoff-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--lp-2);
+  color: var(--lp-review);
+}
+.handoff-warning svg {
+  margin-top: 2px;
+}
+.handoff-preview .ws-btn {
+  flex: 1;
+  min-height: var(--lp-action);
+}
+
+/* Keep both sharing controls in reach even in a short inspector. */
+@media (max-height: 640px) {
+  .handoff-panel {
+    container-type: inline-size;
+  }
+  @container (min-width: 550px) {
+    .handoff-preview {
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+    }
+    .handoff-preview .review-actions {
+      grid-column: 2;
+      grid-row: 1;
+    }
+    .handoff-preview .ws-btn {
+      flex: none;
+    }
+    .handoff-preview iframe {
+      grid-column: 1 / -1;
+      height: clamp(176px, 36dvh, 228px);
+    }
+  }
+}

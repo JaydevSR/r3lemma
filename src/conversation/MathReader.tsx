@@ -36,8 +36,7 @@ function Formula({
       if (
         !math ||
         [math, ...math.querySelectorAll('*')].some(
-          (n) =>
-            n.namespaceURI !== mathNamespace || [...n.attributes].some((a) => /^on|href|src/i.test(a.name)),
+          (n) => n.namespaceURI !== mathNamespace || [...n.attributes].some((a) => /^on|href|src/i.test(a.name)),
         )
       )
         throw Error()
@@ -122,8 +121,8 @@ export function MathReader({
   }
   return (
     <Modal title="Read math" close={close}>
-      <div className="dialog-stack">
-        <div className="ws-row">
+      <div className="dialog-stack math-view">
+        <div className="ws-row" role="group" aria-label="Equation display">
           <button className="ws-btn" aria-pressed={!renderedView} onClick={() => showSource(selected)}>
             Source
           </button>
@@ -151,6 +150,8 @@ export function MathReader({
         </small>
         <div
           className="math-reading"
+          role="region"
+          aria-label={renderedView ? 'Rendered answer' : 'Original TeX source'}
           key={String(renderedView)}
           tabIndex={0}
           ref={content}
@@ -194,11 +195,7 @@ export function MathReader({
           <button className="ws-btn" onClick={close}>
             Back to answer
           </button>
-          <button
-            className="ws-btn primary"
-            disabled={!selected}
-            onClick={() => selected && choose(selected)}
-          >
+          <button className="ws-btn primary" disabled={!selected} onClick={() => selected && choose(selected)}>
             Select in answer
           </button>
         </div>

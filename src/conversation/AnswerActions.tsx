@@ -1,11 +1,9 @@
 import { useRef, useState } from 'react'
-import { BookOpenCheck, CircleHelp, ChevronDown } from 'lucide-react'
+import { BookOpenCheck, CircleHelp, ChevronDown, GitBranch } from 'lucide-react'
 import { Modal } from '../Dialogs'
 import { root } from '../workspace'
-import { assessment } from '../review'
-import { readable } from '../impact'
 import type { Item } from '../model'
-import { kept, keepPassage, matchingSource } from './passages'
+import { changedSource, keptForAnswer, keepPassage, matchingSource } from './passages'
 import { useLocalEdit, type Context } from './useLocalEdit'
 import type { Material, Fork } from './types'
 import { Correction, Proposals, SavedPassages } from './Corrections'
@@ -17,114 +15,7 @@ import { passageAt, readPassage, selectRange, uniqueStart, type Passage } from '
 import { MathReader } from './MathReader'
 import { CopyTable } from './CopyTable'
 
-function materials(c: Context): Material[] {
-  return c.run?.chat?.materials ?? c.turn.excerpts.map((e) => ({ ...e, revision: null }))
-}
-
-function Inspect({ c, close }: { c: Context; close: () => void }) {
-  const doc = c.project.document
-  const support = kept(doc, c.turn.id).flatMap(({ item, passage }) =>
-    assessment(item).inputs.filter((i) => passage.dependencies.includes(i.id)),
-  )
-  const supplied = materials(c)
-  return (
-    <Modal title="Why?" close={close}>
-      <div className="dialog-stack">
-        <strong>{c.run ? 'Recorded answer' : 'Externally supplied · unverified'}</strong>
-        <div className="ws-quote">{c.quote}</div>
-        {c.quote !== c.answer && (
-          <details>
-            <summary>Full answer</summary>
-            <div className="ws-quote">{c.answer}</div>
-          </details>
-        )}
-        <details>
-          <summary>{c.run ? 'Recorded request' : 'Supplied question and excerpts'}</summary>
-          <pre className="ws-quote">
-            {c.run?.attempts[0].request.text ??
-              [c.turn.question, ...supplied.map((m) => [m.title, m.locator, m.text].join('\n'))].join('\n\n')}
-          </pre>
-        </details>
-        <p>
-          {c.run
-            ? 'These sources were sent with the question. A citation applies to the reply as a whole.'
-            : 'The external agent’s actual inputs, model and citations are unknown.'}{' '}
-          Inclusion alone does not establish support.
-        </p>
-        {!supplied.length && <p>No source excerpts recorded.</p>}
-        {supplied.map((m) => {
-          const item = matchingSource(doc, m, c.turn.id)
-          const cited = c.run?.chat?.citations.some((s) => s.id === m.id && s.locator === m.locator)
-          const changed =
-            item &&
-            ((m.revision ? item.updated !== m.revision : item.summary !== m.text) ||
-              item.title !== m.title ||
-              (item.locator ?? '') !== m.locator)
-          return (
-            <div key={m.id} className="inspect-source">
-              <strong>{m.title}</strong> {m.locator}
-              <p>
-                {c.run ? (cited ? 'Cited in reply' : 'Sent · no recorded citation') : 'Supplied with answer'}{' '}
-                · {m.revision ?? 'No verified project revision'}
-              </p>
-              <div className="ws-quote">{m.text}</div>
-              {changed && (
-                <>
-                  <strong>Current record · {item.updated}</strong>
-                  <p>
-                    {item.title} {item.locator}
-                  </p>
-                  <div className="ws-quote">{item.summary}</div>
-                </>
-              )}
-              {item ? (
-                <button
-                  className="ws-btn"
-                  onClick={() => {
-                    close()
-                    c.navigation.open(item.id, { turnId: c.turn.id, quote: c.quote })
-                  }}
-                >
-                  Open {item.title}
-                </button>
-              ) : (
-                m.revision && <p>Original source unavailable in this project.</p>
-              )}
-            </div>
-          )
-        })}
-        <strong>Confirmed support</strong>
-        {support.length ? (
-          support.map((s) => (
-            <div key={s.id}>
-              {s.title} · {s.locator} · {s.revision}
-              <div className="ws-quote">{s.quote}</div>
-              <details>
-                <summary>Evidence when confirmed</summary>
-                <div className="ws-quote">{readable(s.recorded)}</div>
-              </details>
-            </div>
-          ))
-        ) : (
-          <p>No support confirmed for a passage from this answer.</p>
-        )}
-        <div className="ws-actions">
-          <button
-            className="ws-btn"
-            onClick={() => {
-              c.prepare({
-                question: 'Explain the reasoning and the evidence for this passage.\n\n' + c.quote,
-              })
-              close()
-            }}
-          >
-            Ask for an explanation
-          </button>
-        </div>
-      </div>
-    </Modal>
-  )
-}
+import { materials, passageLocation, PassageEvidence } from './PassageEvidence'
 
 function Keep({ c, close, proposal }: { c: Context; close: () => void; proposal?: Action }) {
   const { snapshot, busy, error, save } = useLocalEdit(c, close)
@@ -137,21 +28,32 @@ function Keep({ c, close, proposal }: { c: Context; close: () => void; proposal?
   const [name, rename] = useState('Manuscript')
   const [text, edit] = useState(proposal?.suggestion?.text ?? c.quote)
   const supplied = materials(c)
-  const [selected, select] = useState<string[]>(() => (supplied.length === 1 ? [supplied[0].id] : []))
-  const candidates = [
+  const records = new Map(doc.items.map((i) => [i.id, i]))
+  const source = (m: Material) => (m.revision ? records.get(m.id) : matchingSource(doc, m, c.turn.id))
+  const same = new Set(
+    supplied.flatMap((m) => {
+      const item = source(m)
+      return item && !changedSource(item, m) ? [item.id] : []
+    }),
+  )
+  function issue(m: Material) {
+    const current = source(m)
+    if (!current) return m.revision ? 'Original source unavailable' : ''
+    if (current.id === destination) return 'This is the destination section'
+    return changedSource(current, m) ? 'Changed · check the current record below' : ''
+  }
+  const [selected, select] = useState<string[]>(() =>
+    supplied.length === 1 && !issue(supplied[0]) ? ['supplied/' + supplied[0].id] : [],
+  )
+  const candidates: Material[] = [
     ...supplied,
     ...doc.items
       .filter(
         (i) =>
           i.id !== destination &&
-          ['Data', 'Code', 'Reference', 'Literature', 'Note', 'Theory', 'Result'].includes(i.kind) &&
-          !supplied.some(
-            (m) =>
-              (m.id === i.id && m.revision === i.updated) ||
-              (i.excerptOrigin?.turnId === c.turn.id &&
-                i.excerptOrigin.excerptId === m.id &&
-                m.text === i.summary),
-          ),
+          (['Data', 'Code', 'Reference', 'Literature', 'Note', 'Theory', 'Result'].includes(i.kind) ||
+            supplied.some((m) => m.id === i.id && m.revision)) &&
+          !same.has(i.id),
       )
       .map((i) => ({
         id: i.id,
@@ -161,91 +63,125 @@ function Keep({ c, close, proposal }: { c: Context; close: () => void; proposal?
         revision: i.updated,
       })),
   ]
-  const key = (m: Material) =>
-    m.revision && supplied.some((s) => s.id === m.id && s.revision !== m.revision)
-      ? m.id + '/' + m.revision
-      : m.id
-  const chosen = candidates.filter((m) => selected.includes(key(m)))
+  const key = (m: Material) => (supplied.includes(m) ? 'supplied/' : 'current/') + m.id
+  const chosen = candidates.filter((m) => selected.includes(key(m)) && !issue(m))
   const disabled = busy || !text.trim() || (!destination && !name.trim())
-  function keep(sources: Material[]) {
-    void save(
-      () => keepPassage(doc, c.turn, text, destination, name, sources),
+  async function keep(sources: Material[]) {
+    const updated = await save(
+      () => keepPassage(doc, c.turn, text, destination, name, sources, c.run?.id),
       proposal?.index !== undefined ? { runId: c.run!.id, index: proposal.index, accepted: true } : undefined,
     )
+    if (updated && c.anchor && text === c.quote) {
+      const previous = new Set(keptForAnswer(doc, c.turn.id, c.run?.id).map((k) => k.passage.id))
+      const added = keptForAnswer(updated.document, c.turn.id, c.run?.id).find((k) => !previous.has(k.passage.id))
+      if (added) c.session.memory.keptOrigins.set(c.project.id + '/' + added.passage.id, c.anchor)
+    }
   }
   return (
     <Modal title="Use in draft" close={busy ? undefined : close}>
-      <div className="dialog-stack" data-unsaved={text !== c.quote || busy}>
-        <label className="ws-field">
-          Wording
-          <textarea rows={4} data-focus value={text} onChange={(e) => edit(e.target.value)} />
-        </label>
-        <label className="ws-field">
-          Destination
-          <select value={destination} onChange={(e) => setDestination(e.target.value)}>
-            <option value="">Create a section</option>
-            {sections.map((i) => (
-              <option key={i.id} value={i.id}>
-                {i.title}
-              </option>
-            ))}
-          </select>
-        </label>
-        {!destination && (
+      <div className="dialog-stack material-box keep-passage" data-unsaved={text !== c.quote || busy}>
+        <div className="dialog-stack material-scroll">
+          <div>
+            <strong>{proposal ? 'Suggested wording' : passageLocation(c)}</strong>
+            <p>Save a copy in a project section. The original answer stays unchanged.</p>
+            {text !== c.quote && (
+              <details>
+                <summary>Original wording</summary>
+                <div className="ws-quote">{c.quote}</div>
+              </details>
+            )}
+          </div>
           <label className="ws-field">
-            Section name
-            <input value={name} onChange={(e) => rename(e.target.value)} />
+            Wording
+            <textarea rows={4} data-focus value={text} onChange={(e) => edit(e.target.value)} />
           </label>
-        )}
-        <strong>Confirm the evidence for this wording</strong>
-        {!candidates.length && (
-          <p>No recorded source is available. You can still keep the text and its origin.</p>
-        )}
-        {candidates.map((m) => {
-          const current = matchingSource(doc, m, c.turn.id)
-          const id = key(m)
-          const checked = selected.includes(id)
-          return (
-            <div className="inspect-source" key={id}>
-              <label className="ws-choice">
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={(e) =>
-                    select(e.target.checked ? [...selected, id] : selected.filter((s) => id !== s))
-                  }
-                />
-                {m.title} {m.locator}
+          <div className="passage-destination">
+            <label className="ws-field">
+              Destination
+              <select value={destination} onChange={(e) => setDestination(e.target.value)}>
+                <option value="">Create a section</option>
+                {sections.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {!destination && (
+              <label className="ws-field">
+                Section name
+                <input value={name} onChange={(e) => rename(e.target.value)} />
               </label>
-              <small>
-                {m.revision
-                  ? 'Project revision · ' + m.revision
-                  : current
-                    ? 'Saved Data · ' + current.updated
-                    : 'Save this excerpt as a new Data item'}
-              </small>
-              {checked && <div className="ws-quote">{m.text}</div>}
-            </div>
-          )
-        })}
-        <p>
-          Kept text and confirmed evidence become project material and may appear in JSON. The rest of the
-          discussion stays private.
-        </p>
-        {error && <p role="alert">{error}</p>}
-        <div className="ws-actions">
-          <button className="ws-btn" disabled={disabled} onClick={() => keep([])}>
-            Save text only
-          </button>
-          {candidates.length > 0 && (
-            <button
-              className="ws-btn primary"
-              disabled={disabled || !chosen.length}
-              onClick={() => keep(chosen)}
-            >
-              {chosen.length > 1 ? 'Save with these sources' : 'Save with this source'}
-            </button>
+            )}
+          </div>
+          <div>
+            <strong>Confirm the evidence for this wording</strong>
+            <p>Saving with a source asserts support. Save text only to leave support open.</p>
+          </div>
+          {!candidates.length && (
+            <p>No recorded source is available. You can still keep the text and its origin.</p>
           )}
+          {candidates.map((m) => {
+            const current = source(m)
+            const id = key(m)
+            const problem = issue(m)
+            const checked = !problem && selected.includes(id)
+            return (
+              <div className="passage-source" key={id}>
+                <label className="ws-choice">
+                  <input
+                    type="checkbox"
+                    disabled={!!problem || busy}
+                    checked={checked}
+                    onChange={(e) =>
+                      select(e.target.checked ? [...selected, id] : selected.filter((s) => id !== s))
+                    }
+                  />
+                  {m.title} {m.locator}
+                </label>
+                <small>
+                  {problem ||
+                    (m.revision
+                      ? 'Project revision · ' + m.revision
+                      : current
+                        ? 'Saved Data · ' + current.updated
+                        : 'Save this excerpt as a new Data item')}
+                </small>
+                {checked ? (
+                  <div className="ws-quote" tabIndex={0}>
+                    {m.text}
+                  </div>
+                ) : (
+                  <details>
+                    <summary>{problem ? 'Check recorded wording' : 'Review source'}</summary>
+                    <div className="ws-quote" tabIndex={0}>
+                      {m.text}
+                    </div>
+                  </details>
+                )}
+              </div>
+            )
+          })}
+          <p>
+            Kept text and confirmed evidence become project material and may appear in JSON. The rest of the
+            discussion stays private.
+          </p>
+        </div>
+        <div className="material-footer">
+          {error && <p role="alert">{error}</p>}
+          <div className="ws-actions">
+            <small>
+              {destination ? sections.find((i) => i.id === destination)?.title : name} · {chosen.length} selected
+            </small>
+            <button className="ws-btn" disabled={disabled} onClick={() => keep([])}>
+              Save text only
+            </button>
+            {candidates.length > 0 && (
+              <button className="ws-btn primary" disabled={disabled || !chosen.length} onClick={() => keep(chosen)}>
+                {chosen.length > 1 ? 'Save with these sources' : 'Save with this source'}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </Modal>
@@ -273,9 +209,7 @@ export function AnswerActions({
     turnId: context.turn.id,
     ...(selection ?? passageAt(context.answer, run, 0, context.answer.length)!),
   }
-  const [action, show] = useState<
-    'inspect' | 'keep' | 'more' | 'assumption' | 'promote' | 'select' | 'math'
-  >()
+  const [action, show] = useState<'inspect' | 'keep' | 'more' | 'assumption' | 'promote' | 'select' | 'math'>()
   const answer = useRef<HTMLParagraphElement>(null)
   const passage = useRef<HTMLTextAreaElement>(null)
   const [selectionError, report] = useState('')
@@ -283,7 +217,7 @@ export function AnswerActions({
   const [research, act] = useState<Action>()
   const [busy, lock] = useState(false)
   const [target, correct] = useState<Item>()
-  const c = { ...context, quote: selected || context.answer }
+  const c = { ...context, quote: selected || context.answer, anchor: selection?.anchor }
   const finding = c.run?.attempts[0].findingId
   const reviews = c.history.filter(
     (r) => r.delegatedFrom?.runId === c.run?.id && r.delegatedFrom?.taskId === c.turn.id,
@@ -308,33 +242,36 @@ export function AnswerActions({
   }
   return (
     <>
-      <p
-        ref={answer}
-        className="answer"
-        data-run={run ?? ''}
-        tabIndex={0}
-        onMouseUp={readSelection}
-        onKeyUp={readSelection}
-        onTouchEnd={readSelection}
-        onContextMenu={(e) => {
-          const current = readPassage(e.currentTarget, c.answer, run)
-          const text = current?.quote ?? ''
-          copyFailed('')
-          answerMenu(
-            e,
-            text,
-            c.answer,
-            (next) => {
-              setSelection(current)
-              if (next === 'ask') askAbout(current)
-              else show(next)
-            },
-            copyFailed,
-          )
-        }}
-      >
-        {c.answer}
-      </p>
+      <div className="answer-frame">
+        {action === 'inspect' && <span aria-hidden className="passage-rule" />}
+        <p
+          ref={answer}
+          className="answer"
+          data-run={run ?? ''}
+          tabIndex={0}
+          onMouseUp={readSelection}
+          onKeyUp={readSelection}
+          onTouchEnd={readSelection}
+          onContextMenu={(e) => {
+            const current = readPassage(e.currentTarget, c.answer, run)
+            const text = current?.quote ?? ''
+            copyFailed('')
+            answerMenu(
+              e,
+              text,
+              c.answer,
+              (next) => {
+                setSelection(current)
+                if (next === 'ask') askAbout(current)
+                else show(next)
+              },
+              copyFailed,
+            )
+          }}
+        >
+          {c.answer}
+        </p>
+      </div>
       {copyError && <p role="alert">{copyError}</p>}
       {action === 'math' && (
         <MathReader
@@ -352,23 +289,23 @@ export function AnswerActions({
       )}
       <div className="answer-actions">
         {selected && (
-          <button className="ws-btn" onClick={() => setSelection(undefined)}>
+          <button className="ws-btn compact quiet" onClick={() => setSelection(undefined)}>
             Selected text ×
           </button>
         )}
-        <button className="ws-btn" onClick={() => show('inspect')}>
+        <button className="ws-btn compact quiet" data-reading onClick={() => show('inspect')}>
           <CircleHelp />
           Why?
         </button>
-        <button className="ws-btn" onClick={() => show('keep')}>
+        <button className="ws-btn compact quiet" data-reading onClick={() => show('keep')}>
           <BookOpenCheck />
           Use in draft
         </button>
-        <button className="ws-btn" onClick={() => c.explore(origin)}>
-          Explore
+        <button className="ws-btn compact quiet" onClick={() => c.explore(origin)}>
+          <GitBranch aria-hidden /> Explore
         </button>
         <button
-          className="ws-btn"
+          className="ws-btn compact quiet"
           aria-expanded={action === 'more'}
           onClick={() => show(action === 'more' ? undefined : 'more')}
         >
@@ -376,104 +313,127 @@ export function AnswerActions({
           <ChevronDown />
         </button>
         {action === 'more' && (
-          <div className="answer-menu">
-            <CopyTable answer={c.answer} />
-            {(c.answer.includes('$') || c.answer.includes('\\(') || c.answer.includes('\\[')) && (
-              <button className="ws-btn" onClick={() => show('math')}>
-                Read math
-              </button>
-            )}
-            <button className="ws-btn" onClick={() => askAbout(selection)}>
-              Ask about this
-            </button>
-            <button
-              className="ws-btn"
-              onClick={() => {
-                report('')
-                manual.current = selection
-                show('select')
-              }}
-            >
-              Select answer text
-            </button>
-            <button
-              className="ws-btn"
-              onClick={() => {
-                setSelection(undefined)
-                show('inspect')
-              }}
-            >
-              Inspect full answer
-            </button>
-            <button
-              className="ws-btn"
-              onClick={() => {
-                setSelection(undefined)
-                show('keep')
-              }}
-            >
-              Keep full answer
-            </button>
-            <button className="ws-btn" onClick={() => show('assumption')}>
-              What if?
-            </button>
-            {(['remember', 'investigate', 'cite', 'object'] as const).map((kind) => (
+          <div className="answer-menu ws-reveal">
+            <div role="group" aria-label="Read and copy">
+              <small>Read &amp; copy</small>
+              <CopyTable answer={c.answer} />
+              {(c.answer.includes('$') || c.answer.includes('\\(') || c.answer.includes('\\[')) && (
+                <button className="ws-btn" onClick={() => show('math')}>
+                  Read math
+                </button>
+              )}
               <button
-                key={kind}
                 className="ws-btn"
-                disabled={kind === 'object' && !c.project.document.items.some((i) => i.kind === 'Result')}
                 onClick={() => {
-                  close()
-                  act({ kind })
+                  report('')
+                  manual.current = selection
+                  show('select')
                 }}
               >
-                {labels[kind]}
+                Select answer text
               </button>
-            ))}
-            {native && (
-              <>
-                {!finding && (
-                  <button className="ws-btn" onClick={() => show('promote')}>
-                    Promote to finding
-                  </button>
-                )}
+              <button
+                className="ws-btn"
+                onClick={() => {
+                  setSelection(undefined)
+                  show('inspect')
+                }}
+              >
+                Inspect full answer
+              </button>
+            </div>
+            <div role="group" aria-label="Follow up">
+              <small>Follow up</small>
+              <button className="ws-btn" onClick={() => askAbout(selection)}>
+                Ask about this
+              </button>
+              <button className="ws-btn" onClick={() => show('assumption')}>
+                What if?
+              </button>
+              <button
+                className="ws-btn"
+                onClick={() => {
+                  close()
+                  act({ kind: 'investigate' })
+                }}
+              >
+                Defer a task
+              </button>
+            </div>
+            <div role="group" aria-label="Keep and cite">
+              <small>Keep &amp; cite</small>
+              <button
+                className="ws-btn"
+                onClick={() => {
+                  setSelection(undefined)
+                  show('keep')
+                }}
+              >
+                Keep full answer
+              </button>
+              {(['remember', 'cite'] as const).map((kind) => (
+                <button
+                  key={kind}
+                  className="ws-btn"
+                  onClick={() => {
+                    close()
+                    act({ kind })
+                  }}
+                >
+                  {labels[kind]}
+                </button>
+              ))}
+              {native && !finding && (
+                <button className="ws-btn" onClick={() => show('promote')}>
+                  Promote to finding
+                </button>
+              )}
+              {c.turn.externalAnswer && (
                 <button
                   className="ws-btn"
                   onClick={() => {
                     close()
-                    c.navigation.review({
-                      kind: 'delegate',
-                      runId: c.run!.id,
-                      taskId: c.turn.id,
-                      quote: c.quote,
-                    })
+                    act({ kind: 'external' })
+                  }}
+                >
+                  Document external answer
+                </button>
+              )}
+            </div>
+            <div role="group" aria-label="Review and revise">
+              <small>Review &amp; revise</small>
+              {native && (
+                <button
+                  className="ws-btn"
+                  onClick={() => {
+                    close()
+                    c.navigation.review({ kind: 'delegate', runId: c.run!.id, taskId: c.turn.id, quote: c.quote })
                   }}
                 >
                   Challenge
                 </button>
-              </>
-            )}
-            {c.turn.externalAnswer && (
+              )}
+              <button
+                className="ws-btn"
+                disabled={!c.project.document.items.some((i) => i.kind === 'Result')}
+                onClick={() => {
+                  close()
+                  act({ kind: 'object' })
+                }}
+              >
+                Raise an objection
+              </button>
               <button
                 className="ws-btn"
                 onClick={() => {
-                  close()
-                  act({ kind: 'external' })
+                  show(undefined)
+                  correct(c.project.document.items.find((i) => i.kind === 'Data'))
                 }}
+                disabled={!c.project.document.items.some((i) => i.kind === 'Data')}
               >
-                Document external answer
+                Correct a value
               </button>
-            )}
-            <button
-              className="ws-btn"
-              onClick={() => {
-                show(undefined)
-                correct(c.project.document.items.find((i) => i.kind === 'Data'))
-              }}
-              disabled={!c.project.document.items.some((i) => i.kind === 'Data')}
-            >
-              Correct a value
-            </button>
+            </div>
           </div>
         )}
       </div>
@@ -493,7 +453,12 @@ export function AnswerActions({
         <button
           className="ws-btn"
           onClick={() =>
-            c.navigation.open(finding, { turnId: c.turn.id, quote: selected, anchor: selection?.anchor })
+            c.navigation.open(finding, {
+              turnId: c.turn.id,
+              quote: selected,
+              anchor: selection?.anchor,
+              runId: run ?? undefined,
+            })
           }
         >
           Open linked finding
@@ -515,8 +480,8 @@ export function AnswerActions({
         <Modal title="Promote to finding" close={busy ? undefined : close}>
           <div className="dialog-stack">
             <p>
-              Keep this original answer as a Result in review. Its text will be included in project exports.
-              Its private request stays in the conversation.
+              Keep this original answer as a Result in review. Its text will be included in project exports. Its
+              private request stays in the conversation.
             </p>
             <div className="ws-quote">{c.answer}</div>
             {materials(c).map((m) => (
@@ -528,13 +493,19 @@ export function AnswerActions({
               </details>
             ))}
             <ResultEvidence
+              revision={c.project.revision}
               conversation
               projectId={c.project.id}
               runId={c.run!.id}
               taskId={c.turn.id}
               open={(id) => {
                 close()
-                c.navigation.open(id, { turnId: c.turn.id, quote: selected, anchor: selection?.anchor })
+                c.navigation.open(id, {
+                  turnId: c.turn.id,
+                  quote: selected,
+                  anchor: selection?.anchor,
+                  runId: run ?? undefined,
+                })
               }}
               disabled={busy || c.session.activity.latest?.state === 'Working'}
               promote={async (digest) => {
@@ -561,7 +532,7 @@ export function AnswerActions({
           close={() => correct(undefined)}
         />
       )}
-      {action === 'inspect' && <Inspect c={c} close={close} />}
+      {action === 'inspect' && <PassageEvidence c={c} answer={answer} close={close} keep={() => show('keep')} />}
       {action === 'select' && (
         <Modal title="Select answer text" close={close}>
           <div className="dialog-stack">
@@ -571,30 +542,6 @@ export function AnswerActions({
               rows={6}
               aria-label="Original answer"
               value={c.answer}
-              onKeyDown={(e) => {
-                // In WebView2 Ctrl+End can scroll a read-only textarea without moving its caret.
-                if (
-                  !(e.ctrlKey || e.metaKey) ||
-                  e.nativeEvent.isComposing ||
-                  e.altKey ||
-                  (e.key !== 'End' && e.key !== 'Home')
-                )
-                  return
-                e.preventDefault()
-                const el = e.currentTarget
-                const to = e.key === 'Home' ? 0 : el.value.length
-                const from = e.shiftKey
-                  ? el.selectionDirection === 'backward'
-                    ? el.selectionEnd
-                    : el.selectionStart
-                  : to
-                el.setSelectionRange(
-                  Math.min(from, to),
-                  Math.max(from, to),
-                  from > to ? 'backward' : 'forward',
-                )
-                el.scrollTop = to ? el.scrollHeight : 0
-              }}
               onSelect={(event) => {
                 const el = event.currentTarget
                 if (passage.current && el.selectionEnd > el.selectionStart) {

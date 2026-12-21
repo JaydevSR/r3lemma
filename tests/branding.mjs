@@ -9,6 +9,7 @@ import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
 import { createApp } from '../server/index.mjs'
+import { browserStartup, desktopStartup } from './lapis.mjs'
 
 const parts = process.argv[2] ? [process.argv[2]] : ['browser', 'desktop']
 const out = path.resolve('.ui-test')
@@ -153,6 +154,7 @@ async function browser() {
     await page.goto(origin)
     await page.locator('.sidebar .brand img').waitFor()
 
+    await browserStartup(page, out)
     const favicon = await page.locator('link[rel="icon"]').getAttribute('href')
     const served = await (await page.request.get(new URL(favicon, origin).href)).text()
     assert.equal(served, await brand('app-icon.svg'), 'The favicon should be the square app icon')
@@ -377,6 +379,7 @@ async function desktop() {
     // Reload once so every request of a full page load is recorded.
     await page.reload()
     await page.locator('.desktop .sidebar .brand img').waitFor()
+    await desktopStartup(page, out)
     const native = nativeIcons(app.pid, executable, 'branding-native')
     results['native icons'] = native
     assert.equal(native.title, 'r3lemma', 'Unexpected Windows title bar text')

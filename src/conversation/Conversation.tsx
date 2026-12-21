@@ -1,6 +1,27 @@
+import { usePaneFocus } from '../usePaneFocus'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { followReading, readLine, restoreLine, visibleTurn } from './readingPosition'
 import { useFileTarget } from '../desktop/fileDrop'
-import { Paperclip } from 'lucide-react'
+import {
+  Paperclip,
+  ClipboardPaste,
+  Ellipsis,
+  Cable,
+  Copy,
+  TextCursorInput,
+  BookOpen,
+  NotebookPen,
+  FolderPlus,
+  TextQuote,
+  History,
+  ListTree,
+  Square,
+  Columns2,
+  FlaskConical,
+  Database,
+} from 'lucide-react'
+import { ActionPopover, type Action } from '../desktop/ActionPopover'
+import { Attachments, StoredExcerpt } from './Attachments'
 import { BringWork, FileSelection } from './BringWork'
 import type { Candidate } from './types'
 import { ArrowUp, ChevronDown, FolderOpen, MessageSquarePlus, Pencil, Plus, Save, X } from 'lucide-react'
@@ -17,7 +38,7 @@ import { PdfReader } from './PdfReader'
 import { asManual, checkedCopies, isSavedPdf, releasePassages } from './pdfPassages'
 import { names } from '../model-picker/choices'
 import { useDestination } from './useDestination'
-import { ExternalExchange } from './ExternalExchange'
+import { checkClipboard, ExternalExchange } from './ExternalExchange'
 import { Example } from './Example'
 import { uid } from '../model'
 import { desktop, type Project, type Simulation } from '../platform/desktop'
@@ -28,7 +49,7 @@ import type { Trigger } from './completion'
 import { TurnAnswer } from './TurnAnswer'
 import { CompareAnswers } from './CompareAnswers'
 import { AnswerActions } from './AnswerActions'
-import { AskQuote, PriorQuotes } from './AskQuote'
+import { AskQuote } from './AskQuote'
 import { useRecall } from './Recall'
 import { Prompts, type PromptSelection } from './Prompts'
 import { promptList, templates, slashEnabled } from './templates'
@@ -86,7 +107,12 @@ export function Conversation({ project, session, history = [], navigation, block
   const [retrying, retry] = useState<Draft>()
   const draft = retrying ?? memory.drafts.get(key) ?? blank()
   const discussion = threads.find((t) => t.id === thread)
+  const firstQuestion = turns[0]?.question
+  // Once there are several discussions their titles help distinguish them in the picker.
+  const onlyMain = threads.length === 1 && !threads[0].fork
+  const repeatsHeading = onlyMain && threads[0].title === project?.journal.turns[0]?.question.trim()
   const fork = draft.fork ?? discussion?.fork
+  const parentId = fork && project?.journal.turns.find((t) => t.id === fork.turnId)?.threadId
   const org = project?.journal.organization
   const path = project ? discussionPath(project.journal, thread, draft.fork) : []
   const branches = [...memory.drafts.entries()].filter(([id, d]) => id.startsWith(pid + '/') && d.fork)
@@ -131,11 +157,7 @@ export function Conversation({ project, session, history = [], navigation, block
   const device = useDeviceDrafts(pid, parentThread ?? thread)
   const hasSaved = !!device.index?.here.length
   const canManageDrafts =
-    hasDraft(draft) ||
-    !!alternatives.length ||
-    hasSaved ||
-    !!device.error ||
-    (!pid && !!device.index?.ids.length)
+    hasDraft(draft) || !!alternatives.length || hasSaved || !!device.error || (!pid && !!device.index?.ids.length)
   function showParked() {
     device.reload()
     focusParked(undefined)
@@ -146,9 +168,10 @@ export function Conversation({ project, session, history = [], navigation, block
   const [saving, setSaving] = useState(false)
   const submitting = useRef(false)
   const composer = useRef<HTMLTextAreaElement>(null)
+  const focusPane = usePaneFocus()
   const area = useRef<HTMLDivElement>(null)
   const [finder, find] = useState<{ key: string; restore: () => void }>()
-  const [outline, showOutline] = useState(false)
+  const [outline, showOutline] = useState<string>()
   const [reading, read] = useState(false)
   const [expanded, expand] = useState<string[]>([])
   const [position, returnHere] = useState<{ restore: () => void }>()
@@ -156,7 +179,7 @@ export function Conversation({ project, session, history = [], navigation, block
   function openOutline() {
     if (!area.current) return
     readingOrigin.current = discussionOrigin(area.current)
-    showOutline(true)
+    showOutline(visibleTurn(area.current)?.dataset.turn ?? '')
   }
   function startFind() {
     if (finder?.key === key) {
@@ -170,8 +193,7 @@ export function Conversation({ project, session, history = [], navigation, block
     desktop
       .position(pid)
       .then((position) => {
-        if (!active || !position || memory.selected.has(pid) || !threads.some((t) => t.id === position[0]))
-          return
+        if (!active || !position || memory.selected.has(pid) || !threads.some((t) => t.id === position[0])) return
         memory.scroll.set(pid + '/' + position[0], position[1])
         changeThread(position[0])
       })
@@ -183,19 +205,18 @@ export function Conversation({ project, session, history = [], navigation, block
       active = false
     }
   }, [pid, restored])
-  useEffect(() => {
-    if (
-      !restored ||
-      !project ||
-      !turns.length ||
-      !area.current ||
-      (!history.length && turns.some((t) => t.runs.length) && !activity.latest)
-    )
-      return
+  const readable = !!(
+    restored &&
+    project &&
+    turns.length &&
+    (history.length || !turns.some((t) => t.runs.length) || activity.latest?.projectId === pid)
+  )
+  useLayoutEffect(() => {
     const list = area.current
-    const offset = memory.scroll.get(key)
-    if (!navigation?.jump && offset !== undefined) list.scrollTop = offset
-    else if (!navigation?.jump && offset === undefined) list.scrollTop = list.scrollHeight
+    if (!readable || !list) return
+    if (!navigation?.jump && !restoreLine(list, memory.lines.get(key)))
+      list.scrollTop = memory.scroll.get(key) ?? (turns.length > 1 ? list.scrollHeight : 0)
+    const stopReading = followReading(list, memory.lines, key)
     let timer: number
     let dirty = false
     const persist = () => {
@@ -214,18 +235,18 @@ export function Conversation({ project, session, history = [], navigation, block
     list.addEventListener('scroll', moved)
     return () => {
       window.clearTimeout(timer)
+      stopReading()
       list.removeEventListener('scroll', moved)
       if (dirty) persist()
     }
-  }, [key, restored, history])
+  }, [key, readable])
   const ready = !blocked && !saving
   const [notice, announce] = useState('')
   const [previous, compare] = useState<string>()
   const [pair, viewPair] = useState<string>()
   const needsFiles = draft.excerpts.some(
     (e) =>
-      draft.needsFiles?.includes(e.id) &&
-      (!retrying || (!draft.onlyQuestion && !draft.excluded?.includes(e.id))),
+      draft.needsFiles?.includes(e.id) && (!retrying || (!draft.onlyQuestion && !draft.excluded?.includes(e.id))),
   )
   const request = {
     input: input(),
@@ -252,19 +273,19 @@ export function Conversation({ project, session, history = [], navigation, block
   function chooseSource(id: string, token?: Trigger) {
     const item = project?.document.items.find((i) => i.id === id)
     if (!item || !ready || retrying || (token && token.text !== draft.question)) return
-    const question = token
-      ? draft.question.slice(0, token.start) + draft.question.slice(token.end)
-      : draft.question
+    const question = token ? draft.question.slice(0, token.start) + draft.question.slice(token.end) : draft.question
     patch({ ...withSource(draft, id, item), question })
     show(undefined)
-    requestAnimationFrame(() => {
-      composer.current?.focus({ preventScroll: true })
-      if (token) composer.current?.setSelectionRange(token.start, token.start)
+    focusPane(() => {
+      const field = composer.current
+      if (!field || field.dataset.draft !== draft.id || field.value !== question) return
+      field.focus({ preventScroll: true })
+      if (token) field.setSelectionRange(token.start, token.start)
     })
   }
   function openPrompt(id?: string, token?: Trigger) {
     const field = composer.current
-    if (!field || !ready || retrying) return
+    if (!field || !ready || retrying || (token && token.text !== field.value)) return
     selectPrompt({
       id,
       draft: draft.id,
@@ -276,6 +297,7 @@ export function Conversation({ project, session, history = [], navigation, block
     show('prompts')
   }
   const completion = useCompletions(
+    draft.id,
     draft.question,
     suggest && !!project && !retrying && ready,
     (token) =>
@@ -340,9 +362,7 @@ export function Conversation({ project, session, history = [], navigation, block
           challenge: {
             title: eligible?.turn.question.slice(0, 80),
             target: eligible?.run.id,
-            reason: working
-              ? 'Finish the current run first.'
-              : 'Open a discussion with a completed model answer.',
+            reason: working ? 'Finish the current run first.' : 'Open a discussion with a completed model answer.',
             run:
               eligible && ready && !working
                 ? () =>
@@ -359,40 +379,57 @@ export function Conversation({ project, session, history = [], navigation, block
   )
   const waitingElsewhere = working && !turns.some((t) => t.runs.includes(activity.latest!.id))
   const inspection = useRef(0)
-  useLayoutEffect(
-    () => () => {
+  const [inspecting, setInspecting] = useState(false)
+  const [inspectionIssue, reportIssue] = useState('')
+  useLayoutEffect(() => {
+    setInspecting(false)
+    reportIssue('')
+    return () => {
       inspection.current++
-    },
-    [key, dialog, ready],
-  )
-  const failedHere =
-    activity.latest?.state === 'Failed' && turns.some((t) => t.runs.at(-1) === activity.latest?.id)
-  async function inspectFiles(paths: string[]) {
-    if (!paths.length) return
-    const request = ++inspection.current
+    }
+  }, [key, draft.id, dialog, ready])
+  function closeMaterials() {
+    show(undefined)
+    focusPane(() => {
+      const field = composer.current
+      if (field?.dataset.draft === draft.id && field.value === draft.question && !modalOpen())
+        field.focus({ preventScroll: true })
+    })
+  }
+  const failedHere = activity.latest?.state === 'Failed' && turns.some((t) => t.runs.at(-1) === activity.latest?.id)
+  async function inspectFiles(input: string[] | 'folder' | 'files') {
+    if (inspecting || retrying || !ready) return
+    const id = ++inspection.current
+    const origin = document.activeElement
+    const current = () => id === inspection.current && memory.drafts.get(key)?.id === draft.id
+    setInspecting(true)
+    reportIssue('')
     try {
-      const candidates = await desktop.listTexts(paths)
-      if (request !== inspection.current) return
+      const selected = Array.isArray(input)
+        ? input
+        : await (input === 'folder' ? desktop.chooseResearch() : desktop.chooseTexts())
+      if (!current()) return
+      if (!selected || !selected.length) {
+        requestAnimationFrame(() => {
+          if (current() && origin instanceof HTMLElement) origin.focus()
+        })
+        return
+      }
+      const candidates = await desktop.listTexts(typeof selected === 'string' ? [selected] : selected)
+      if (!current()) return
       list(candidates)
       show('files')
-    } catch (error) {
-      if (request !== inspection.current) return
-      show(undefined)
-      warn(String(error))
-    }
-  }
-  async function chooseFiles(folder = false) {
-    try {
-      const selected = await (folder ? desktop.chooseResearch() : desktop.chooseTexts())
-      if (selected) await inspectFiles(typeof selected === 'string' ? [selected] : selected)
-    } catch (error) {
-      show(undefined)
-      warn(String(error))
+    } catch (reason) {
+      if (!current()) return
+      if (dialog === 'attachments') reportIssue(String(reason))
+      else warn(String(reason))
+    } finally {
+      if (current()) setInspecting(false)
     }
   }
   const drop = useFileTarget(
-    key,
-    !ready || retrying
+    key + '/' + draft.id,
+    !ready || retrying || inspecting
       ? undefined
       : !dialog
         ? 'question'
@@ -406,12 +443,32 @@ export function Conversation({ project, session, history = [], navigation, block
       ? activity.latest.attempts[0].request.taskId
       : undefined
   const sent = useRef<string | null>(null)
+  const [unread, notify] = useState<string>()
+  useEffect(() => {
+    const list = area.current
+    const article = unread && list?.querySelector('[data-turn="' + CSS.escape(unread) + '"]')
+    if (!list || !article) return
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) notify(undefined)
+      },
+      { root: list },
+    )
+    observer.observe(article)
+    return () => observer.disconnect()
+  }, [unread])
   useEffect(() => {
     if (activeTurn && working && turns.some((t) => t.id === activeTurn)) sent.current = activeTurn
     if (activeTurn && !working && sent.current === activeTurn) {
       sent.current = null
       const target = project?.journal.turns.find((t) => t.id === activeTurn)
       const parent = threads.find((t) => t.id === target?.threadId)?.fork?.turnId
+      if (target?.threadId === thread && activity.latest?.state === 'Completed') {
+        const list = area.current
+        const article = list?.querySelector('[data-turn="' + CSS.escape(activeTurn) + '"]')
+        if (list && article && article.getBoundingClientRect().top >= list.getBoundingClientRect().bottom)
+          notify(activeTurn)
+      }
       if (
         target &&
         target.threadId !== thread &&
@@ -429,10 +486,14 @@ export function Conversation({ project, session, history = [], navigation, block
     }
   }, [activeTurn, working, project])
   useEffect(() => {
-    if (!working || !turns.some((t) => t.runs.includes(activity.latest!.id))) return
+    if (!working || waitingElsewhere || activity.error) return
     const stop = (event: KeyboardEvent) => {
       if (
         event.key === 'Escape' &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
         !event.defaultPrevented &&
         !event.repeat &&
         !modalOpen() &&
@@ -449,9 +510,18 @@ export function Conversation({ project, session, history = [], navigation, block
     return () => window.removeEventListener('keydown', stop)
   }, [activity, working, turns, blocked])
   const unsaved = hasDraft(draft)
+  const scopeLabel = fork
+    ? (discussion ? 'Side discussion ' + (threads.indexOf(discussion) + 1) : 'Unsent branch') +
+      ' · ' +
+      (org?.names[thread] ?? discussion?.title ?? fork.quote.slice(0, 68))
+    : discussion
+      ? 'Discussion ' + (threads.indexOf(discussion) + 1) + ' · ' + (org?.names[thread] ?? discussion.title)
+      : 'New question'
   useLayoutEffect(() => {
+    if (unsaved) memory.discussionLabels.set(key, scopeLabel)
+    else memory.discussionLabels.delete(key)
     session.draftsChanged()
-  }, [key, unsaved])
+  }, [key, unsaved, scopeLabel])
   useEffect(() => {
     const target = session.resume
     if (!target || target.project !== pid || !('thread' in target)) return
@@ -471,6 +541,18 @@ export function Conversation({ project, session, history = [], navigation, block
     warn('')
     announce('')
   }
+  // Move focus while both neighboring chips still exist. The composer keeps
+  // its caret and focus never falls back to the document during removal.
+  function focusAfterRemoval(trigger: HTMLButtonElement) {
+    const buttons = Array.from(
+      trigger.closest('.ask-box')!.querySelectorAll<HTMLButtonElement>('.remove-chip:enabled'),
+    )
+    const index = buttons.indexOf(trigger)
+    const target = buttons[index + 1] ?? buttons[index - 1] ?? composer.current
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+
   function changeThread(id: string) {
     passage.current = undefined
     setPaste(undefined)
@@ -478,7 +560,8 @@ export function Conversation({ project, session, history = [], navigation, block
     recall.leave()
     recall.show(undefined)
     stageQuote(undefined)
-    showOutline(false)
+    showOutline(undefined)
+    notify(undefined)
     returnHere(undefined)
     expand([])
     find(undefined)
@@ -499,18 +582,21 @@ export function Conversation({ project, session, history = [], navigation, block
       excerpts: [...draft.excerpts, ...(next.excerpts ?? [])],
       projectSources: [...new Set([...(draft.projectSources ?? []), ...(next.projectSources ?? [])])],
     })
-    requestAnimationFrame(() => composer.current?.focus())
+    focusPane(() => composer.current?.focus())
   }
   function explore(parent: Fork, question = '') {
-    session.visits.capture({ ...parent, thread, offset: area.current?.scrollTop })
+    session.visits.capture({
+      ...parent,
+      thread,
+      offset: area.current?.scrollTop,
+      line: area.current ? readLine(area.current) : undefined,
+    })
     const side = { ...blank(), fork: parent, question }
     memory.drafts.set(pid + '/' + side.id, side)
     if (!choice.inherit) memory.models.set(pid + '/' + side.id, choice.model)
     changeThread(side.id)
   }
   useLayoutEffect(() => {
-    const list = area.current
-    if (list) list.scrollTop = memory.scroll.get(key) ?? list.scrollHeight
     const selection = memory.carets.get(key)
     if (selection) composer.current?.setSelectionRange(...selection)
     composer.current?.focus({ preventScroll: true })
@@ -518,14 +604,7 @@ export function Conversation({ project, session, history = [], navigation, block
   const [reviewQuote, checkQuote] = useState<{ quote: string; answer?: HTMLElement }>()
   const jump = navigation?.jump
   useEffect(() => {
-    if (
-      !project ||
-      !restored ||
-      session.resume ||
-      jump ||
-      !discussion ||
-      document.querySelector('.ins-modal')
-    )
+    if (!project || !restored || session.resume || jump || !discussion || document.querySelector('.ins-modal'))
       return
     session.visits.visit({ project: pid, view: 3, thread, label: org?.names[thread] ?? discussion.title })
   }, [pid, thread, restored, discussion?.title, org?.names[thread], session.resume, jump])
@@ -535,7 +614,8 @@ export function Conversation({ project, session, history = [], navigation, block
       changeThread(jump.thread)
       return
     }
-    if (jump.offset !== undefined && area.current) area.current.scrollTop = jump.offset
+    if (jump.offset !== undefined && area.current && !restoreLine(area.current, jump.line))
+      area.current.scrollTop = jump.offset
     const turn = project?.journal.turns.find((t) => t.id === jump.turnId)
     if (!turn) {
       navigation.arrived()
@@ -547,12 +627,11 @@ export function Conversation({ project, session, history = [], navigation, block
     }
     const article = area.current?.querySelector<HTMLElement>('[data-turn="' + turn.id + '"]')
     if (!article) return
-    const answer = Array.from(article.querySelectorAll<HTMLElement>('.answer')).find(
-      (node) => !jump.anchor || (node.dataset.run || null) === jump.anchor.run,
+    const answer = Array.from(article.querySelectorAll<HTMLElement>('.answer')).find((node) =>
+      jump.anchor ? (node.dataset.run || null) === jump.anchor.run : !jump.runId || node.dataset.run === jump.runId,
     )
     if (!answer && turn.runs.length && !history.length && activity.latest?.id !== turn.runs.at(-1)) return
-    const target =
-      (jump.question ? article.querySelector<HTMLElement>('.question-bubble') : answer) ?? article
+    const target = (jump.question ? article.querySelector<HTMLElement>('.question-bubble') : answer) ?? article
     if (discussion)
       session.visits.visit({
         project: pid,
@@ -571,7 +650,7 @@ export function Conversation({ project, session, history = [], navigation, block
           : locatePassage(text, answer?.dataset.run || null, jump.quote, jump.anchor)
       if (
         (!answer || !selectRange(answer, start, jump.quote)) &&
-        (jump.anchor !== undefined || text.includes(jump.quote))
+        (jump.anchor !== undefined || !!jump.runId || text.includes(jump.quote))
       ) {
         window.getSelection()?.removeAllRanges()
         checkQuote({ quote: jump.quote, answer })
@@ -579,9 +658,10 @@ export function Conversation({ project, session, history = [], navigation, block
     }
     navigation.arrived()
   }, [jump, thread, history, navigation])
-  useEffect(() => {
+  useLayoutEffect(() => {
     const field = composer.current
-    if (!field) return
+    // Native field sizing also responds to changes in the available column.
+    if (!field || CSS.supports('field-sizing: content')) return
     field.style.height = 'auto'
     field.style.height = Math.min(180, field.scrollHeight + 2) + 'px'
   }, [draft.question, key])
@@ -626,6 +706,7 @@ export function Conversation({ project, session, history = [], navigation, block
     }
     if (!retrying) memory.drafts.delete(key)
     if (!retrying) memory.carets.delete(key)
+    if (!retrying) memory.discussionLabels.delete(key)
     if (action === 'keep') memory.drafts.set(next.id + '/' + target, { ...draft, id: uid(), fork: undefined })
     retry(undefined)
     announce('')
@@ -635,11 +716,13 @@ export function Conversation({ project, session, history = [], navigation, block
     if (!thread) memory.models.delete(key)
     memory.selected.set(next.id, target)
     memory.scroll.delete(next.id + '/' + target)
+    memory.lines.delete(next.id + '/' + target)
     select(target)
     display(next)
     show(undefined)
     requestAnimationFrame(() => {
-      if (area.current) area.current.scrollTop = area.current.scrollHeight
+      if (area.current)
+        area.current.scrollTop = area.current.querySelectorAll('.turn').length === 1 ? 0 : area.current.scrollHeight
       composer.current?.focus()
     })
   }
@@ -677,9 +760,7 @@ export function Conversation({ project, session, history = [], navigation, block
       return
     }
     if (!preview) {
-      announce(
-        pending ? 'Review the refreshed request, then press Send.' : 'Check your destination and context.',
-      )
+      announce(pending ? 'Review the refreshed request, then press Send.' : 'Check your destination and context.')
       return
     }
     void commit(async () => {
@@ -740,6 +821,58 @@ export function Conversation({ project, session, history = [], navigation, block
     })
   }
   const fresh = !turns.length
+  const additions: Action[] = [
+    { label: 'Add excerpt', icon: TextQuote, run: () => editExcerpt(), disabled: !ready },
+    ...(project ? [{ label: 'Add source', icon: BookOpen, run: () => show('sources'), disabled: !ready }] : []),
+    {
+      label: 'Attach files or conversation',
+      icon: Paperclip,
+      run: () => show('attachments'),
+      disabled: !ready || inspecting,
+    },
+  ]
+  const draftsLabel = alternatives.length
+    ? 'Drafts · ' + alternatives.length + ' parked'
+    : unsaved || !canManageDrafts
+      ? 'Park draft'
+      : hasSaved
+        ? 'Drafts · ' + device.index?.here.length + ' saved'
+        : 'Manage saved drafts'
+  const actions: Action[] = [
+    ...(!fresh ? [{ label: 'Prompts', icon: TextCursorInput, run: () => openPrompt(), disabled: !ready }] : []),
+    {
+      label: draftsLabel,
+      icon: NotebookPen,
+      run: showParked,
+      disabled: !ready || !canManageDrafts,
+      hint: canManageDrafts
+        ? 'Keep, restore or manage a private draft'
+        : 'Write a question or attach material first',
+    },
+    ...(choice.model
+      ? [
+          {
+            label: 'Compare new answers',
+            icon: Columns2,
+            run: startComparison,
+            disabled: !canCompare,
+            hint: 'Review two independent requests with separate approvals',
+          },
+        ]
+      : []),
+    ...(!choice.model || choice.error || problem || failedHere || isSimulated(choice.model)
+      ? [{ label: 'Connect a model', icon: Cable, run: () => session.connect() }]
+      : []),
+    {
+      label: 'Copy for my agent',
+      icon: Copy,
+      run: () => show('copy'),
+      disabled: !draft.question.trim() || needsFiles,
+    },
+    { label: 'Paste answer', icon: ClipboardPaste, run: () => show('paste'), disabled: needsFiles },
+    ...(create ? [{ label: 'Create a project', icon: FolderPlus, run: create }] : []),
+  ]
+  const workingHere = working && !waitingElsewhere
   const canRejoin =
     discussion?.automatic &&
     turns.length === 1 &&
@@ -753,6 +886,9 @@ export function Conversation({ project, session, history = [], navigation, block
     !branches.some(([, d]) => d.fork?.turnId === thread)
   return (
     <section className={'conversation' + (fresh ? ' fresh' : '')} data-busy={saving}>
+      {fresh && fork && (
+        <h1 className="workspace-sr">{org?.names[thread] ?? discussion?.title ?? 'Side question'}</h1>
+      )}
       {pair && project && navigation && (
         <CompareAnswers
           firstRun={pair}
@@ -775,6 +911,7 @@ export function Conversation({ project, session, history = [], navigation, block
           <label className="thread-picker">
             <select
               aria-label="Discussion"
+              title={org?.names[thread] ?? discussion?.title ?? 'Choose discussion'}
               value={thread}
               disabled={!ready}
               onChange={(e) => changeThread(e.target.value)}
@@ -785,7 +922,10 @@ export function Conversation({ project, session, history = [], navigation, block
                 .map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.fork ? '↳ ' : ''}
-                    {org?.names[t.id] ?? t.title}
+                    {org?.names[t.id] ??
+                      (repeatsHeading || (t.title === project.title && t.id === threads[0]?.id)
+                        ? 'Main discussion'
+                        : t.title)}
                   </option>
                 ))}
               {branches.map(([, d]) => (
@@ -807,9 +947,20 @@ export function Conversation({ project, session, history = [], navigation, block
               <Search />
             </button>
           )}
+          {unread && navigation && (
+            <button
+              className="ws-btn compact primary"
+              onClick={() => {
+                notify(undefined)
+                navigation.go(unread)
+              }}
+            >
+              Jump to latest reply
+            </button>
+          )}
           {position && (
             <button
-              className="ws-btn"
+              className="ws-btn compact"
               onClick={() => {
                 position.restore()
                 returnHere(undefined)
@@ -818,12 +969,32 @@ export function Conversation({ project, session, history = [], navigation, block
               Back to reading position
             </button>
           )}
-          {reading && (
-            <button className="ws-btn" onClick={() => read(false)}>
-              Exit reading view
-            </button>
+          {!!turns.length && (
+            <>
+              <button
+                type="button"
+                className="ws-icon"
+                aria-label="Question outline"
+                {...keyHint('outline')}
+                disabled={!ready}
+                onClick={openOutline}
+              >
+                <ListTree aria-hidden />
+              </button>
+              <button
+                type="button"
+                className="ws-icon"
+                aria-pressed={reading}
+                title={reading ? 'Exit reading view' : 'Reading view'}
+                aria-label={reading ? 'Exit reading view' : 'Reading view'}
+                disabled={!ready}
+                onClick={() => read(!reading)}
+              >
+                <BookOpen aria-hidden />
+              </button>
+            </>
           )}
-          <button className="ws-btn" disabled={!ready} onClick={() => changeThread('')}>
+          <button className="ws-btn quiet compact" disabled={!ready} onClick={() => changeThread('')}>
             <MessageSquarePlus />
             New question here
           </button>
@@ -836,39 +1007,34 @@ export function Conversation({ project, session, history = [], navigation, block
           >
             <Pencil />
           </button>
-          <button
-            className="ws-icon"
-            aria-label="Show folder"
-            title="Show folder"
-            onClick={() => show('folder')}
-          >
+          <button className="ws-icon" aria-label="Show folder" title="Show folder" onClick={() => show('folder')}>
             <FolderOpen />
           </button>
           {navigation && threads.length > 0 && (
-            <Resume
-              project={project}
-              history={history}
-              navigation={navigation}
-              outline={turns.length ? openOutline : undefined}
-              reading={reading}
-              toggleReading={() => read(!reading)}
-            />
+            <Resume project={project} history={history} navigation={navigation} />
           )}
         </div>
       )}
-      {outline && project && navigation && (
+      {outline !== undefined && project && navigation && (
         <Outline
+          current={outline}
           turns={turns}
           history={history}
           project={project}
           heading={
             (discussion?.fork ? 'Branch · ' : '') +
-            (org?.names[thread] ?? discussion?.title ?? 'Current discussion')
+            (org?.names[thread] ??
+              (firstQuestion === discussion?.title
+                ? discussion?.fork
+                  ? 'Side discussion'
+                  : 'Main discussion'
+                : discussion?.title) ??
+              'Current discussion')
           }
           navigation={navigation}
-          close={() => showOutline(false)}
+          close={() => showOutline(undefined)}
           choose={(id) => {
-            showOutline(false)
+            showOutline(undefined)
             if (readingOrigin.current) returnHere({ restore: readingOrigin.current })
             navigation.go(id, '', undefined, true)
           }}
@@ -878,6 +1044,13 @@ export function Conversation({ project, session, history = [], navigation, block
         <DiscussionFind
           area={area}
           revision={history}
+          choose={(node, start, text) => {
+            find(undefined)
+            returnHere({ restore: finder.restore })
+            requestAnimationFrame(() => {
+              if (node.isConnected) selectRange(node, start, text)
+            })
+          }}
           close={() => {
             find(undefined)
             requestAnimationFrame(finder.restore)
@@ -886,7 +1059,7 @@ export function Conversation({ project, session, history = [], navigation, block
       )}
       {reviewQuote && <QuoteReview {...reviewQuote} close={() => checkQuote(undefined)} />}
       {fork && navigation && (
-        <div className="branch-context">
+        <div className="branch-context" aria-label="Side discussion" role="group">
           <button
             className="ws-btn"
             disabled={!ready}
@@ -898,6 +1071,11 @@ export function Conversation({ project, session, history = [], navigation, block
             <summary>
               {fork.alternative ? 'What if?' : 'Exploring'} · {fork.quote.slice(0, 82)}
             </summary>
+            <strong>
+              From{' '}
+              {(parentId && (org?.names[parentId] ?? threads.find((d) => d.id === parentId)?.title)) ||
+                'Parent discussion'}
+            </strong>
             <p>{fork.quote}</p>
             {fork.alternative && <p>Only here · {fork.alternative}</p>}
           </details>
@@ -926,8 +1104,8 @@ export function Conversation({ project, session, history = [], navigation, block
         <Modal title="Undo automatic branch" close={saving ? undefined : () => show(undefined)}>
           <div className="dialog-stack">
             <p>
-              Return this exchange to its original discussion. Future follow-ups there may include it. Its
-              recorded request and answer stay unchanged.
+              Return this exchange to its original discussion. Future follow-ups there may include it. Its recorded
+              request and answer stay unchanged.
             </p>
             <div className="ws-quote">{turns[0].question}</div>
             {error && <p role="alert">{error}</p>}
@@ -953,9 +1131,9 @@ export function Conversation({ project, session, history = [], navigation, block
         </Modal>
       )}
       {!fresh && (
-        <div className="discussion-log" ref={area} tabIndex={0} aria-label="Conversation history">
+        <div className="discussion-log" ref={area} tabIndex={0} role="region" aria-label="Conversation history">
           <div className="conversation-width">
-            {turns.map((t) => (
+            {turns.map((t, i) => (
               <article
                 key={t.id}
                 data-turn={t.id}
@@ -963,56 +1141,73 @@ export function Conversation({ project, session, history = [], navigation, block
                 tabIndex={-1}
               >
                 <div className="question-bubble" tabIndex={-1}>
-                  <p>{t.question}</p>
-                  {!retrying && (
-                    <button
-                      className="ins-text recall-question"
-                      disabled={!ready}
-                      onClick={() => recall.show(t)}
-                    >
-                      Recall question
-                    </button>
+                  {i === 0 ? (
+                    <h1 className="turn-question" aria-description={org?.names[thread] ?? discussion?.title}>
+                      {t.question}
+                    </h1>
+                  ) : (
+                    <h2 className="turn-question">{t.question}</h2>
                   )}
-                  {t.excerpts.map((e) => (
-                    <details key={e.id}>
-                      <summary>
-                        {e.title} {e.locator}
-                      </summary>
-                      <p>{e.text}</p>
+                  <div className="question-sources">
+                    {t.excerpts.map((e) => (
+                      <details key={e.id}>
+                        <summary>
+                          <Database size={14} aria-hidden />{' '}
+                          <span>
+                            {e.title} {e.locator}
+                          </span>{' '}
+                          <ChevronDown size={14} aria-hidden />
+                        </summary>
+                        <div className="ws-disclosure">
+                          <p>{e.text}</p>
+                          <button
+                            className="ws-btn compact"
+                            disabled={!!retrying || draft.excerpts.some((x) => x.id === e.id)}
+                            onClick={() =>
+                              prepare({
+                                excerpts: [e],
+                                onlyQuestion: false,
+                                needsFiles: isSavedPdf(e) ? [...(draft.needsFiles ?? []), e.id] : draft.needsFiles,
+                              })
+                            }
+                          >
+                            Include in follow-up
+                          </button>
+                        </div>
+                      </details>
+                    ))}
+                    <span className="turn-order">Question {i + 1}</span>
+                    {!retrying && (
                       <button
-                        className="ws-btn"
-                        disabled={!!retrying || draft.excerpts.some((x) => x.id === e.id)}
+                        className="ws-icon compact recall-question"
+                        type="button"
+                        aria-label="Recall question"
+                        title="Recall question"
+                        disabled={!ready}
+                        onClick={() => recall.show(t)}
+                      >
+                        <History size={15} aria-hidden />
+                      </button>
+                    )}
+                    {reading && (
+                      <button
+                        className="ws-btn compact quiet"
+                        aria-expanded={expanded.includes(t.id)}
                         onClick={() =>
-                          prepare({
-                            excerpts: [e],
-                            onlyQuestion: false,
-                            needsFiles: isSavedPdf(e)
-                              ? [...(draft.needsFiles ?? []), e.id]
-                              : draft.needsFiles,
-                          })
+                          expand((ids) => (ids.includes(t.id) ? ids.filter((id) => id !== t.id) : [...ids, t.id]))
                         }
                       >
-                        Include in follow-up
+                        {expanded.includes(t.id) ? 'Fold details' : 'Show details'}
                       </button>
-                    </details>
-                  ))}
+                    )}
+                  </div>
                 </div>
-                {reading && (
-                  <button
-                    className="ins-text"
-                    aria-expanded={expanded.includes(t.id)}
-                    onClick={() =>
-                      expand((ids) => (ids.includes(t.id) ? ids.filter((id) => id !== t.id) : [...ids, t.id]))
-                    }
-                  >
-                    {expanded.includes(t.id) ? 'Fold details' : 'Show details'}
-                  </button>
-                )}
                 <TurnAnswer
                   turn={t}
                   history={history}
                   activity={activity}
                   viewPair={viewPair}
+                  resumePair={ready && !working ? session.pausedComparison : undefined}
                   render={(answer, run) => (
                     <AnswerActions
                       onPassage={(text) => {
@@ -1067,6 +1262,7 @@ export function Conversation({ project, session, history = [], navigation, block
             </div>
           )}
           {error && !dialog && <p role="alert">{error}</p>}
+          {inspecting && !dialog && <small role="status">Inspecting local files…</small>}
           {notice && (
             <p className="conversation-note" role="status">
               {notice}
@@ -1081,113 +1277,124 @@ export function Conversation({ project, session, history = [], navigation, block
             </p>
           )}
           <div className="ask-box" ref={drop.box}>
-            {!!draft.projectSources?.length && (
-              <div className="attachments">
-                {draft.projectSources.map((id) => {
-                  const item = project?.document.items.find((i) => i.id === id)
-                  return (
-                    <div key={id}>
-                      <button disabled={!!retrying} onClick={() => show('sources')} title={item?.locator}>
-                        {item?.title ?? 'Missing source'}
-                        {draft.onlyQuestion ? ' · Local only' : ''}
-                        {staleSources.includes(id) && ' · Review changes'}
-                      </button>
+            <div className="ask-materials">
+              {!!draft.projectSources?.length && (
+                <div className="attachments">
+                  {draft.projectSources.map((id) => {
+                    const item = project?.document.items.find((i) => i.id === id)
+                    return (
+                      <div className="ws-chip" key={id}>
+                        <button disabled={!!retrying} onClick={() => show('sources')} title={item?.locator}>
+                          <Database size={14} aria-hidden />
+                          {item?.title ?? 'Missing source'}
+                          {draft.onlyQuestion ? ' · Local only' : ''}
+                          {staleSources.includes(id) && ' · Review changes'}
+                        </button>
+                        <button
+                          className="remove-chip"
+                          aria-label={'Remove source ' + (item?.title ?? id)}
+                          onClick={(event) => {
+                            focusAfterRemoval(event.currentTarget)
+                            patch(withSource(draft, id))
+                          }}
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+              {mustReview && (
+                <small role="alert">
+                  A source changed or is unavailable. Reopen it in Add source to confirm its current revision or
+                  remove it.
+                </small>
+              )}
+              {needsFiles && (
+                <small role="alert">
+                  File access expired.{' '}
+                  {retrying
+                    ? 'Exclude the stored passage from this retry or cancel the retry and reselect the file for a new question.'
+                    : 'Remove and reselect each file or open its excerpt to confirm a manual copy.'}
+                </small>
+              )}
+              {draft.excerpts.length > 0 && (
+                <div className="attachments">
+                  {draft.excerpts.map((e) => (
+                    <div className="ws-chip" key={e.id}>
                       <button
-                        aria-label={'Remove source ' + (item?.title ?? id)}
-                        onClick={() => patch(withSource(draft, id))}
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-            {mustReview && (
-              <small role="alert">
-                A source changed or is unavailable. Reopen it in Add source to confirm its current revision or
-                remove it.
-              </small>
-            )}
-            {needsFiles && (
-              <small role="alert">
-                File access expired.{' '}
-                {retrying
-                  ? 'Exclude the stored passage from this retry or cancel the retry and reselect the file for a new question.'
-                  : 'Remove and reselect each file or open its excerpt to confirm a manual copy.'}
-              </small>
-            )}
-            {draft.excerpts.length > 0 && (
-              <div className="attachments">
-                {draft.excerpts.map((e) => (
-                  <div key={e.id}>
-                    <button
-                      type="button"
-                      disabled={!!retrying}
-                      onClick={() => {
-                        if (
-                          draft.files?.some((b) => b.id === e.id) ||
-                          draft.pdfs?.some((b) => b.id === e.id) ||
-                          draft.needsFiles?.includes(e.id)
-                        ) {
-                          edit(e)
-                          show('readonly')
-                        } else editExcerpt(e)
-                      }}
-                    >
-                      {e.title}
-                      {draft.needsFiles?.includes(e.id) && ' · Check file'}
-                      {draft.quotes?.[e.id] && draft.quotes[e.id].quote !== e.text ? ' · Edited' : ''}
-                      {draft.onlyQuestion || draft.excluded?.includes(e.id) ? ' · Local only' : ''}
-                    </button>
-                    {draft.quotes?.[e.id] && (
-                      <button
-                        className="ins-text"
+                        type="button"
+                        disabled={!!retrying}
                         onClick={() => {
-                          const source = draft.quotes![e.id]
-                          if (!project?.journal.turns.some((t) => t.id === source.turnId))
-                            checkQuote({ quote: source.quote })
-                          else navigation?.go(source.turnId, source.quote, source.anchor)
+                          if (
+                            draft.files?.some((b) => b.id === e.id) ||
+                            draft.pdfs?.some((b) => b.id === e.id) ||
+                            draft.needsFiles?.includes(e.id)
+                          ) {
+                            edit(e)
+                            show('readonly')
+                          } else editExcerpt(e)
                         }}
                       >
-                        Original passage
+                        <TextQuote size={14} aria-hidden />
+                        {e.title}
+                        {draft.needsFiles?.includes(e.id) && ' · Check file'}
+                        {draft.quotes?.[e.id] && draft.quotes[e.id].quote !== e.text ? ' · Edited' : ''}
+                        {draft.onlyQuestion || draft.excluded?.includes(e.id) ? ' · Local only' : ''}
                       </button>
-                    )}
-                    {!retrying &&
-                      reversible?.id === e.id &&
-                      reversible.paste.draft === draft.id &&
-                      reversible.paste.question === draft.question && (
+                      {draft.quotes?.[e.id] && (
                         <button
-                          className="ins-text"
-                          onClick={() => finishPaste({ ...reversible.paste, text: e.text }, true, e.id)}
+                          className="ws-inline"
+                          onClick={() => {
+                            const source = draft.quotes![e.id]
+                            if (!project?.journal.turns.some((t) => t.id === source.turnId))
+                              checkQuote({ quote: source.quote })
+                            else navigation?.go(source.turnId, source.quote, source.anchor)
+                          }}
                         >
-                          Move paste inline
+                          Original passage
                         </button>
                       )}
-                    {!retrying && (
-                      <button
-                        aria-label={'Remove ' + e.title}
-                        title={'Remove ' + e.title}
-                        onClick={() => {
-                          releasePassages(draft.pdfs?.filter((b) => b.id === e.id))
-                          patch({
-                            excerpts: draft.excerpts.filter((x) => x.id !== e.id),
-                            files: draft.files?.filter((b) => b.id !== e.id),
-                            pdfs: draft.pdfs?.filter((b) => b.id !== e.id),
-                            needsFiles: draft.needsFiles?.filter((id) => id !== e.id),
-                          })
-                        }}
-                      >
-                        <X size={14} />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-            {recall.active && (
-              <small role="status">Recalled question · Up or Down to browse · Escape to clear</small>
-            )}
+                      {!retrying &&
+                        reversible?.id === e.id &&
+                        reversible.paste.draft === draft.id &&
+                        reversible.paste.question === draft.question && (
+                          <button
+                            className="ws-inline"
+                            onClick={() => finishPaste({ ...reversible.paste, text: e.text }, true, e.id)}
+                          >
+                            Move paste inline
+                          </button>
+                        )}
+                      {!retrying && (
+                        <button
+                          className="remove-chip"
+                          aria-label={'Remove ' + e.title}
+                          title={'Remove ' + e.title}
+                          onClick={(event) => {
+                            focusAfterRemoval(event.currentTarget)
+                            releasePassages(draft.pdfs?.filter((b) => b.id === e.id))
+                            patch({
+                              excerpts: draft.excerpts.filter((x) => x.id !== e.id),
+                              excluded: draft.excluded?.filter((id) => id !== e.id),
+                              files: draft.files?.filter((b) => b.id !== e.id),
+                              pdfs: draft.pdfs?.filter((b) => b.id !== e.id),
+                              needsFiles: draft.needsFiles?.filter((id) => id !== e.id),
+                            })
+                          }}
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {recall.active && (
+                <small role="status">Recalled question · Up or Down to browse · Escape to clear</small>
+              )}
+            </div>
             {completion.menu}
             <textarea
               ref={composer}
@@ -1205,8 +1412,7 @@ export function Conversation({ project, session, history = [], navigation, block
                 recall.leave()
                 completion.dismiss()
                 const el = event.currentTarget
-                if (!retrying)
-                  memory.carets.set(key, [el.selectionStart, el.selectionEnd, el.selectionDirection])
+                if (!retrying) memory.carets.set(key, [el.selectionStart, el.selectionEnd, el.selectionDirection])
               }}
               readOnly={!!retrying}
               onPaste={(e) => {
@@ -1243,77 +1449,104 @@ export function Conversation({ project, session, history = [], navigation, block
             />
             <div className="ask-actions">
               {!retrying && (
-                <button
-                  className="ws-icon"
-                  aria-label="Attach files or conversation"
-                  title="Attach files or conversation"
+                <ActionPopover
+                  label="Add context"
+                  hint="Add an excerpt, project source, file or conversation"
+                  icon={Plus}
+                  actions={additions}
                   disabled={!ready}
-                  onClick={() => show('attachments')}
-                >
-                  <Paperclip />
-                </button>
-              )}
-              {!retrying && (
-                <button type="button" className="ws-btn" disabled={!ready} onClick={() => editExcerpt()}>
-                  <Plus />
-                  Add excerpt
-                </button>
-              )}
-              {!retrying && project && (
-                <button type="button" className="ws-btn" disabled={!ready} onClick={() => show('sources')}>
-                  Add source
-                </button>
+                />
               )}
               <ProviderChoice
                 value={choice.model}
                 providers={choice.providers}
                 label="Conversation"
+                origin={choice.origin}
+                setup={session.connect}
                 simulated={['Sim Analyst']}
                 onChange={choice.select}
               />
               {!retrying && (
+                <ActionPopover
+                  label="Question actions"
+                  hint={draftsLabel + ', model setup and external answers'}
+                  icon={Ellipsis}
+                  actions={actions}
+                  count={alternatives.length || device.index?.here.length}
+                />
+              )}
+              <span className="ask-spacer" aria-hidden />
+              {!retrying && (
                 <button
                   type="button"
-                  className={'ws-btn submit-turn' + (!choice.model ? ' primary' : '')}
+                  className={'ws-btn submit-turn' + (!choice.model && !workingHere ? ' primary' : ' quiet')}
                   disabled={!ready || !draft.question.trim() || needsFiles}
                   onClick={save}
                 >
-                  <Save /> Save locally
+                  <Save aria-hidden /> Save locally
                 </button>
               )}
-              {choice.model && (
+              {workingHere && activity.error && !activity.stopping ? (
+                <button
+                  type="button"
+                  className="ws-btn primary"
+                  aria-describedby="send-busy"
+                  onClick={activity.retry}
+                >
+                  Retry saving reply
+                </button>
+              ) : workingHere && activity.latest ? (
+                <button
+                  className="ws-btn danger stop-turn"
+                  disabled={activity.stopping && !activity.error}
+                  aria-describedby="send-busy"
+                  onClick={() => activity.stop(activity.latest!)}
+                >
+                  <Square size={14} fill="currentColor" aria-hidden />{' '}
+                  {activity.stopping ? (activity.error ? 'Retry stop' : 'Stopping…') : 'Stop'}
+                </button>
+              ) : choice.model ? (
                 <button
                   className="ws-btn primary"
                   disabled={!ready || !preview || working || mustReview}
                   aria-label="Send"
+                  aria-busy={pending || undefined}
                   title={'Send (' + shortcut + ')'}
                   aria-description={'Send with ' + shortcut}
                   aria-keyshortcuts={shortcut.replace('Ctrl', 'Control').replace('⌘', 'Meta')}
                   aria-describedby={working ? 'send-busy' : 'send-details'}
-                  onClick={send}
+                  onClick={(event) => {
+                    if (event.detail <= 1) send()
+                  }}
                 >
-                  <ArrowUp />
+                  <ArrowUp aria-hidden />
                   Send{' '}
-                  <kbd aria-hidden="true" className="send-key">
-                    {shortcut}
+                  <kbd aria-hidden className="send-key">
+                    {shortcut === 'Enter' ? '↵' : shortcut}
                   </kbd>
                 </button>
-              )}
+              ) : null}
             </div>
           </div>
-          {working && (choice.model || waitingElsewhere) && (
+          {working && (
             <div className="conversation-note send-busy" id="send-busy">
               <span>
                 {activity.error
-                  ? 'Work paused. Retry the save in Run history.'
+                  ? activity.stopping
+                    ? 'The stop was not saved. Check the active run.'
+                    : 'Work paused in ' + session.runOwner + '. Retrying the save makes no new request.'
                   : activity.stopping
                     ? 'Stopping the active run…'
-                    : waitingElsewhere
-                      ? 'Send is waiting for work in ' + session.runOwner + '.'
-                      : 'Wait for this reply or stop it before sending.'}
+                    : activity.received && !waitingElsewhere
+                      ? activity.settling
+                        ? 'Saving the response locally…'
+                        : 'Response received. Finish open edits to save it locally.'
+                      : waitingElsewhere
+                        ? 'Send is waiting for work in ' + session.runOwner + '.'
+                        : 'Working in ' + session.runOwner + '. Wait for this reply or stop it before sending.'}
               </span>
               {(waitingElsewhere || activity.error) && (
-                <button className="ins-text" disabled={!ready} onClick={session.showRun}>
+                <button className="ws-inline" disabled={!ready} onClick={session.showRun}>
                   Show run
                 </button>
               )}
@@ -1329,21 +1562,22 @@ export function Conversation({ project, session, history = [], navigation, block
               {isSimulated(choice.model)
                 ? 'Simulation only · No real model response'
                 : destination(choice.model) + ' · 1 launch · Charges may apply'}
-              <span className="origin">· {choice.origin}</span>
+              <span>· {choice.origin}</span>
               {!choice.inherit && (
-                <button type="button" className="ins-text origin" onClick={choice.reset}>
+                <button type="button" className="ws-inline" onClick={choice.reset}>
                   Use defaults
                 </button>
               )}
               {choice.error && <span role="alert"> · {choice.error}</span>}
               {problem && <span role="alert"> · {problem}</span>}
-              {pending && <span> · Preparing preview…</span>}
+              {!working && !draft.question.trim() && <span> · Enter a question to send.</span>}
             </div>
           ) : (
             choice.choices.length > 0 && (
               <div className="ask-options quick-models">
                 {choice.choices.map((c) => (
                   <button
+                    className="ws-btn quiet compact"
                     key={c.value}
                     title={c.name}
                     onClick={() => {
@@ -1358,9 +1592,9 @@ export function Conversation({ project, session, history = [], navigation, block
               </div>
             )
           )}
-          <PriorQuotes draft={draft} history={history} turns={path} preview={preview} />
           {choice.model && (
             <Request
+              history={history}
               key={draft.id}
               draft={draft}
               patch={patch}
@@ -1369,50 +1603,34 @@ export function Conversation({ project, session, history = [], navigation, block
               turns={path}
               inspect={navigation?.runs}
               previous={previous}
+              back={() => composer.current?.focus({ preventScroll: true })}
               pending={pending}
-              problem={problem}
+              model={choice.model}
+              origin={choice.origin}
+              problem={
+                choice.error ||
+                problem ||
+                (needsFiles
+                  ? 'Reselect the changed or missing file before sending.'
+                  : mustReview
+                    ? 'Review the changed or missing project source first.'
+                    : undefined)
+              }
             />
-          )}
-          {!retrying && (
-            <div className="ask-options">
-              <button onClick={() => openPrompt()} disabled={!ready}>
-                Prompts
-              </button>
-              {choice.model && (
-                <button
-                  type="button"
-                  disabled={!canCompare}
-                  title="Review two independent requests with separate approvals"
-                  onClick={startComparison}
-                >
-                  Compare new answers
-                </button>
-              )}
-              <button disabled={!ready || !canManageDrafts} onClick={showParked}>
-                {alternatives.length
-                  ? 'Drafts · ' + alternatives.length + ' parked'
-                  : unsaved || !canManageDrafts
-                    ? 'Park draft'
-                    : hasSaved
-                      ? 'Drafts · ' + device.index?.here.length + ' saved'
-                      : 'Manage saved drafts'}
-              </button>
-              {(!choice.model || choice.error || problem || failedHere || isSimulated(choice.model)) && (
-                <button onClick={() => session.connect()}>Connect a model</button>
-              )}
-              <button disabled={!draft.question.trim() || needsFiles} onClick={() => show('copy')}>
-                Copy for my agent
-              </button>
-              <button disabled={needsFiles} onClick={() => show('paste')}>
-                Paste answer
-              </button>
-            </div>
           )}
           {fresh && !retrying && (
             <div className="ask-options start-options">
-              <button onClick={() => show('example')}>Try an example</button>
-              {!project && <button onClick={() => show('first')}>Ways to start</button>}
-              {create && <button onClick={create}>Create a project</button>}
+              <button className="ws-btn compact quiet" onClick={() => show('example')}>
+                <FlaskConical size={14} aria-hidden /> Try an example
+              </button>
+              <button className="ws-btn compact quiet" onClick={() => openPrompt()} disabled={!ready}>
+                Prompts
+              </button>
+              {!project && (
+                <button className="ws-btn compact quiet" onClick={() => show('first')}>
+                  Ways to start
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -1424,20 +1642,22 @@ export function Conversation({ project, session, history = [], navigation, block
           close={() => show(undefined)}
           insert={(text) => {
             if (prompt.draft !== draft.id || prompt.question !== draft.question || retrying) return
-            patch({
-              question: draft.question.slice(0, prompt.start) + text + draft.question.slice(prompt.end),
-            })
+            const question = draft.question.slice(0, prompt.start) + text + draft.question.slice(prompt.end)
+            patch({ question })
             show(undefined)
             const caret = prompt.start + text.length
-            requestAnimationFrame(() => {
-              composer.current?.focus({ preventScroll: true })
-              composer.current?.setSelectionRange(caret, caret)
+            focusPane(() => {
+              const field = composer.current
+              if (!field || field.dataset.draft !== prompt.draft || field.value !== question) return
+              field.focus({ preventScroll: true })
+              field.setSelectionRange(caret, caret)
             })
           }}
         />
       )}
       {dialog === 'parked' && (
         <ParkedDrafts
+          key={key}
           session={session}
           owner={key}
           focus={parkedFocus}
@@ -1446,7 +1666,7 @@ export function Conversation({ project, session, history = [], navigation, block
           record={project}
           destination={choice.model ? destination(choice.model) : ''}
           project={project?.title ?? 'New conversation'}
-          discussion={org?.names[thread] ?? discussion?.title ?? 'New question'}
+          discussion={scopeLabel}
           close={() => show(undefined)}
           replace={(next, fromDevice) => {
             const target = fromDevice && next.fork ? pid + '/' + next.id : key
@@ -1469,7 +1689,7 @@ export function Conversation({ project, session, history = [], navigation, block
             )
             refreshPreview()
             show(undefined)
-            requestAnimationFrame(() => composer.current?.focus())
+            focusPane(() => composer.current?.focus())
           }}
         />
       )}
@@ -1481,7 +1701,7 @@ export function Conversation({ project, session, history = [], navigation, block
           apply={(next) => {
             patch(next)
             stageQuote(undefined)
-            requestAnimationFrame(() => composer.current?.focus())
+            focusPane(() => composer.current?.focus())
           }}
         />
       )}
@@ -1496,7 +1716,7 @@ export function Conversation({ project, session, history = [], navigation, block
           open={show}
           close={() => {
             show(undefined)
-            requestAnimationFrame(() => composer.current?.focus())
+            focusPane(() => composer.current?.focus())
           }}
           setup={(provider) => {
             show(undefined)
@@ -1506,155 +1726,116 @@ export function Conversation({ project, session, history = [], navigation, block
       )}
       {dialog === 'pdf' && (
         <PdfReader
-          close={() => show(undefined)}
+          key={draft.id}
+          onlyQuestion={draft.onlyQuestion}
+          full={draft.excerpts.length >= 100}
+          close={closeMaterials}
           manual={editExcerpt}
           attach={({ excerpt, binding }, include) => {
+            if (!ready || retrying || memory.drafts.get(key) !== draft) {
+              releasePassages([binding])
+              return
+            }
             patch({
               excerpts: [...draft.excerpts, excerpt],
               pdfs: [...(draft.pdfs ?? []), binding],
               excluded: include ? draft.excluded : [...(draft.excluded ?? []), excerpt.id],
             })
-            show(undefined)
-            requestAnimationFrame(() => composer.current?.focus())
+            closeMaterials()
           }}
         />
       )}
       {dialog === 'attachments' && (
-        <Modal title="Bring existing work" close={() => show(undefined)}>
-          <div className="dialog-stack" ref={drop.attachments}>
-            <button className="ws-btn" onClick={() => void chooseFiles()}>
-              Choose text files
-            </button>
-            <button className="ws-btn" onClick={() => void chooseFiles(true)}>
-              Choose a research folder
-            </button>
-            <button className="ws-btn" onClick={() => show('pdf')}>
-              Read a PDF locally
-            </button>
-            <details>
-              <summary>Enter a file or folder path</summary>
-              <form
-                className="dialog-stack"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  const path = String(new FormData(e.currentTarget).get('path')).trim()
-                  if (path) void inspectFiles([path])
-                }}
-              >
-                <label className="ws-field">
-                  Local path
-                  <input required name="path" />
-                </label>
-                <button type="submit" className="ws-btn">
-                  Inspect selection
-                </button>
-              </form>
-            </details>
-            <button
-              className="ws-btn"
-              onClick={() => {
-                importText('')
-                show('import')
-              }}
-            >
-              Paste conversation or handoff
-            </button>
-            <p>
-              You can also drop files or a folder here. Nothing is sent until you review the selection and
-              press Send.
-            </p>
-          </div>
-        </Modal>
+        <Attachments
+          target={drop.attachments}
+          inspect={inspectFiles}
+          close={closeMaterials}
+          busy={inspecting}
+          error={inspectionIssue}
+          pdf={() => show('pdf')}
+          handoff={() => {
+            importText('')
+            show('import')
+          }}
+        />
       )}
       {dialog === 'files' && (
         <FileSelection
+          key={draft.id}
           rows={candidates}
-          manual={() => editExcerpt()}
-          close={() => show(undefined)}
+          onlyQuestion={draft.onlyQuestion}
+          available={100 - draft.excerpts.length}
+          manual={() =>
+            editExcerpt({
+              id: uid(),
+              title: 'PDF excerpt',
+              locator: 'Manual PDF transcription · Unverified',
+              text: '',
+            })
+          }
+          close={closeMaterials}
           attach={(picked) => {
+            if (!ready || retrying || memory.drafts.get(key) !== draft) return
             patch({
               excerpts: [...draft.excerpts, ...picked.map((p) => p.excerpt)],
               files: [...(draft.files ?? []), ...picked.map((p) => p.binding)],
-              excluded: [
-                ...(draft.excluded ?? []),
-                ...picked.filter((p) => !p.share).map((p) => p.excerpt.id),
-              ],
+              excluded: [...(draft.excluded ?? []), ...picked.filter((p) => !p.share).map((p) => p.excerpt.id)],
             })
-            show(undefined)
+            closeMaterials()
           }}
         />
       )}
       {dialog === 'readonly' && editing && (
-        <Modal title={editing.title} close={() => show(undefined)}>
-          <div className="dialog-stack">
-            <p>
-              {editing.locator} ·{' '}
-              {draft.needsFiles?.includes(editing.id)
-                ? 'File access expired'
-                : 'SHA-256 ' +
-                  (
-                    draft.files?.find((b) => b.id === editing.id) ??
-                    draft.pdfs?.find((b) => b.id === editing.id)
-                  )?.digest}
-            </p>
-            <div className="ws-quote">{editing.text}</div>
-            {(draft.needsFiles?.includes(editing.id) || draft.pdfs?.some((b) => b.id === editing.id)) && (
-              <>
-                <small>
-                  Confirm this as an unverified manual excerpt or remove it and select the original file
-                  again.
-                </small>
-                <button
-                  className="ws-btn"
-                  onClick={() => {
-                    releasePassages(draft.pdfs?.filter((b) => b.id === editing.id))
-                    patch({
-                      needsFiles: draft.needsFiles?.filter((id) => id !== editing.id),
-                      pdfs: draft.pdfs?.filter((b) => b.id !== editing.id),
-                      excerpts: draft.excerpts.map((e) => (e.id === editing.id ? asManual(e) : e)),
-                    })
-                    show(undefined)
-                  }}
-                >
-                  Use as manual excerpt
-                </button>
-              </>
-            )}
-          </div>
-        </Modal>
+        <StoredExcerpt
+          draft={draft}
+          excerpt={editing}
+          close={closeMaterials}
+          manual={() => {
+            releasePassages(draft.pdfs?.filter((b) => b.id === editing.id))
+            patch({
+              needsFiles: draft.needsFiles?.filter((id) => id !== editing.id),
+              pdfs: draft.pdfs?.filter((b) => b.id !== editing.id),
+              files: draft.files?.filter((b) => b.id !== editing.id),
+              excerpts: draft.excerpts.map((e) => (e.id === editing.id ? asManual(e) : e)),
+            })
+            closeMaterials()
+          }}
+        />
       )}
       {dialog === 'import' && (
         <BringWork
           initial={initial}
-          close={() => show(undefined)}
+          close={closeMaterials}
           busy={saving}
           error={error}
           save={(selection) =>
             void commit(async () => {
               const submission = { ...input(), ...selection }
-              saved(
-                await desktop.saveConversation(submission),
-                selection.id,
-                draft.question || draft.excerpts.length ? 'keep' : 'clear',
-              )
+              saved(await desktop.saveConversation(submission), selection.id, hasDraft(draft) ? 'keep' : 'clear')
             })
           }
         />
       )}
       {(dialog === 'copy' || dialog === 'paste') && (
         <ExternalExchange
+          key={draft.id}
           mode={dialog}
+          sourceNote={
+            draft.projectSources?.length && !draft.onlyQuestion && (!preview || mustReview)
+              ? 'Project sources are omitted because their current text has not been reviewed. Return to the question to check them.'
+              : undefined
+          }
           copiedRequest={memory.copied.get(key)}
-          check={(excerpts) => checkedCopies(draft, excerpts)}
+          check={(excerpts) => checkClipboard(draft, excerpts)}
           input={input()}
-          materials={preview?.record.materials ?? []}
+          materials={mustReview || draft.onlyQuestion ? [] : (preview?.record.materials ?? [])}
           excluded={draft.onlyQuestion ? draft.excerpts.map((e) => e.id) : draft.excluded}
-          close={() => show(undefined)}
+          close={closeMaterials}
           busy={saving}
           error={error}
           copied={(snapshot) => {
             memory.copied.set(key, snapshot)
-            show(undefined)
+            closeMaterials()
             announce('Copied. Use Paste answer to keep the exchange here.')
           }}
           save={(submission) =>
@@ -1663,14 +1844,20 @@ export function Conversation({ project, session, history = [], navigation, block
                 await desktop.saveConversation(submission),
                 submission.id,
                 (!!draft.question && draft.question !== submission.question) ||
+                  draft.projectSources?.some((id) => {
+                    const current = preview?.record.materials.find((m) => m.id === id && m.revision)
+                    return (
+                      !current ||
+                      !submission.excerpts.some(
+                        (e) =>
+                          e.title === current.title && e.text === current.text && e.locator === current.locator,
+                      )
+                    )
+                  }) ||
                   draft.excerpts.some(
                     (e) =>
                       !submission.excerpts.some(
-                        (s) =>
-                          s.id === e.id &&
-                          s.text === e.text &&
-                          s.title === e.title &&
-                          s.locator === e.locator,
+                        (s) => s.id === e.id && s.text === e.text && s.title === e.title && s.locator === e.locator,
                       ),
                   )
                   ? 'keep'
@@ -1689,9 +1876,9 @@ export function Conversation({ project, session, history = [], navigation, block
         />
       )}
       {dialog === 'excerpt' && editing && (
-        <Modal title="Paste an excerpt" close={() => (paste ? finishPaste(paste) : show(undefined))}>
+        <Modal title="Paste an excerpt" close={() => (paste ? finishPaste(paste) : closeMaterials())}>
           <form
-            className="dialog-stack"
+            className="dialog-stack material-box"
             data-unsubmitted={
               !!paste ||
               editing.text !== originalExcerpt.current?.text ||
@@ -1700,11 +1887,13 @@ export function Conversation({ project, session, history = [], navigation, block
             }
             onSubmit={(e) => {
               e.preventDefault()
-              if (excerptError || (paste && paste.draft !== draft.id)) return
+              if (excerptError || (paste && (paste.draft !== draft.id || paste.question !== draft.question))) return
               const excluded = (draft.excluded ?? []).filter((id) => id !== editing.id)
-              const label = 'Manual PDF transcription · Unverified'
+              const label = ['Manual PDF transcription · Unverified', 'Unverified manual copy'].find((prefix) =>
+                originalExcerpt.current?.locator.startsWith(prefix),
+              )
               const kept =
-                originalExcerpt.current?.locator.startsWith(label) && !editing.locator.startsWith(label)
+                label && !editing.locator.startsWith(label)
                   ? { ...editing, locator: label + (editing.locator ? ' · ' + editing.locator : '') }
                   : editing
               patch({
@@ -1717,56 +1906,66 @@ export function Conversation({ project, session, history = [], navigation, block
                 rememberPaste({ id: editing.id, paste })
                 setPaste(undefined)
               }
-              show(undefined)
+              closeMaterials()
             }}
           >
-            <label className="ws-field">
-              Excerpt name
-              <input
-                required
-                value={editing.title}
-                onChange={(e) => edit({ ...editing, title: e.target.value })}
-              />
-            </label>
-            <label className="ws-field">
-              Text
-              <textarea
-                rows={7}
-                data-focus
-                required
-                value={editing.text}
-                onChange={(e) => edit({ ...editing, text: e.target.value })}
-              />
-            </label>
-            <label className="ws-field">
-              Location (optional)
-              <input
-                placeholder="Page, equation or rows"
-                value={editing.locator}
-                onChange={(e) => edit({ ...editing, locator: e.target.value })}
-              />
-            </label>
-            {draft.onlyQuestion ? (
-              <small>Question alone is on. The excerpt will stay local.</small>
-            ) : (
-              <label className="ws-choice">
-                <input type="checkbox" checked={includeExcerpt} onChange={(e) => include(e.target.checked)} />
-                Include in this request
+            <div className="material-scroll dialog-stack">
+              <label className="ws-field">
+                Excerpt name
+                <input
+                  required
+                  value={editing.title}
+                  onChange={(e) => edit({ ...editing, title: e.target.value })}
+                />
               </label>
-            )}
-            {excerptError && <p role="alert">{excerptError}</p>}
-            <div className="ws-actions">
-              {paste && (
-                <button type="button" className="ws-btn" onClick={() => finishPaste(paste)}>
-                  Cancel paste
-                </button>
+              <label className="ws-field">
+                Text
+                <textarea
+                  rows={7}
+                  data-focus
+                  required
+                  value={editing.text}
+                  onChange={(e) => edit({ ...editing, text: e.target.value })}
+                />
+              </label>
+              <label className="ws-field">
+                Location (optional)
+                <input
+                  placeholder="Page, equation or rows"
+                  value={editing.locator}
+                  onChange={(e) => edit({ ...editing, locator: e.target.value })}
+                />
+              </label>
+              {draft.onlyQuestion ? (
+                <small>Question alone is on. The excerpt will stay local.</small>
+              ) : (
+                <label className="ws-choice">
+                  <input type="checkbox" checked={includeExcerpt} onChange={(e) => include(e.target.checked)} />
+                  Include in this request
+                </label>
               )}
-              <button
-                className="ws-btn primary"
-                disabled={!editing.title.trim() || !editing.text.trim() || !!excerptError}
-              >
-                Keep excerpt
-              </button>
+            </div>
+            <div className="material-footer">
+              {excerptError && <p role="alert">{excerptError}</p>}
+              <div className="ws-actions">
+                <small>{bytes(editing.text).toLocaleString()} UTF-8 bytes</small>
+                {!paste && (
+                  <button className="ws-btn" type="button" onClick={closeMaterials}>
+                    Cancel
+                  </button>
+                )}
+                {paste && (
+                  <button type="button" className="ws-btn" onClick={() => finishPaste(paste)}>
+                    Cancel paste
+                  </button>
+                )}
+                <button
+                  className="ws-btn primary"
+                  disabled={!editing.title.trim() || !editing.text.trim() || !!excerptError}
+                >
+                  Keep excerpt
+                </button>
+              </div>
             </div>
           </form>
         </Modal>
@@ -1805,9 +2004,7 @@ export function Conversation({ project, session, history = [], navigation, block
                 name="name"
                 defaultValue={project.title}
                 onChange={(event) => {
-                  event.currentTarget.dataset.unsubmitted = String(
-                    event.currentTarget.value !== project.title,
-                  )
+                  event.currentTarget.dataset.unsubmitted = String(event.currentTarget.value !== project.title)
                 }}
               />
             </label>

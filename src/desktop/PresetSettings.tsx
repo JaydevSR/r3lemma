@@ -30,7 +30,7 @@ export function DisplayChanges({ before, after }: { before: Display; after: Disp
   return (
     <dl className="display-diff">
       {(Object.keys(was) as (keyof typeof was)[]).map((key) => (
-        <div key={key}>
+        <div key={key} data-changed={was[key] !== now[key] || undefined}>
           <dt>{key}</dt>
           <dd>
             {was[key] !== now[key] && <>{was[key]} → </>}
@@ -132,6 +132,7 @@ export function PresetSettings() {
               : 'High contrast and extra room for tables and project folders.'}{' '}
         Drafts, model settings and shortcuts stay as they are.
       </small>
+      <DisplayChanges before={current} after={selected.values} />
       <div className="ws-actions">
         <button
           ref={trigger}
@@ -154,7 +155,6 @@ export function PresetSettings() {
         </button>
       </div>
       {preview && <strong role="status">Previewing {picked} in this window</strong>}
-      <DisplayChanges before={current} after={selected.values} />
       <button className="ws-btn" onClick={() => apply(standard)}>
         Reset display to defaults
       </button>
@@ -297,8 +297,8 @@ function Transfer({
     <div className="dialog-stack">
       <strong>{writing ? 'Export one display preset' : 'Import one display preset'}</strong>
       <small>
-        Version 1 · Local JSON up to 4 KiB. Only the name and display choices travel. Check that the name is
-        safe to share.
+        Version 1 · Local JSON up to 4 KiB. Only the name and display choices travel. Check that the name is safe to
+        share.
       </small>
       <fieldset className="dialog-stack" disabled={busy}>
         <label className="ws-field">
@@ -351,6 +351,7 @@ function Transfer({
         )}
         {writing ? (
           <>
+            <DisplayChanges before={current} after={preset.values} />
             <pre className="ws-quote" tabIndex={0}>
               {JSON.stringify({ version: 1, name: title, values: preset.values }, null, 2)}
             </pre>
@@ -373,7 +374,11 @@ function Transfer({
               <DisplayChanges before={current} after={loaded.values} />
               {builtin && <small>Built-in names are reserved. Choose another name to save a copy.</small>}
               {conflict && (
-                <small>This name already exists. Replace the personal preset or choose another name.</small>
+                <>
+                  <small>This name already exists. Replace the personal preset or choose another name.</small>
+                  <strong>Changes to the saved copy</strong>
+                  <DisplayChanges before={conflict.values} after={loaded.values} />
+                </>
               )}
               <div className="ws-actions">
                 <button className="ws-btn" onClick={() => view(preview ? undefined : loaded.values)}>

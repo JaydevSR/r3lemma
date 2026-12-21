@@ -91,9 +91,7 @@ export function answerTables(text: string): Report {
     if (
       !rows ||
       source.includes('\0') ||
-      rows.some((row) =>
-        row.some((cell) => /^(?:\.\.\.|…|\[(?:truncated|omitted|\.\.\.|…)\])$/i.test(cell.trim())),
-      )
+      rows.some((row) => row.some((cell) => /^(?:\.\.\.|…|\[(?:truncated|omitted|\.\.\.|…)\])$/i.test(cell.trim())))
     ) {
       const first = source.split(/\r\n|\n|\r/, 1)[0]
       if (
@@ -122,17 +120,14 @@ function encodeCell(value: string) {
 
 export function exportCsv(table: AnswerTable, header: HeaderMode, mode: FormulaMode) {
   const flags: string[] = []
-  const rows = header === 'omit' ? table.rows.slice(1) : table.rows
-  const text = rows
-    .map((row, i) =>
-      row
-        .map((raw, j) => {
-          const flagged = /^[\t\r\n]|^[\s\u0000-\u001f\ufeff]*[=+\-@＝＋－＠]/.test(raw)
-          if (flagged) flags.push('R' + (i + 1) + 'C' + (j + 1))
-          return encodeCell(flagged && mode === 'prefix' ? "'" + raw : raw)
-        })
-        .join(','),
-    )
-    .join('\n')
-  return { text, flags, count: rows.length, columns: rows[0].length }
+  const included = header === 'omit' ? table.rows.slice(1) : table.rows
+  const rows = included.map((row, i) =>
+    row.map((raw, j) => {
+      const flagged = /^[\t\r\n]|^[\s\u0000-\u001f\ufeff]*[=+\-@＝＋－＠]/.test(raw)
+      if (flagged) flags.push('R' + (i + 1) + 'C' + (j + 1))
+      return flagged && mode === 'prefix' ? "'" + raw : raw
+    }),
+  )
+  const text = rows.map((row) => row.map(encodeCell).join(',')).join('\n')
+  return { text, rows, flags, count: rows.length, columns: rows[0].length }
 }

@@ -1,0 +1,406 @@
+.kg-graph {
+  --kg-pad: var(--lp-6);
+  color: var(--lp-ink);
+  background: var(--lp-paper);
+  font: var(--lp-ui);
+}
+.kg-graph .kg-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--lp-2);
+  padding: var(--lp-5) var(--kg-pad) var(--lp-3);
+}
+.kg-graph .kg-search {
+  flex: 0 1 276px;
+  min-width: 10rem;
+}
+.kg-type-strip,
+.kg-filters,
+.kg-filters button,
+.kg-body,
+.kg-relations-head,
+.kg-relation {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+.kg-type-strip {
+  gap: var(--lp-3);
+  padding: 0 var(--kg-pad) var(--lp-2);
+  border-bottom: 1px solid var(--lp-line);
+}
+.kg-filters {
+  overflow: auto;
+  scrollbar-width: thin;
+  gap: var(--lp-1);
+  margin-left: calc(-1 * var(--lp-2));
+}
+.kg-filters button {
+  gap: var(--lp-1);
+  font: var(--lp-medium) var(--lp-label);
+  color: var(--lp-ink);
+  min-height: var(--lp-control);
+  padding: var(--lp-1) var(--lp-2);
+  border-radius: var(--lp-radius-sm);
+  white-space: nowrap;
+  flex: none;
+}
+.kg-filters button:focus-visible {
+  outline-offset: -2px;
+}
+.kg-filters button b {
+  font: var(--lp-meta);
+  color: var(--lp-muted);
+  font-variant-numeric: tabular-nums;
+}
+.kg-filters button svg,
+.kg-caption svg:first-child {
+  color: var(--kg-color, var(--lp-secondary));
+}
+.kg-filters button[aria-pressed='false'] {
+  color: var(--lp-muted);
+  text-decoration: line-through;
+  background: var(--lp-surface);
+}
+.kg-filters button:hover {
+  background: var(--lp-hover);
+}
+.kg-type-strip .kg-clear {
+  flex: none;
+  margin-left: auto;
+  color: var(--lp-accent);
+}
+.kg-body {
+  flex: 1;
+  align-items: stretch;
+  min-height: 0;
+}
+.kg-viewport:focus-visible {
+  outline-offset: -3px;
+}
+.kg-world {
+  width: 0;
+  height: 0;
+}
+.kg-lines {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+.kg-lines path {
+  stroke: var(--lp-edge);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.kg-lines .kg-over path {
+  stroke: var(--lp-ink);
+}
+.kg-direct path {
+  stroke: var(--lp-accent);
+  stroke-width: 1.8;
+}
+.kg-lines text {
+  font: var(--lp-medium) var(--lp-meta);
+  fill: var(--lp-accent);
+  stroke: var(--lp-surface);
+  stroke-width: 6px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.kg-point {
+  position: absolute;
+  width: 148px;
+  margin: -22px 0 0 -74px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--lp-1);
+  text-align: center;
+}
+@media (pointer: coarse) {
+  /* Reserve the full two-line caption even for short labels. Each slot
+     is 113px high, so adjacent targets stay separate through zoom. */
+  .kg-point {
+    min-height: 88px;
+  }
+}
+.kg-point i {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--kg-color, var(--lp-secondary));
+  background: var(--lp-paper);
+  border: 1px solid var(--lp-edge);
+  border-radius: 50%;
+  transition:
+    background-color var(--lp-response) ease-out,
+    border-color var(--lp-response) ease-out;
+}
+/* Keep the small moving glyphs separate from the edges and captions.
+   Rasterizing their repeated strokes into the scaled world can stall the
+   first diagram frame in WebView2. Limit this hint to 64 icons at startup. */
+.kg-world[data-preparing] .kg-point:nth-of-type(-n + 64) i svg {
+  will-change: transform;
+}
+.kg-point span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  font: var(--lp-medium) var(--lp-label);
+  background: var(--lp-paper);
+  color: var(--lp-ink);
+  padding-inline: var(--lp-1);
+  border-radius: var(--lp-radius-xs);
+}
+.kg-point.kg-dim span {
+  color: var(--lp-muted);
+}
+.kg-point[aria-current] i {
+  border: 2px solid var(--lp-accent);
+  background: var(--lp-selected);
+}
+.kg-point[aria-current] span {
+  color: var(--lp-accent);
+  font-weight: var(--lp-strong);
+}
+.kg-point:hover i {
+  background: var(--lp-hover);
+  border-color: var(--lp-ink);
+}
+.kg-point:focus-visible {
+  outline: none;
+}
+.kg-point:focus-visible i {
+  outline: var(--lp-ring) dashed var(--lp-focus);
+  outline-offset: 3px;
+}
+.kg-viewport[data-moving] .kg-point {
+  pointer-events: none;
+}
+.kg-relations {
+  display: flex;
+  flex-direction: column;
+  width: clamp(240px, 30%, 324px);
+  border-left: 1px solid var(--lp-line);
+  background: var(--lp-paper);
+  overflow-wrap: anywhere;
+}
+.kg-relations-head {
+  gap: var(--lp-2);
+  justify-content: space-between;
+  padding: var(--lp-3) var(--lp-4);
+}
+.kg-relations-head h2 {
+  margin: 0;
+  font: var(--lp-strong) var(--lp-ui);
+  max-height: 4lh;
+  overflow: auto;
+}
+.kg-relations .kg-records {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.kg-records p {
+  font: var(--lp-label);
+  margin: var(--lp-4);
+  color: var(--lp-secondary);
+}
+.kg-relation {
+  width: 100%;
+  border-top: 1px solid var(--lp-line);
+  gap: var(--lp-3);
+  padding: var(--lp-3) var(--lp-4);
+  align-items: flex-start;
+}
+.kg-relation svg {
+  color: var(--lp-accent);
+}
+.kg-relation span {
+  display: grid;
+  min-width: 0;
+  gap: var(--lp-1);
+}
+.kg-relation strong {
+  font: var(--lp-medium) var(--lp-ui);
+}
+.kg-relation:hover {
+  background: var(--lp-hover);
+}
+.kg-relation:focus-visible {
+  outline-offset: -3px;
+}
+.kg-foot .map-path svg:last-of-type {
+  width: 14px;
+}
+.kg-foot .kg-near {
+  padding-inline: var(--lp-2);
+}
+@container map (max-width:760px) {
+  .kg-graph .kg-bar {
+    padding: var(--lp-3);
+    gap: var(--lp-2);
+  }
+  .kg-graph .kg-bar .ws-btn {
+    padding-inline: var(--lp-2);
+    gap: var(--lp-1);
+  }
+  .kg-heading h1 {
+    font: var(--lp-strong) var(--lp-heading);
+  }
+  .kg-graph .kg-search {
+    flex: 0 1 200px;
+    min-width: 8rem;
+  }
+  .kg-type-strip {
+    padding-inline: var(--lp-3);
+  }
+  .kg-filters button {
+    padding-inline: var(--lp-1);
+  }
+  .kg-filters {
+    margin-left: calc(-1 * var(--lp-1));
+  }
+  .kg-body {
+    flex-direction: column;
+  }
+  .kg-relations {
+    flex-direction: row;
+    width: auto;
+    max-height: clamp(84px, 22dvh, 152px);
+    border-left: none;
+    border-top: 1px solid var(--lp-line);
+  }
+  .kg-relations-head {
+    align-items: start;
+    gap: var(--lp-1);
+    padding: var(--lp-2);
+    width: 38%;
+    overflow: auto;
+  }
+  .kg-relations-head h2 {
+    max-height: unset;
+    font: var(--lp-strong) var(--lp-label);
+  }
+  .kg-relations .kg-records {
+    flex: 1;
+    border-left: 1px solid var(--lp-line);
+  }
+  .kg-relation {
+    padding: var(--lp-2);
+    gap: var(--lp-2);
+  }
+  .kg-relation:first-child {
+    border-top: none;
+  }
+}
+@container map (max-width:570px) {
+  .kg-graph .kg-bar {
+    flex-wrap: wrap;
+  }
+  .kg-heading {
+    flex-basis: 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--lp-2);
+    flex-direction: row-reverse;
+    justify-content: space-between;
+  }
+  .kg-graph .kg-search {
+    flex: 1;
+    min-width: 0;
+  }
+  .kg-graph .kg-bar .ws-btn {
+    min-width: 0;
+    padding-inline: var(--lp-1);
+  }
+  .kg-graph .kg-bar .ws-btn svg {
+    display: none;
+  }
+}
+@container map (max-width:420px) {
+  .kg-graph .kg-bar {
+    column-gap: var(--lp-1);
+  }
+  .kg-graph .kg-search {
+    padding-inline: var(--lp-1);
+    gap: var(--lp-1);
+  }
+  .kg-graph .kg-search > svg {
+    display: none;
+  }
+  .kg-type-strip {
+    gap: var(--lp-1);
+  }
+  .kg-filters button {
+    gap: var(--lp-1);
+  }
+  .kg-graph .kg-foot {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .kg-foot .map-path {
+    grid-column: 1/-1;
+  }
+  .kg-foot .map-actions {
+    grid-column: 1;
+    gap: 0;
+    flex-wrap: nowrap;
+  }
+  .kg-foot .map-actions svg {
+    display: none;
+  }
+  .kg-foot .map-actions .ws-btn {
+    padding-inline: var(--lp-1);
+  }
+  .kg-foot .map-tools {
+    grid-column: 2;
+    grid-row: auto;
+  }
+}
+@container map (max-width:365px) {
+  .kg-graph .kg-foot {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kg-foot .map-tools {
+    grid-column: 1;
+  }
+  .kg-foot .map-actions {
+    justify-content: start;
+    gap: var(--lp-4);
+  }
+  .kg-foot .map-actions svg {
+    display: block;
+  }
+}
+@media (forced-colors: active) {
+  .kg-lines path {
+    stroke: CanvasText;
+  }
+  .kg-lines .kg-direct path {
+    stroke: Highlight;
+    stroke-width: 2;
+  }
+  .kg-lines text {
+    fill: CanvasText;
+    stroke: Canvas;
+  }
+  .kg-point[aria-current] i {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+  .kg-point:focus-visible i {
+    outline: 2px dashed CanvasText;
+    outline-offset: 4px;
+  }
+}

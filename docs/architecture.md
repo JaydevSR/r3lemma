@@ -1,6 +1,16 @@
 # Desktop research workspace
 
-The [v0.3.0 desktop app](releases/v0.3.0.md) uses a [typed client](../src/platform/desktop.ts) and [Tauri commands](../src-tauri/src/main.rs) for project storage, import, backup, restore, search and supervised work. Both apps use React, TypeScript, Vite and the same tree, graph, reference library and inspector. The browser prototype still uses the [HTTP client](../src/platform/http.ts), a local Node server and JSON files.
+The [v0.4.0 desktop app](releases/v0.4.0.md) uses a [typed client](../src/platform/desktop.ts) and [Tauri commands](../src-tauri/src/main.rs) for project storage, import, backup, restore, search and supervised work. Both apps use React, TypeScript, Vite and the same tree, graph, reference library and inspector. The browser prototype still uses the [HTTP client](../src/platform/http.ts), a local Node server and JSON files.
+
+## Two hosts, one interface
+
+[The build](../vite.config.mjs) compiles [startup](../src/start.tsx) separately for each host. The server serves `dist/`. Tauri embeds `src-tauri/target/webview/`. The module check rejects imports from the other host, tests and design tooling. A same-origin [appearance script](../src/boot.ts) applies validated local preferences before React starts. Its [parser](../src/preferences.ts) also handles older display preferences.
+
+[Lapis](../src/lapis.css) defines the surfaces, text, controls, type, spacing and timing. [Shared controls](../src/controls.css) use those roles across views. Reading measure and size change independently of the controls. [Motion](../src/motion.ts) respects reduced motion and keyboard input, cancels travel in progress and leaves final geometry to the component. Map dragging, caret restoration and text selection follow direct input. The [tree and graph camera](../src/mapCamera.ts) transforms the drawing while keeping navigation controls at their original size.
+
+[Reading positions](../src/conversation/readingPosition.ts) identify the original passage and its position in the viewport. The [inspector](../src/inspectorPosition.ts) keeps separate offsets for its tabs. These window-local positions do not edit project text. [Review reminders](../src/desktop/inboxState.ts) use device-local keys derived from the concern and its current review state. Review decisions remain part of the project.
+
+The [browser client](../src/platform/http.ts) retains unsaved edits if a write fails. A revision conflict stops automatic writes. Users can export the current project or workspace and explicitly reload the server copy. The client validates the incoming workspace before replacing the local one.
 
 ## Desktop controls and device preferences
 
@@ -72,6 +82,8 @@ Promotion recomputes the comparison in the same transaction that creates the fin
 
 Starting work consumes the saved approval in the same transaction. Stop checks the active project and run, clears its pending reply and distinguishes an interrupted call from later assignments that never started. History treats a working record without a live owner as interrupted, including on read-only projects. A retry has a separate preview bound to the original run ID and the selected unfinished task IDs. Only those marked tasks enter the new plan. The previous results stay available for promotion.
 
+A [paused comparison](../src/conversation/FreshComparison.tsx) keeps the first result and its plan in memory for the current window. The [native comparison handler](../src-tauri/src/storage/runs/chat/comparison.rs) withdraws the second request’s approval. Resuming requires another preview and explicit approval. A revision, destination or source change can prevent the second call.
+
 ## Assignment and usage records
 
 The machine registry stores [role preferences](../src-tauri/src/storage/roles.rs) separately from favorites. Project overrides use the local project identity. Preview and launch resolve inherited roles again. An in-app CLI account change rotates an opaque value in the registry, invalidating pending approvals for that destination without storing account names.
@@ -91,6 +103,8 @@ An item can carry a claim, assumptions, limits and a list of confirmed inputs. E
 The [impact calculation](../src/impact.ts) starts with each difference, pinned file mismatch or objection. It follows confirmed inputs in reverse, retaining separate routes and stopping on cycles. Quotes identify passages. [Decisions](../src/decisions.ts) refer to the wording and support under review, so a status change or adding a note does not invalidate a decision. A sign-off covers a specific set of decisions. A new review can reopen the issue.
 
 The [offline handoff](../src-tauri/src/storage/handoff.rs) renders escaped text with no active content. Saving checks the project revision and exact HTML against the preview and writes a new file without replacing an existing one.
+
+[Presentation](../src/desktop/Presentation.tsx) covers the workspace before checking the reviewed HTML against a second render. Only verified text is displayed. The rest of the window remains hidden and inert on failure or a background update. [Offline review](../src-tauri/src/storage/handoff.rs) embeds the same [finding styles](../src/desktop/finding.css) in a standalone file. Saving always requires a separate action.
 
 ## What belongs where
 

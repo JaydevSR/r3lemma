@@ -5,6 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium } from 'playwright-core'
 import { createApp } from '../server/index.mjs'
+import { browserRecovery } from './browser-recovery.mjs'
+import { inspectTree, inspectGraph } from './map-geometry.mjs'
 
 // A real browser and local API, isolated storage, and no access to the actual model runner.
 const folder = path.resolve(os.tmpdir())
@@ -65,7 +67,8 @@ try {
       ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE }
       : { channel: 'msedge' },
   )
-  page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  page = await context.newPage()
   page.setDefaultTimeout(3800)
   page.on('pageerror', (e) => errors.push(String(e)))
   const button = (name, where = page) => where.getByRole('button', { name, exact: true })
@@ -74,7 +77,17 @@ try {
   const modal = page.locator('dialog[open]')
   const inspector = page.locator('.ins-modal')
   const active = page.locator('.node-main[aria-current="true"] strong')
-  await page.goto('http://127.0.0.1:' + app.address().port)
+  const server = 'http://127.0.0.1:' + app.address().port
+  const external = []
+  page.context().on('request', (req) => {
+    // Edge renders its own downloads panel after an export. Its icon requests are internal.
+    if (
+      !req.url().startsWith(server + '/') &&
+      !['data:', 'blob:', 'edge:', 'chrome:'].includes(new URL(req.url()).protocol)
+    )
+      external.push(req.url())
+  })
+  await page.goto(server)
   await active.waitFor()
   assert.equal(await active.innerText(), 'Finite-size effects')
   // The desktop menu and reload restrictions belong to the Tauri window only.
@@ -104,11 +117,38 @@ try {
   await inspector.waitFor()
   assert.equal(await inspector.getAttribute('aria-label'), 'Sources of variation')
   await capture('node')
+  const historyOf = async () => (await state())[0].items.find((i) => i.id === 'effects').history
+  const oldHistory = await historyOf()
+  await button('Edit node').click()
+  const objective = inspector.locator('textarea[name=objective]')
+  await objective.fill('Unsubmitted objective')
+  await button('History', inspector).click()
+  await button('Overview', inspector).click()
+  assert.equal(await objective.inputValue(), 'Unsubmitted objective')
+  await objective.press('Escape')
+  await modal.getByRole('button', { name: 'Keep editing' }).click()
+  assert.ok(await objective.evaluate((el) => document.activeElement === el))
+  await press('Escape')
+  await button('Discard edits', modal).click()
+  await inspector.locator('.ins-pane[inert]').waitFor({ state: 'attached' })
+  assert.deepEqual(await historyOf(), oldHistory)
+  await page.route(
+    '**/api/projects',
+    (route) => route.fulfill({ status: 503, json: { error: 'Could not save this comment.' } }),
+    { times: 1 },
+  )
   await button('Comment on Current understanding · line 2').click()
-  await page
-    .locator('textarea[name=comment]')
-    .fill('State that the calculation is limited to these endpoints.')
+  await page.locator('textarea[name=comment]').fill('State that the calculation is limited to these endpoints.')
   await button('Add instruction').click()
+  const issue = inspector.getByRole('alert')
+  await issue.getByText(/Could not save this comment/).waitFor()
+  assert.deepEqual(await historyOf(), oldHistory)
+  await button('Comments', inspector).click()
+  await inspector.getByText('State that the calculation is limited to these endpoints.').waitFor()
+  await button('Retry save', issue).click()
+  await saved()
+  assert.equal((await historyOf()).length, oldHistory.length + 1)
+  await button('Overview', inspector).click()
   await button('Add comment').first().click()
   await button('Information').click()
   await page.locator('textarea[name=comment]').fill('Keep five decimal places.')
@@ -134,7 +174,11 @@ try {
   await button('Close node').click()
   await page.locator('.batch').click()
   await page.getByLabel('Worker 1 provider').selectOption('claude')
-  await page.getByLabel('Orchestrator instructions').fill('Use the available quota for one task only.')
+  const instructions = page.getByLabel('Orchestrator instructions')
+  await instructions.fill('Use the available quota for one task only.')
+  const instructionsBox = await instructions.boundingBox()
+  const footer = await modal.locator('.browser-footer').boundingBox()
+  assert.ok(instructionsBox.y + instructionsBox.height <= footer.y + 1, JSON.stringify({ instructionsBox, footer }))
   await capture('batch')
   // An unsaved depth change must block dispatch. A corrected save should then allow one launch.
   await saved()
@@ -149,8 +193,9 @@ try {
   )
   const batchDepth = modal.getByLabel('Depth for Verify the two differences')
   await batchDepth.selectOption('Quick assessment')
-  await button('Start batch', modal).click()
   await modal.getByText('Test save failed.').waitFor()
+  assert.ok(await button('Start batch', modal).isDisabled())
+  await modal.getByLabel('Orchestrator model').press('Enter')
   assert.equal(requests.length, 1)
   await batchDepth.selectOption('Detailed analysis')
   await saved()
@@ -182,6 +227,7 @@ try {
   await button('Knowledge graph').click()
   await page.locator('.kg-point').first().waitFor()
   await capture('graph')
+  await inspectGraph(page)
   await press('ArrowRight')
   await press('Enter')
   await inspector.waitFor()
@@ -262,9 +308,107 @@ try {
   await active.waitFor()
   await capture('mobile')
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+  for (const scale of [0.68, 0.9, 1, 1.75]) await inspectTree(page, scale)
+  const device = await page.context().newCDPSession(page)
+  await device.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 })
+  assert.equal(await page.evaluate(() => matchMedia('(pointer:coarse)').matches), true)
+  const touch = async (name, where = page.locator('.tree-footer')) => {
+    const target = button(name, where)
+    await target.scrollIntoViewIfNeeded()
+    const rect = await target.boundingBox()
+    assert.ok(rect.height >= 43.9 && rect.width >= 43.9, name + ' measured ' + rect.width + '×' + rect.height)
+    await device.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }],
+    })
+    await device.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    for (const scale of [0.68, 0.9]) await inspectTree(page, scale, true)
+    await touch('Collapse')
+    await button('Expand').waitFor()
+    await touch('Expand')
+    await button('Collapse').waitFor()
+    await touch('Add section')
+    await modal.locator('input[name=title]').waitFor()
+    await press('Escape')
+  }
+  await touch('Open')
+  await inspector.waitFor()
+  await touch('Comment on Objective', inspector)
+  await inspector.locator('.ins-pane textarea[name=comment]:focus').waitFor()
+  await inspector.locator('.ins-document[inert]').waitFor({ state: 'attached' })
+  await touch('Close side panel', inspector)
+  await inspector.locator('.ins-pane[inert]').waitFor({ state: 'attached' })
+  await touch('Close node', inspector)
+  await inspector.waitFor({ state: 'hidden' })
+  await touch('Knowledge graph', page.locator('.views'))
+  const graph = page.locator('.kg-graph')
+  await graph.locator('.kg-caption select').selectOption('finding')
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    await touch('Direct links', graph)
+    await graph.locator('.kg-relations').waitFor()
+    await touch('Fit graph', graph)
+    await capture('mobile-graph-' + width)
+    const overview = await inspectGraph(page, true)
+    assert.ok(overview.edges > 1 && overview.nodes > 1)
+    await touch('Direct links', graph)
+    await graph.locator('.kg-relations').waitFor({ state: 'hidden' })
+  }
+  await touch('References', page.locator('.views'))
+  const library = page.locator('.kg-library')
+  await library.getByRole('heading', { name: 'References', level: 1 }).waitFor()
+  const ref = library.locator('[data-id=ref1]')
+  await touch('Show usage for Full factorial designs', ref)
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    const searchBox = await library.locator('.kg-search input').boundingBox()
+    assert.ok(searchBox.width >= 44 && searchBox.height >= 44, JSON.stringify(searchBox))
+    await capture('mobile-references-' + width)
+    const failures = await ref.evaluate((article) => {
+      const rects = [...article.querySelectorAll('button,a')].map((el) => el.getBoundingClientRect())
+      return rects
+        .filter(
+          (a, i) =>
+            a.width < 43.9 ||
+            a.height < 43.9 ||
+            a.x < 0 ||
+            a.right > innerWidth + 1 ||
+            rects
+              .slice(i + 1)
+              .some(
+                (b) =>
+                  Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+                  Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1,
+              ),
+        )
+        .map((r) => [r.x, r.y, r.width, r.height])
+    })
+    assert.deepEqual(failures, [])
+  }
+  const cited = ref.locator('.kg-usage-row').filter({ hasText: 'Table 3.2' })
+  const address = page.url()
+  await cited.press('Enter')
+  await inspector.getByRole('heading', { name: 'Controlled runs', exact: true }).waitFor()
+  await press('Escape')
+  await ref.locator('.kg-usage-row:focus').filter({ hasText: 'Table 3.2' }).waitFor()
+  assert.equal(page.url(), address)
+  assert.equal(page.context().pages().length, 1)
+  await press('Escape')
+  await ref.locator('.kg-book:focus').waitFor()
+  await touch('Project tree', page.locator('.views'))
+  await device.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+  await device.detach()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.locator('.tree-map').focus()
   await press('Enter')
   await inspector.waitFor()
   await capture('mobile-node')
+  await button('Close node', inspector).press('Enter')
+  await browserRecovery(page, capture, state)
+  assert.deepEqual(external, [])
   assert.deepEqual(errors, [])
   assert.equal(requests.length, 3)
   console.log(

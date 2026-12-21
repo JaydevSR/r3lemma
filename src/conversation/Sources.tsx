@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Match, SearchField, useResults } from '../Find'
 import { Modal } from '../Dialogs'
 import type { Item } from '../model'
 import type { Project } from '../platform/desktop'
@@ -54,64 +55,58 @@ export function SourcePicker({
   close: () => void
 }) {
   const [query, filter] = useState('')
-  const [index, select] = useState(0)
   const rows = sourceOptions(project, query)
+  const results = useResults(rows.length, (i) => choose(rows[i].id), query)
   const enabled = mentions.useValue()
   const [error, warn] = useState('')
   return (
     <Modal title="Add source" close={close}>
-      <div className="dialog-stack">
-        <small>
-          Choose a project record for question context. Citations and confirmed evidence are separate.
-        </small>
-        <input
-          data-focus
-          aria-label="Find source"
-          placeholder="Title, author, type, DOI or locator…"
-          value={query}
-          onChange={(e) => {
-            filter(e.target.value)
-            select(0)
-          }}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || !rows.length) return
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-              e.preventDefault()
-              const next = (index + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length
-              select(next)
-              e.currentTarget.parentElement
-                ?.querySelectorAll('[data-source]')
-                [next]?.scrollIntoView({ block: 'nearest' })
-            }
-            if (e.key === 'Enter' && !e.repeat && rows[index]) {
-              e.preventDefault()
-              choose(rows[index].id)
-            }
-          }}
-        />
-        <div className="ws-find-list">
+      <div className="dialog-stack material-box source-library">
+        <div className="source-query">
+          <SearchField
+            results={results}
+            label="Find source"
+            query={query}
+            change={filter}
+            hint="Title, author, type, DOI or locator…"
+          />
+          <small role="status">
+            {rows.length
+              ? rows.length + (rows.length === 1 ? ' project source' : ' project sources')
+              : 'No project sources match.'}
+          </small>
+        </div>
+        <div {...results.list} aria-label={rows.length ? 'Project sources' : undefined} className="ws-find-list">
           {rows.map(({ id, label, detail }, i) => (
             <button
               key={id}
+              {...results.option(i)}
               data-source={id}
-              className={index === i ? 'is-active' : ''}
-              onClick={() => choose(id)}
+              aria-current={draft.projectSources?.includes(id) ? 'true' : undefined}
             >
               <strong>
-                {label}
+                <Match text={label} query={query} />
                 {draft.projectSources?.includes(id) && ' · Selected'}
               </strong>
-              <small>{detail}</small>
+              <small>
+                <Match text={detail} query={query} />
+              </small>
             </button>
           ))}
-          {!rows.length && <p>No project sources match.</p>}
         </div>
-        <label className="ws-choice">
-          <input type="checkbox" checked={enabled} onChange={(e) => warn(mentions.save(e.target.checked))} />
-          Suggest project sources as I type @ after a word
-        </label>
-        <small>Try “Read @table”. Use an arrow and Enter to choose, or Escape to keep the text.</small>
-        {error && <p role="alert">{error}</p>}
+        <div className="material-footer">
+          <p>
+            {draft.onlyQuestion
+              ? 'Question alone is on. The source stays local.'
+              : 'Add context for this question. A selected record is separate from a citation or confirmed evidence.'}
+          </p>
+          <label className="ws-choice">
+            <input type="checkbox" checked={enabled} onChange={(e) => warn(mentions.save(e.target.checked))} />
+            Suggest project sources as I type @ after a word
+          </label>
+          <small>Try “Read @table”. Use an arrow and Enter to choose, or Escape to keep the text.</small>
+          {error && <p role="alert">{error}</p>}
+        </div>
       </div>
     </Modal>
   )

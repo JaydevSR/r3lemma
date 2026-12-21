@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useDeferredValue, useState } from 'react'
+import { displayTime } from '../displayTime'
 import { Modal } from '../Dialogs'
 import { locateQuote, readable } from '../impact'
 import { progress } from '../decisions'
@@ -6,23 +7,26 @@ import { assessment } from '../review'
 import type { Item } from '../model'
 import type { Suggestion } from './types'
 import { labels, type Action } from './ResearchActions'
-import { changeText, kept, replaceOnce } from './passages'
+import { changeText, keptForAnswer, replaceOnce } from './passages'
 import { useLocalEdit, type Context } from './useLocalEdit'
-import { CompareConcern } from '../EvidenceComparison'
+import { CompareConcern, EvidenceComparison } from '../EvidenceComparison'
 
 export function SavedPassages({ c, correct }: { c: Context; correct: (source: Item) => void }) {
   const doc = c.project.document
-  const passages = kept(doc, c.turn.id)
+  const passages = keptForAnswer(doc, c.turn.id, c.run?.id)
   return (
     <>
       {passages.map(({ passage, item }) => {
         const support = assessment(item).inputs.filter((i) => passage.dependencies.includes(i.id))
+        const origin = {
+          turnId: c.turn.id,
+          quote: passage.quote,
+          runId: passage.runId,
+          anchor: c.session.memory.keptOrigins.get(c.project.id + '/' + passage.id),
+        }
         return (
           <section className="kept" key={passage.id}>
-            <button
-              className="inline-link"
-              onClick={() => c.navigation.open(item.id, { turnId: c.turn.id, quote: passage.quote })}
-            >
+            <button className="ws-inline" onClick={() => c.navigation.open(item.id, origin)}>
               Kept in {item.title}
             </button>
             <p>{passage.quote}</p>
@@ -34,11 +38,7 @@ export function SavedPassages({ c, correct }: { c: Context; correct: (source: It
               const source = doc.items.find((i) => i.id === s.source)
               return (
                 <div key={s.id} className="answer-actions">
-                  <button
-                    disabled={!source}
-                    className="ws-btn"
-                    onClick={() => c.navigation.open(s.source, { turnId: c.turn.id, quote: passage.quote })}
-                  >
+                  <button disabled={!source} className="ws-btn" onClick={() => c.navigation.open(s.source, origin)}>
                     {s.title} {s.locator}
                   </button>
                   {source && (
@@ -149,79 +149,136 @@ export function Correction({
 }) {
   const { snapshot, busy, error, save } = useLocalEdit(c, close)
   const doc = snapshot.document
-  const [id, select] = useState(choose ? '' : target.id)
+  const [id, select] = useState(choose ? '' : (target?.id ?? ''))
   const source = doc.items.find((i) => i.id === id)
   const suggestion = proposal?.suggestion
   const stale =
-    suggestion &&
-    (!source || source.updated !== suggestion.revision || !source.summary.includes(suggestion.quote))
+    suggestion && (!source || source.updated !== suggestion.revision || !source.summary.includes(suggestion.quote))
   const [value, set] = useState(suggestion?.text ?? source?.summary ?? '')
   const rewrite = suggestion?.kind === 'rewrite'
   const original = suggestion?.quote ?? source?.summary
+  const deferred = useDeferredValue(value)
+  const ambiguous = !!(
+    source &&
+    suggestion &&
+    (!suggestion.quote || source.summary.indexOf(suggestion.quote) !== source.summary.lastIndexOf(suggestion.quote))
+  )
+  const outdated =
+    snapshot.revision !== c.project.revision || snapshot.journal.revision !== c.project.journal.revision
+  const next =
+    source && !ambiguous && !stale && deferred !== original
+      ? suggestion
+        ? replaceOnce(source.summary, suggestion.quote, deferred)
+        : deferred
+      : undefined
   return (
     <Modal title={rewrite ? 'Review revised wording' : 'Correct a value'} close={busy ? undefined : close}>
-      <div className="dialog-stack" data-unsaved={!!value && value !== original}>
-        {choose && (
-          <label className="ws-field">
-            Which source?
-            <select
-              value={id}
-              onChange={(e) => {
-                select(e.target.value)
-                set(doc.items.find((i) => i.id === e.target.value)?.summary ?? '')
-              }}
-            >
-              <option value="">Choose one</option>
-              {doc.items
-                .filter((i) => i.kind === 'Data')
-                .map((i) => (
-                  <option key={i.id} value={i.id}>
-                    {i.title} · {i.id.slice(0, 8)}
-                  </option>
-                ))}
-            </select>
-          </label>
-        )}
-        {source && (
-          <>
-            <strong>
-              {source.title} · {source.updated}
-            </strong>
-            <div className="ws-quote">{source.summary}</div>
-            {suggestion && (
-              <>
-                <strong>Original passage · {suggestion.revision}</strong>
-                <div className="ws-quote">{original}</div>
-              </>
-            )}
+      <div className="material-box dialog-stack correct-source" data-unsaved={!!source && value !== original}>
+        <div className="material-scroll dialog-stack">
+          {choose && (
             <label className="ws-field">
-              {rewrite ? 'Proposed wording' : 'Corrected text'}
-              <textarea rows={7} data-focus value={value} onChange={(e) => set(e.target.value)} />
+              Which source?
+              <select
+                value={id}
+                onChange={(e) => {
+                  select(e.target.value)
+                  set(doc.items.find((i) => i.id === e.target.value)?.summary ?? '')
+                }}
+              >
+                <option value="">Choose one</option>
+                {doc.items
+                  .filter((i) => i.kind === 'Data')
+                  .map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.title} · {i.id.slice(0, 8)}
+                    </option>
+                  ))}
+              </select>
             </label>
-            {stale && (
-              <p role="alert">
-                This proposal uses an earlier revision. Review the current record before making your own edit.
-              </p>
-            )}
-            <p>
-              Saving keeps the previous text in history. Existing answers, evidence reviews and objections
-              remain unchanged.
-            </p>
+          )}
+          {source && (
+            <>
+              <div className="correction-origin">
+                <strong>{source.title}</strong>
+                <small title={source.updated}>
+                  {[source.locator, displayTime(source.updated)].filter(Boolean).join(' · ')}
+                </small>
+              </div>
+              {suggestion && (
+                <>
+                  <strong>Original passage · {suggestion.revision}</strong>
+                  <div className="ws-quote">{original}</div>
+                </>
+              )}
+              <label className="ws-field">
+                {rewrite ? 'Proposed wording' : 'Corrected text'}
+                <textarea
+                  rows={rewrite ? 4 : 7}
+                  className={rewrite ? '' : 'material-raw'}
+                  data-focus
+                  value={value}
+                  readOnly={busy}
+                  onChange={(e) => set(e.target.value)}
+                />
+              </label>
+              {ambiguous && (
+                <p role="alert">
+                  This text does not identify a unique passage. Select one occurrence before changing it.
+                </p>
+              )}
+              {stale && (
+                <p role="alert">
+                  This proposal uses an earlier revision. Review the current record before making your own edit.
+                </p>
+              )}
+              {next !== undefined && deferred === value ? (
+                <EvidenceComparison
+                  key={source.id}
+                  name={rewrite ? 'Proposed wording' : 'Proposed correction'}
+                  oldLabel="Recorded"
+                  newLabel="Proposed"
+                  before={source.summary}
+                  after={next}
+                  records={{ before: { text: source.summary, offset: 0 }, after: { text: next, offset: 0 } }}
+                />
+              ) : (
+                <details>
+                  <summary>Recorded text</summary>
+                  <div className="ws-quote">{source.summary}</div>
+                </details>
+              )}
+            </>
+          )}
+        </div>
+        {source && (
+          <div className="material-footer">
             {error && <p role="alert">{error}</p>}
+            {outdated && (
+              <p role="alert">The project changed. Copy your edit and reopen this record to compare it again.</p>
+            )}
             <div className="ws-actions">
+              <small>Earlier text stays in history. Saved answers stay intact.</small>
               <button className="ws-btn" disabled={busy} onClick={close}>
                 Cancel
               </button>
               <button
                 className="ws-btn primary"
-                disabled={busy || stale || !value.trim() || value === original}
+                disabled={
+                  busy ||
+                  outdated ||
+                  stale ||
+                  ambiguous ||
+                  !value.trim() ||
+                  next === undefined ||
+                  value !== deferred
+                }
                 onClick={() => {
                   void save(
                     () =>
                       changeText(
                         doc,
                         source,
-                        suggestion ? replaceOnce(source.summary, suggestion.quote, value) : value,
+                        next!,
                         rewrite ? 'Reviewed and changed a draft passage.' : 'Corrected the saved source.',
                       ),
                     proposal ? { runId: c.run!.id, index: proposal.index, accepted: true } : undefined,
@@ -231,7 +288,7 @@ export function Correction({
                 {rewrite ? 'Accept wording' : 'Confirm correction'}
               </button>
             </div>
-          </>
+          </div>
         )}
       </div>
     </Modal>
@@ -246,9 +303,8 @@ export function Proposals({ c, expanded, act }: { c: Context; expanded: boolean;
     .map((suggestion, index) => ({ suggestion, index }))
     .filter(
       ({ index, suggestion }) =>
-        !(
-          suggestion.kind === 'explore' && c.project.journal.threads.some((t) => t.id === c.turn.id && t.fork)
-        ) && !c.project.journal.decisions.some((d) => d.runId === c.run?.id && d.index === index),
+        !(suggestion.kind === 'explore' && c.project.journal.threads.some((t) => t.id === c.turn.id && t.fork)) &&
+        !c.project.journal.decisions.some((d) => d.runId === c.run?.id && d.index === index),
     )
   return (
     <>

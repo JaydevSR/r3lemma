@@ -1,236 +1,104 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent } from 'react'
-import {
-  ArrowUpRight,
-  BookOpen,
-  ChevronDown,
-  ChevronRight,
-  Code2,
-  Database,
-  FileText,
-  Focus,
-  FolderTree,
-  Lightbulb,
-  Link2,
-  Maximize,
-  Minus,
-  Network,
-  Plus,
-  Search,
-  Sigma,
-  StickyNote,
-  X,
-} from 'lucide-react'
-import { kinds } from './model'
-import type { Item, Kind, Link, Project, Update } from './model'
-import { sourceUrl } from './references'
-import './knowledge.css'
+import { MapTools } from './MapTools'
+import { useMapCamera } from './mapCamera'
+import { milliseconds } from './motion'
+import { graphLayout, connections } from './graphGeometry'
+import { ArrowUpRight, ArrowDownLeft, ChevronDown, Focus, Link2, Network, Plus, X } from 'lucide-react'
+import { kinds, type Item, type Kind, type Link } from './model'
+import { icons, plural, searchable, SearchBox, type ResearchViewProps } from './ResearchView'
+import './graph.css'
 
-type Props = {
-  project: Project
-  selected: string
-  onSelect: (id: string) => void
-  onOpen: (id: string) => void
-  onAdd: () => void
-  onLink: (id?: string) => void
-  update: Update
-}
-
-const icons = {
-  Section: FolderTree,
-  Reference: BookOpen,
-  Literature: FileText,
-  Data: Database,
-  Code: Code2,
-  Theory: Sigma,
-  Result: Lightbulb,
-  Note: StickyNote,
-}
-
-function SearchBox({
-  name,
-  value,
-  change,
-}: {
-  name: string
-  value: string
-  change: (value: string) => void
-}) {
-  return (
-    <div className="kg-search">
-      <Search size={15} aria-hidden />
-      <input
-        aria-label={name}
-        placeholder={name + '…'}
-        value={value}
-        onChange={(event) => change(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape' && value) {
-            event.stopPropagation()
-            change('')
-          }
-        }}
-      />
-      {value && (
-        <button aria-label="Clear search" title="Clear search" onClick={() => change('')}>
-          <X size={14} />
-        </button>
-      )}
-    </div>
+function names(items: Item[]) {
+  // Retain distinct destinations for identically named entries. Number them
+  // before filtering so an item keeps the same name when the scope changes.
+  const key = (item: Item) => item.kind + ' · ' + item.title
+  const totals = new Map<string, number>(),
+    seen = new Map<string, number>()
+  for (const item of items) totals.set(key(item), (totals.get(key(item)) || 0) + 1)
+  return new Map(
+    items.map((item) => {
+      const label = key(item),
+        ordinal = (seen.get(label) ?? 0) + 1
+      seen.set(label, ordinal)
+      const suffix = totals.get(label)! > 1 ? ' (' + ordinal + ' of ' + totals.get(label) + ')' : ''
+      return [item.id, { label: label + suffix, title: item.title + suffix }]
+    }),
   )
 }
 
-const searchable = (item: Item) =>
-  [item.title, item.citation, item.url, item.year, item.objective, item.summary].join(' ').toLowerCase()
-
-type Point = { x: number; y: number }
-type View = Point & { scale: number }
-const inverses: Record<string, string> = {
-  Uses: 'Used by',
-  Cites: 'Cited by',
-  Reports: 'Reported in',
-  'Reported in': 'Reports',
-  'Supported by': 'Supports',
-  Supports: 'Supported by',
-  Discusses: 'Discussed in',
-  'Explained by': 'Explains',
-  Qualifies: 'Qualified by',
-  Contradicts: 'Contradicts',
-  'Depends on': 'Required by',
-  'Computed with': 'Used to compute',
-  'Computed from': 'Input to',
-  'Implemented in': 'Implements',
-  'Related to': 'Related to',
-}
 const clampZoom = (value: number) => Math.min(2.5, Math.max(0.1, value))
-const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
-
-// Put hubs near the center, then choose the nearest free place to the neighbors
-// already placed. A staggered grid reserves space for the label under every icon.
-function layout(items: Item[], edges: Link[], aspect: number) {
-  const adj = new Map(items.map((item) => [item.id, new Set<string>()]))
-  for (const { from, to } of edges) {
-    adj.get(from)?.add(to)
-    adj.get(to)?.add(from)
-  }
-  const positions = new Map<string, Point>()
-  const slots: Point[] = []
-  const radius = Math.ceil(Math.sqrt(items.length))
-  const score = (p: Point) => Math.hypot(p.x / aspect, p.y)
-  for (let i = -radius; i <= radius; i++) {
-    for (let j = -radius; j <= radius; j++) slots.push({ x: (j + (i % 2) / 2) * 168, y: i * 113 })
-  }
-  slots.sort((a, b) => score(a) - score(b))
-  slots.length = items.length
-  const unplaced = new Set(adj.keys())
-  while (unplaced.size) {
-    let best = -1,
-      next = ''
-    for (const id of unplaced) {
-      const links = adj.get(id)!
-      const weight = links.size + Array.from(links).filter((n) => positions.has(n)).length * 2
-      if (weight > best) {
-        best = weight
-        next = id
-      }
-    }
-    const anchors = Array.from(adj.get(next)!).flatMap((id) =>
-      positions.has(id) ? [positions.get(id)!] : [],
-    )
-    let min = Infinity,
-      chosen = 0
-    slots.forEach((point, index) => {
-      const cost = anchors.reduce((sum, neighbor) => sum + distance(point, neighbor), score(point) * 0.15)
-      if (cost < min) {
-        min = cost
-        chosen = index
-      }
-    })
-    positions.set(next, slots.splice(chosen, 1)[0])
-    unplaced.delete(next)
-  }
-  return { positions, adj }
-}
-
-function graphPath(a: Point, b: Point) {
-  const len = distance(a, b) || 1
-  const dx = (b.x - a.x) / len,
-    dy = (b.y - a.y) / len
-  const bend = len > 265 ? 65 : 0
-  const midX = (a.x + b.x) / 2 - dy * bend,
-    midY = (a.y + b.y) / 2 + dx * bend
-  return (
-    'M' +
-    (a.x + 21 * dx) +
-    ' ' +
-    (a.y + 21 * dy) +
-    ' Q' +
-    midX +
-    ' ' +
-    midY +
-    ' ' +
-    (b.x - 24 * dx) +
-    ' ' +
-    (b.y - 24 * dy)
-  )
-}
-
-function zoomAround(old: View, center: Point, factor: number) {
-  const scale = clampZoom(old.scale * factor)
-  return {
-    scale,
-    x: center.x + ((old.x - center.x) * scale) / old.scale,
-    y: center.y + ((old.y - center.y) * scale) / old.scale,
-  }
-}
-
-export function Knowledge({ project, selected, onSelect, onOpen, onAdd, onLink }: Props) {
-  const canvas = useRef<HTMLDivElement>(null)
+export function Knowledge({ project, selected, onSelect, onOpen, onAdd, onLink }: ResearchViewProps) {
+  const { viewport, world, current, scale, place, zoom, pan } = useMapCamera(2.5)
   const nodes = useRef(new Map<string, HTMLButtonElement>())
-  const drag = useRef<{ id: number; dx: number; dy: number } | null>(null)
-  const [panning, setPanning] = useState(false)
   const [hover, setHover] = useState('')
   const [query, setQuery] = useState('')
   const [hidden, setHidden] = useState<Kind[]>([])
   const [neighborhood, setNeighborhood] = useState('')
   const [size, setSize] = useState({ width: 0, height: 0 })
-  const [camera, setCamera] = useState<View>({ scale: 1, x: 0, y: 0 })
-
+  const previous = useRef('')
   const all = useMemo(() => {
     const ids = new Set(project.links.flatMap((link) => [link.from, link.to]))
     return project.items.filter((item) => item.kind !== 'Section' || ids.has(item.id))
   }, [project])
-  const { visible, edges, adj, positions } = useMemo(() => {
+  const { visible, edges, adj, positions, totalMatches } = useMemo(() => {
     const term = query.trim().toLowerCase()
     const inScope = new Set([neighborhood])
     for (const edge of project.links) {
       if (edge.to === neighborhood) inScope.add(edge.from)
       if (edge.from === neighborhood) inScope.add(edge.to)
     }
-    const visible = all.filter(
-      (item) =>
-        !hidden.includes(item.kind) &&
-        (!neighborhood || inScope.has(item.id)) &&
-        (!term || searchable(item).includes(term)),
+    const matches = all.filter(
+      (item) => (!neighborhood || inScope.has(item.id)) && (!term || searchable(item).includes(term)),
     )
+    const visible = matches.filter((item) => !hidden.includes(item.kind))
     const ids = new Set(visible.map((item) => item.id))
     const edges = project.links.filter((e) => ids.has(e.from) && ids.has(e.to))
     const aspect = Math.max(0.75, Math.min(2.5, size.width / (size.height || 1)))
-    return { visible, edges, ...layout(visible, edges, aspect) }
+    return { visible, edges, totalMatches: matches.length, ...graphLayout(visible, edges, aspect) }
   }, [all, project, query, hidden, neighborhood, size])
   const active = positions.has(selected) ? selected : positions.keys().next().value
   const chosen = visible.find((item) => item.id === active)
-  const lit = hover || neighborhood || active
-  const focal = visible.find((item) => item.id === neighborhood)
-  const relations = new Map<string, string>()
-  if (focal) {
-    for (const edge of edges) {
-      if (edge.from === focal.id) relations.set(edge.to, edge.label)
-      if (edge.to === focal.id) relations.set(edge.from, inverses[edge.label] || 'Linked to')
-    }
-  }
-  const hasFilters = !!(hidden.length || query || neighborhood)
 
+  // Measure the shell first. The initial viewport has no dimensions, so
+  // drawing and routing that provisional graph would be thrown away before
+  // the first paint. Keep the footer present so its height is accounted for.
+  const measured = size.width > 0 && size.height > 0
+  const paths = useMemo(
+    () => (measured ? connections(visible, edges, positions) : []),
+    [measured, visible, edges, positions],
+  )
+  const captions = useMemo(() => names(all), [all])
+  const byId = useMemo(() => new Map(all.map((item) => [item.id, item])), [all])
+  const focus = neighborhood && byId.has(neighborhood) ? neighborhood : active
+  const focal = focus ? byId.get(focus) : undefined
+  const direct = useMemo(
+    () => project.links.filter((l) => l.to === focus || l.from === focus),
+    [project.links, focus],
+  )
+  const relatives = useMemo(() => {
+    const related = new Map<string, Link[]>()
+    for (const edge of direct) {
+      const other = edge.from === focus ? edge.to : edge.from
+      if (!related.has(other)) related.set(other, [])
+      related.get(other)!.push(edge)
+    }
+    return related
+  }, [direct, focus])
+  const shown = direct.filter((link) => positions.has(link.to) && positions.has(link.from)).length
+  const hasFilters = !!(hidden.length || query)
+  const status =
+    direct.length === 0
+      ? 'No recorded links'
+      : shown === direct.length
+        ? plural(shown, 'link')
+        : shown + ' of ' + direct.length + ' links shown'
+  const describe = (edge: Link) =>
+    captions.get(edge.from)?.label +
+    ' → ' +
+    edge.label +
+    ' → ' +
+    captions.get(edge.to)?.label +
+    (edge.locator ? ' · ' + edge.locator : '')
   const fit = useMemo(() => {
     if (!positions.size || !size.width || !size.height) return { scale: 1, x: 0, y: 0 }
     const coords = Array.from(positions.values())
@@ -240,72 +108,77 @@ export function Knowledge({ project, selected, onSelect, onOpen, onAdd, onLink }
       right = Math.max(...xs) + 87
     const top = Math.min(...ys) - 39,
       bottom = Math.max(...ys) + 81
-    const scale = clampZoom(
-      Math.min(1.15, (size.width - 22) / (right - left), (size.height - 20) / (bottom - top)),
-    )
+    const scale = clampZoom(Math.min(1.15, (size.width - 22) / (right - left), (size.height - 20) / (bottom - top)))
     return {
       scale,
       x: (size.width - scale * (left + right)) / 2,
       y: (size.height - scale * (top + bottom)) / 2,
     }
   }, [positions, size])
+
   useLayoutEffect(() => {
-    const div = canvas.current!
-    const observer = new ResizeObserver(([entry]) =>
-      setSize({ width: entry.contentRect.width, height: entry.contentRect.height }),
-    )
-    observer.observe(div)
-    function wheel(event: WheelEvent) {
-      event.preventDefault()
-      const rect = div.getBoundingClientRect()
-      const point = { x: event.clientX - rect.left, y: event.clientY - rect.top }
-      if (event.ctrlKey || event.metaKey) {
-        setCamera((prev) => zoomAround(prev, point, Math.exp(-event.deltaY * 0.008)))
-      } else {
-        setCamera((prev) => ({
-          ...prev,
-          x: prev.x - (event.shiftKey ? event.deltaY : event.deltaX),
-          y: prev.y - (event.shiftKey ? 0 : event.deltaY),
-        }))
-      }
-    }
-    div.addEventListener('wheel', wheel, { passive: false })
+    const el = viewport.current!
+    const diagram = world.current!
+    const read = () =>
+      setSize((old) =>
+        old.width === el.clientWidth && old.height === el.clientHeight
+          ? old
+          : { width: el.clientWidth, height: el.clientHeight },
+      )
+    read()
+    // Prime the icon layers only for the first paint. Releasing them
+    // during the first few frames incurs the same costly raster twice.
+    const duration = milliseconds(getComputedStyle(el).getPropertyValue('--lp-panel'))
+    diagram.dataset.preparing = ''
+    const initial = setTimeout(() => delete diagram.dataset.preparing, duration)
+    const observer = new ResizeObserver(read)
+    observer.observe(el)
     return () => {
-      div.removeEventListener('wheel', wheel)
+      clearTimeout(initial)
       observer.disconnect()
     }
-  }, [])
+  }, [viewport, world])
+
   useLayoutEffect(() => {
-    // On small displays begin at a readable scale. Fit still shows the whole map.
+    // A project save replaces the document object, including all links. Keep
+    // the camera if its actual geometry did not change.
+    const key = JSON.stringify([size.width, size.height, ...positions])
+    if (previous.current === key || !size.width || !size.height) return
+    previous.current = key
     const point = active && positions.get(active)
-    if (point && fit.scale < 0.82) {
-      setCamera({ x: size.width / 2 - point.x * 0.85, y: size.height / 2 - point.y * 0.85, scale: 0.85 })
-    } else setCamera(fit)
+    if (point && fit.scale < 0.82)
+      place({ x: size.width / 2 - point.x * 0.85, y: size.height / 2 - point.y * 0.85, scale: 0.85 })
+    else place(fit)
     setHover('')
-  }, [fit])
+  }, [positions, size, fit, active, place])
   useEffect(() => {
     if (active && active !== selected) onSelect(active)
   }, [active, selected, onSelect])
-  const clear = () => {
+  function clear() {
     setQuery('')
     setHidden([])
     setNeighborhood('')
+    viewport.current?.focus({ preventScroll: true })
   }
-  const zoom = (factor: number) =>
-    setCamera((prev) => zoomAround(prev, { x: size.width / 2, y: size.height / 2 }, factor))
-  function startMove(event: PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0 || (event.target as Element).closest('button')) return
-    event.currentTarget.setPointerCapture(event.pointerId)
-    drag.current = { id: event.pointerId, dx: event.clientX - camera.x, dy: event.clientY - camera.y }
-    setPanning(true)
+  function selectNode(id: string, keyboard = false) {
+    const point = positions.get(id)
+    if (!point) return
+    const cam = current.current
+    const x = point.x * cam.scale + cam.x,
+      y = point.y * cam.scale + cam.y
+    const margin = Math.min(80 * cam.scale, size.width / 2)
+    if (x < margin || x > size.width - margin || y < 30 * cam.scale || y > size.height - 68 * cam.scale)
+      place(
+        {
+          x: size.width / 2 - point.x * cam.scale,
+          y: size.height / 2 - (point.y + 15) * cam.scale,
+          scale: cam.scale,
+        },
+        true,
+      )
     setHover('')
-    event.currentTarget.focus({ preventScroll: true })
-  }
-  function move(event: PointerEvent<HTMLDivElement>) {
-    if (event.pointerId === drag.current?.id) {
-      const { dx, dy } = drag.current
-      setCamera({ scale: camera.scale, x: event.clientX - dx, y: event.clientY - dy })
-    }
+    onSelect(id)
+    if (keyboard) nodes.current.get(id)?.focus({ preventScroll: true })
   }
   function arrow(event: KeyboardEvent) {
     if (
@@ -319,7 +192,7 @@ export function Knowledge({ project, selected, onSelect, onOpen, onAdd, onLink }
     )
       return
     const targetElement = event.target as HTMLElement
-    if(targetElement.closest('.desktop') && !targetElement.closest('.kg-root')) return
+    if (!targetElement.closest('.kg-graph') || targetElement.closest('.kg-relations,.kg-bar,.kg-filters')) return
     if (
       document.querySelector('[role=dialog],dialog[open],.desktop.overlay-open') ||
       targetElement.closest('input,textarea,select,[contenteditable=true]')
@@ -328,12 +201,12 @@ export function Knowledge({ project, selected, onSelect, onOpen, onAdd, onLink }
     if (event.key === 'Enter') {
       if (targetElement.closest('button:not(.kg-point),a')) return
       event.preventDefault()
-      onOpen(active)
+      if (!event.repeat) onOpen(active)
       return
     }
     if (event.key === '0') {
       event.preventDefault()
-      setCamera(fit)
+      place(fit, true)
       return
     }
     if (['=', '+', '-'].includes(event.key)) {
@@ -365,27 +238,21 @@ export function Knowledge({ project, selected, onSelect, onOpen, onAdd, onLink }
         target = id
       }
     }
-    const point = positions.get(target)!
-    const x = point.x * camera.scale + camera.x,
-      y = point.y * camera.scale + camera.y
-    if (x < 75 || x > size.width - 75 || y < 28 || y > size.height - 65) {
-      setCamera({
-        scale: camera.scale,
-        x: size.width / 2 - point.x * camera.scale,
-        y: size.height / 2 - point.y * camera.scale,
-      })
-    }
-    setHover('')
-    onSelect(target)
-    nodes.current.get(target)?.focus({ preventScroll: true })
+    selectNode(target, true)
   }
   useEffect(() => {
     window.addEventListener('keydown', arrow)
     return () => window.removeEventListener('keydown', arrow)
   })
+  const Choice = chosen && icons[chosen.kind]
+  const header = [plural(visible.length, 'item'), plural(edges.length, 'link')].join(' · ')
   return (
-    <div className="kg-root">
+    <div className="kg-root kg-graph" data-map tabIndex={-1}>
       <div className="kg-bar">
+        <div className="kg-heading">
+          <small role="status">{header}</small>
+          <h1>Knowledge graph</h1>
+        </div>
         <SearchBox
           name="Search knowledge"
           value={query}
@@ -394,424 +261,246 @@ export function Knowledge({ project, selected, onSelect, onOpen, onAdd, onLink }
             setNeighborhood('')
           }}
         />
-        <button className="kg-action" onClick={() => onLink(active)} disabled={!project.items.length}>
-          <Link2 size={15} />
-          Link items
+        <button className="ws-btn quiet" onClick={() => onLink(active)} disabled={!project.items.length}>
+          <Link2 size={16} /> Link items
         </button>
-        <button className="kg-action kg-primary" onClick={onAdd}>
-          <Plus size={16} />
-          Add item
+        <button className="ws-btn" onClick={onAdd}>
+          <Plus size={16} /> Add item
         </button>
       </div>
-      <div className="kg-filters" aria-label="Filter by type">
-        {kinds.map((kind) => {
-          const total = all.filter((item) => item.kind === kind).length
-          if (!total) return null
-          return (
-            <button
-              key={kind}
-              data-kind={kind}
-              aria-pressed={!hidden.includes(kind)}
-              onClick={() =>
-                setHidden((old) => (old.includes(kind) ? old.filter((k) => k !== kind) : [...old, kind]))
-              }
-            >
-              <span />
-              {kind} <b>{total}</b>
-            </button>
-          )
-        })}
-        {hasFilters && (
-          <button className="kg-clear" onClick={clear}>
-            <X size={12} />
-            Clear
-          </button>
-        )}
-      </div>
-      <div
-        className={'kg-viewport' + (panning ? ' kg-panning' : '')}
-        ref={canvas}
-        style={{
-          backgroundPosition: camera.x + 'px ' + camera.y + 'px',
-          backgroundSize: Math.max(14, camera.scale * 24) + 'px ' + Math.max(14, camera.scale * 24) + 'px',
-        }}
-        role="group"
-        aria-label="Knowledge graph. Arrow keys move between items. Enter opens an item."
-        tabIndex={-1}
-        onPointerDown={startMove}
-        onPointerMove={move}
-        onLostPointerCapture={() => {
-          drag.current = null
-          setPanning(false)
-        }}
-      >
-        {!visible.length && (
-          <div className="kg-empty">
-            <Network size={28} />
-            <strong>{all.length ? 'No matching items' : 'Add your first knowledge item'}</strong>
-            {all.length ? (
-              <button className="kg-action" onClick={clear}>
-                Show all items
-              </button>
-            ) : (
-              <p>Connect a finding, dataset or reference to a project section.</p>
-            )}
-          </div>
-        )}
-        <div
-          className="kg-world"
-          style={{
-            transform: 'translate(' + camera.x + 'px,' + camera.y + 'px) scale(' + camera.scale + ')',
-          }}
-        >
-          <svg className="kg-lines" aria-hidden="true">
-            <defs>
-              <marker
-                id="kg-arrow"
-                viewBox="0 0 8 8"
-                refX="8"
-                refY="4"
-                markerWidth="7"
-                markerHeight="7"
-                orient="auto-start-reverse"
-              >
-                <path d="M0 0L8 4 0 8Z" fill="context-stroke" />
-              </marker>
-            </defs>
-            {edges.map((edge) => {
-              const from = positions.get(edge.from)!,
-                to = positions.get(edge.to)!
-              const hit = lit === edge.from || lit === edge.to
+      {(all.length > 0 || hasFilters) && (
+        <div className="kg-type-strip">
+          <div className="kg-filters" role="group" aria-label="Filter by type">
+            {kinds.map((kind) => {
+              const total = all.filter((item) => item.kind === kind).length
+              if (!total) return null
+              const Icon = icons[kind]
               return (
-                <path
-                  className={hit ? 'kg-direct' : ''}
-                  d={graphPath(from, to)}
-                  markerEnd="url(#kg-arrow)"
-                  key={edge.id}
+                <button
+                  key={kind}
+                  data-kind={kind}
+                  aria-pressed={!hidden.includes(kind)}
+                  title={(hidden.includes(kind) ? 'Show ' : 'Hide ') + kind}
+                  onClick={() => {
+                    setHidden((old) => (old.includes(kind) ? old.filter((k) => k !== kind) : [...old, kind]))
+                    if (!hidden.includes(kind) && focal?.kind === kind) setNeighborhood('')
+                  }}
                 >
-                  <title>
-                    {edge.label}
-                    {edge.locator ? ' · ' + edge.locator : ''}
-                  </title>
-                </path>
+                  <Icon size={15} />
+                  {kind} <b>{total}</b>
+                </button>
               )
             })}
-          </svg>
-          {visible.map((item) => {
-            const point = positions.get(item.id)!,
-              Icon = icons[item.kind]
-            const dim = hover && hover !== item.id && !adj.get(hover)?.has(item.id)
-            const relation = relations.get(item.id)
-            return (
+          </div>
+          {hasFilters && (
+            <button className="ws-btn quiet compact kg-clear" onClick={clear}>
+              <X size={14} /> Reset filters
+            </button>
+          )}
+        </div>
+      )}
+      <div className="kg-body">
+        <div
+          className="kg-viewport map-viewport"
+          ref={viewport}
+          {...pan}
+          role="region"
+          tabIndex={-1}
+          aria-label="Knowledge graph. Arrow keys move between items. Enter opens an item. Arrows show recorded links. Proximity does not establish support."
+        >
+          {!visible.length && (
+            <div className="kg-empty">
+              <Network size={28} />
+              <strong>
+                {!all.length
+                  ? 'Add your first knowledge item'
+                  : totalMatches && hidden.length
+                    ? 'All matching types are hidden'
+                    : 'No matching items'}
+              </strong>
+              {all.length ? (
+                <button className="ws-btn" onClick={clear}>
+                  Show all items
+                </button>
+              ) : (
+                <p>Connect a finding, dataset or reference to a project section.</p>
+              )}
+            </div>
+          )}
+          <div className="kg-world map-world" ref={world}>
+            <svg className="kg-lines" aria-hidden="true">
+              {paths.map(({ link, arrow, path, label }) => {
+                const lit = focus === link.from || focus === link.to
+                const over = hover === link.from || hover === link.to
+                return (
+                  <g
+                    key={link.id}
+                    data-edge={link.id}
+                    data-from={link.from}
+                    data-to={link.to}
+                    className={lit ? 'kg-direct' : over ? 'kg-over' : undefined}
+                  >
+                    <title>{describe(link)}</title>
+                    <path d={path} className="kg-route" vectorEffect="non-scaling-stroke" />
+                    <path
+                      className="kg-arrow"
+                      d="M-7 -4L0 0L-7 4"
+                      transform={'translate(' + arrow.x + ' ' + arrow.y + ') rotate(' + arrow.angle + ')'}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                    {lit && label && (
+                      <text x={label.x} y={label.y} textAnchor="middle" dominantBaseline="central">
+                        {link.label}
+                      </text>
+                    )}
+                  </g>
+                )
+              })}
+            </svg>
+            {measured &&
+              visible.map((item) => {
+                const point = positions.get(item.id)!,
+                  Icon = icons[item.kind]
+                const dim = focus && focus !== item.id && !adj.get(focus)?.has(item.id) && item.id !== active
+                const caption = captions.get(item.id)!
+                const related = focus === item.id ? direct : (relatives.get(item.id) ?? [])
+                const summary =
+                  related.length > 3
+                    ? plural(related.length, 'connection') + '. Use Direct links to read each relationship.'
+                    : related.map(describe).join('. ')
+                return (
+                  <button
+                    key={item.id}
+                    className={'kg-point' + (dim ? ' kg-dim' : '')}
+                    ref={(node) => {
+                      if (node) nodes.current.set(item.id, node)
+                      else nodes.current.delete(item.id)
+                    }}
+                    style={{ left: point.x, top: point.y }}
+                    data-id={item.id}
+                    data-kind={item.kind}
+                    aria-current={active === item.id ? 'true' : undefined}
+                    tabIndex={active === item.id ? 0 : -1}
+                    title={[caption.label, summary].filter(Boolean).join('\n')}
+                    aria-label={caption.label}
+                    aria-description={summary || undefined}
+                    onMouseEnter={() => setHover(item.id)}
+                    onMouseLeave={() => setHover('')}
+                    onClick={() => {
+                      setHover('')
+                      onSelect(item.id)
+                      onOpen(item.id)
+                    }}
+                  >
+                    <i>
+                      <Icon size={18} />
+                    </i>
+                    <span>{caption.title}</span>
+                  </button>
+                )
+              })}
+          </div>
+        </div>
+        {neighborhood && focal && (
+          <aside aria-label="Direct links" className="kg-relations ws-panel">
+            <div className="kg-relations-head">
+              <div>
+                <small>{status}</small>
+                <h2>{captions.get(focal.id)?.label}</h2>
+              </div>
               <button
-                className={'kg-point' + (dim ? ' kg-dim' : '')}
-                key={item.id}
-                ref={(node) => {
-                  if (node) nodes.current.set(item.id, node)
-                  else nodes.current.delete(item.id)
-                }}
-                style={{ left: point.x, top: point.y }}
-                data-id={item.id}
-                data-kind={item.kind}
-                tabIndex={active === item.id ? 0 : -1}
-                aria-current={active === item.id ? 'true' : undefined}
-                title={
-                  item.kind +
-                  ' · ' +
-                  item.title +
-                  (relation && focal ? '\n' + focal.title + ' ' + relation + ' ' + item.title : '')
-                }
-                aria-label={item.kind + ' · ' + item.title}
-                onMouseEnter={() => setHover(item.id)}
-                onMouseLeave={() => setHover('')}
+                className="ws-icon"
+                aria-label="Close direct links"
                 onClick={() => {
-                  setHover('')
-                  onSelect(item.id)
-                  onOpen(item.id)
+                  setNeighborhood('')
+                  viewport.current?.focus({ preventScroll: true })
                 }}
               >
-                <i>
-                  <Icon size={20} aria-hidden />
-                </i>
-                <span>{item.title}</span>
-                {relation && <small>{relation}</small>}
-                {item === focal && <small>Focus</small>}
+                <X size={16} />
               </button>
-            )
-          })}
-        </div>
+            </div>
+            <div className="kg-records">
+              {direct.length === 0 && (
+                <p>No direct links are recorded for this item. Nearby items may be unrelated.</p>
+              )}
+              {direct.map((link) => {
+                const incoming = link.to === focal.id
+                const other = byId.get(incoming ? link.from : link.to)
+                if (!other) return null
+                const Arrow = incoming ? ArrowDownLeft : ArrowUpRight
+                return (
+                  <button
+                    key={link.id}
+                    className="kg-relation"
+                    data-link={link.id}
+                    aria-description={describe(link)}
+                    onClick={() => {
+                      onOpen(other.id)
+                      if (active) onSelect(active)
+                    }}
+                  >
+                    <Arrow size={16} />
+                    <span>
+                      <small>
+                        {incoming ? 'Incoming' : 'Outgoing'} · {link.label}
+                      </small>
+                      <strong>{captions.get(other.id)?.label}</strong>
+                      {link.locator && <small>{link.locator}</small>}
+                      {!positions.has(other.id) && <small>Hidden by filters</small>}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </aside>
+        )}
       </div>
-      <div className="kg-foot">
-        {chosen && (
-          <div className="kg-selection" data-kind={chosen.kind}>
-            <button
-              className="kg-caption"
-              onClick={() => onOpen(chosen.id)}
-              aria-label={'Open ' + chosen.title}
-              title={'Open ' + chosen.title}
+      {chosen && Choice && (
+        <div className="kg-foot map-footer">
+          <label className="kg-caption map-path" data-kind={chosen.kind} title={captions.get(chosen.id)?.label}>
+            <Choice />
+            <div>
+              <small>
+                {chosen.kind} ·{' '}
+                {chosen.id === focus
+                  ? status
+                  : plural(project.links.filter((l) => l.to === chosen.id || l.from === chosen.id).length, 'link')}
+              </small>
+              <strong>{captions.get(chosen.id)?.title}</strong>
+            </div>
+            <ChevronDown />
+            <select
+              aria-label={'Select graph item · ' + captions.get(chosen.id)?.label}
+              value={chosen.id}
+              onChange={(event) => selectNode(event.target.value)}
             >
-              {chosen.kind} · {chosen.title}
-            </button>
+              {visible.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {captions.get(item.id)?.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="map-actions">
             <button
-              className="kg-near"
+              className="ws-btn quiet kg-near"
               aria-pressed={!!neighborhood}
-              title={neighborhood ? 'Show the full graph' : 'Show this item and its direct connections'}
+              title={neighborhood ? 'Show the full graph' : 'Show the selected item and its direct connections'}
               onClick={() => setNeighborhood(neighborhood ? '' : chosen.id)}
             >
-              <Focus size={14} />
-              {neighborhood ? 'Show all' : plural(adj.get(chosen.id)?.size || 0, 'neighbor')}
+              <Focus size={16} /> Direct links
+            </button>
+            <button
+              className="ws-btn quiet map-open"
+              aria-label={'Open ' + captions.get(chosen.id)?.label}
+              onClick={() => onOpen(chosen.id)}
+            >
+              Open <ArrowUpRight size={16} />
             </button>
           </div>
-        )}
-        <div className="kg-zoom">
-          <button aria-label="Zoom out" title="Zoom out (-)" onClick={() => zoom(0.8)}>
-            <Minus size={16} />
-          </button>
-          <button title="Actual size" onClick={() => zoom(1 / camera.scale)}>
-            {Math.round(camera.scale * 100)}%
-          </button>
-          <button aria-label="Zoom in" title="Zoom in (+)" onClick={() => zoom(1.25)}>
-            <Plus size={16} />
-          </button>
-          <button aria-label="Fit graph" title="Fit graph (0)" onClick={() => setCamera(fit)}>
-            <Maximize size={15} />
-          </button>
+          <MapTools name="graph" fit={() => place(fit, true)} zoom={zoom} scale={scale} />
         </div>
-      </div>
-    </div>
-  )
-}
-
-type Usage = { item: Item; link: Link }
-const groups = ['Sections', 'Knowledge', 'Citations'] as const
-type UsageGroup = (typeof groups)[number] | 'Links'
-const distinct = (all: Usage[]) => new Set(all.map(({ item }) => item.id)).size
-const plural = (count: number, name: string) => count + ' ' + name + (count === 1 ? '' : 's')
-
-export function References({ project, onOpen, onAdd, onLink, onSelect, selected }: Props) {
-  const [sort, setSort] = useState('usage')
-  const [query, setQuery] = useState('')
-  const [open, setOpen] = useState<{ id: string; group: UsageGroup } | null>(null)
-  // An item can cite two passages. Keep both links, but count the item once.
-  const sources = useMemo(() => {
-    const items = new Map(project.items.map((item) => [item.id, item]))
-    const uses = new Map<string, Usage[]>()
-    function record(link: Link, sourceId: string, otherId: string) {
-      if (items.get(sourceId)?.kind !== 'Reference') return
-      const item = items.get(otherId)
-      if (!item) return
-      if (!uses.has(sourceId)) uses.set(sourceId, [])
-      uses.get(sourceId)!.push({ item, link })
-    }
-    for (const link of project.links) {
-      record(link, link.to, link.from)
-      record(link, link.from, link.to)
-    }
-    return project.items
-      .filter((item) => item.kind === 'Reference')
-      .map((ref) => {
-        const links = uses.get(ref.id) || []
-        const citations = links.filter(({ link }) => link.to === ref.id && link.label === 'Cites')
-        const byGroup = {
-          Sections: citations.filter((u) => u.item.kind === 'Section'),
-          Knowledge: citations.filter((u) => u.item.kind !== 'Section'),
-          Citations: citations,
-          Links: links,
-        }
-        const text =
-          searchable(ref) +
-          ' ' +
-          links
-            .map(({ item, link }) => [item.title, link.locator, link.label].join(' '))
-            .join(' ')
-            .toLowerCase()
-        return { ref, byGroup, text }
-      })
-  }, [project])
-  const filtered = sources
-    .filter((r) => r.text.includes(query.toLowerCase().trim()))
-    .sort((a, b) => {
-      const title = a.ref.title.localeCompare(b.ref.title)
-      if (sort === 'title') return title
-      if (sort === 'year')
-        return (parseInt(b.ref.year || '') || 0) - (parseInt(a.ref.year || '') || 0) || title
-      if (sort === 'updated') return b.ref.updated.localeCompare(a.ref.updated) || title
-      return b.byGroup.Citations.length - a.byGroup.Citations.length || title
-    })
-
-  function showItem(id: string, referenceId = id) {
-    onOpen(id)
-    onSelect(referenceId)
-  }
-  function toggle(id: string, group: UsageGroup) {
-    onSelect(id)
-    setOpen(open?.id === id && open.group === group ? null : { id, group })
-  }
-
-  return (
-    <div className="kg-root kg-library">
-      <div className="kg-bar">
-        <SearchBox name="Search references" value={query} change={setQuery} />
-        <select aria-label="Sort references" value={sort} onChange={(event) => setSort(event.target.value)}>
-          <option value="usage">Most citations</option>
-          <option value="title">Title A–Z</option>
-          <option value="year">Newest year</option>
-          <option value="updated">Recently edited</option>
-        </select>
-        <button className="kg-action kg-primary" onClick={onAdd}>
-          <Plus size={16} />
-          Add reference
-        </button>
-      </div>
-      <div className="kg-scroll">
-        {!filtered.length ? (
-          <div className="kg-empty">
-            <BookOpen size={28} />
-            <strong>{sources.length ? 'No matching references' : 'Your reference library is empty'}</strong>
-            {sources.length ? (
-              <button className="kg-action" onClick={() => setQuery('')}>
-                Clear search
-              </button>
-            ) : (
-              <p>Add a source and link it to a section or a specific finding.</p>
-            )}
-          </div>
-        ) : (
-          <div className="kg-table">
-            <div className="kg-ref-grid kg-headers">
-              <span>{plural(filtered.length, 'reference')}</span>
-              {groups.map((name) => (
-                <span key={name}>{name}</span>
-              ))}
-              <span />
-            </div>
-            {filtered.map(({ ref, byGroup }) => {
-              const expanded = open?.id === ref.id
-              const source = sourceUrl(ref.url)
-              return (
-                <article
-                  className="kg-ref-row"
-                  key={ref.id}
-                  data-id={ref.id}
-                  aria-current={selected === ref.id ? 'true' : undefined}
-                >
-                  <div className="kg-ref-grid">
-                    <div className="kg-description">
-                      <button
-                        className="kg-book"
-                        onClick={() => toggle(ref.id, 'Links')}
-                        aria-label={'Show usage for ' + ref.title}
-                        title={'Show usage for ' + ref.title}
-                        aria-expanded={expanded}
-                      >
-                        <BookOpen size={18} />
-                        {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                      </button>
-                      <div>
-                        <button className="kg-ref-title" onClick={() => showItem(ref.id)}>
-                          {ref.title}
-                        </button>
-                        {(ref.citation || ref.year) && (
-                          <p>{[ref.citation, ref.year].filter(Boolean).join(' · ')}</p>
-                        )}
-                        {source && (
-                          <a className="kg-url" href={source} target="_blank" rel="noopener noreferrer">
-                            Open source <ArrowUpRight size={13} />
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                    {groups.map((group) => {
-                      const count =
-                        group === 'Citations' ? byGroup.Citations.length : distinct(byGroup[group])
-                      const name =
-                        group === 'Knowledge' ? 'item' : group === 'Sections' ? 'section' : 'citation'
-                      return (
-                        <button
-                          key={group}
-                          className="kg-count"
-                          aria-expanded={expanded && open.group === group}
-                          aria-label={
-                            ref.title + ' · ' + plural(count, group === 'Knowledge' ? 'knowledge item' : name)
-                          }
-                          onClick={() => toggle(ref.id, group)}
-                        >
-                          <strong>{count}</strong>
-                          <span>
-                            {name}
-                            {count === 1 ? '' : 's'}
-                          </span>
-                        </button>
-                      )
-                    })}
-                    <button
-                      title="Link reference"
-                      className="kg-link-ref"
-                      aria-label={'Link ' + ref.title}
-                      onClick={() => {
-                        onSelect(ref.id)
-                        onLink(ref.id)
-                      }}
-                    >
-                      <Link2 size={16} />
-                    </button>
-                  </div>
-                  {expanded && (
-                    <div className="kg-usage">
-                      <div className="kg-usage-head">
-                        <b>
-                          {
-                            {
-                              Sections: 'Citing sections',
-                              Knowledge: 'Citing knowledge items',
-                              Citations: 'Citation locations',
-                              Links: 'All project links',
-                            }[open.group]
-                          }
-                        </b>
-                        <button aria-label="Close usage" title="Close usage" onClick={() => setOpen(null)}>
-                          <X size={15} />
-                        </button>
-                      </div>
-                      {byGroup[open.group].length === 0 && (
-                        <p>
-                          No links in this group.{' '}
-                          <button onClick={() => onLink(ref.id)}>Link reference</button>
-                        </p>
-                      )}
-                      {byGroup[open.group].map(({ link, item }) => {
-                        const Icon = icons[item.kind]
-                        const sourceFirst = link.from === ref.id
-                        return (
-                          <button
-                            key={link.id}
-                            className="kg-usage-row"
-                            data-kind={item.kind}
-                            onClick={() => showItem(item.id, ref.id)}
-                          >
-                            <Icon size={16} />
-                            <span>
-                              <b>{item.title}</b>
-                              <small>
-                                {item.kind} ·{' '}
-                                {sourceFirst
-                                  ? 'Source ' + link.label.toLowerCase() + ' this item'
-                                  : link.label + ' this source'}
-                              </small>
-                            </span>
-                            {link.locator && <span className="kg-locator">{link.locator}</span>}
-                            <ChevronRight size={15} />
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )}
-                </article>
-              )
-            })}
-          </div>
-        )}
-      </div>
+      )}
     </div>
   )
 }

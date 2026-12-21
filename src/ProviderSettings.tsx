@@ -1,8 +1,8 @@
 // Adapted from T3 Code's ProviderSettingsPanel, ProviderInstanceCard,
 // ProviderModelsSection and ModelCatalogToolbar. See THIRD_PARTY_NOTICES.md.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { LoaderCircle, Plus, RefreshCw, Search, Star, X } from 'lucide-react'
-import { Modal } from './Dialogs'
+import { DescribedOption, Modal } from './Dialogs'
 import { names, useProviders, publishProviders } from './model-picker/choices'
 import { ProviderIcon } from './ProviderIcon'
 import { ProviderAccount, type AccountProvider, type AccountState } from './ProviderAccount'
@@ -47,6 +47,8 @@ function LocalServer({
           127.0.0.1:
           <input
             aria-label="Server port"
+            aria-invalid={!valid}
+            aria-describedby="port-outcome"
             inputMode="numeric"
             maxLength={5}
             value={input}
@@ -54,14 +56,14 @@ function LocalServer({
           />
         </label>
         <button
-          className="catalog-button"
+          className="ws-btn catalog-button"
           disabled={!valid || Number(input) === port}
           onClick={() => save({ kind: 'server', port: Number(input) })}
         >
           Save port
         </button>
         <button
-          className="catalog-button"
+          className="ws-btn catalog-button"
           disabled={!valid}
           onClick={() => save({ kind: 'refresh', port: Number(input) })}
         >
@@ -70,11 +72,13 @@ function LocalServer({
         </button>
       </div>
       {valid ? (
-        <p>
+        <p id="port-outcome">
           Refresh reads <code>{address}/v1/models</code> and saves the port on success.
         </p>
       ) : (
-        <p role="alert">Enter a port from 1 to 65535.</p>
+        <p id="port-outcome" role="alert">
+          Enter a port from 1 to 65535.
+        </p>
       )}
     </section>
   )
@@ -98,7 +102,7 @@ function ProviderModelsSection({
   const scrollToSlugRef = useRef<string | null>(null)
   const prefix = provider === 'local' ? 'local:' + port + ':' : provider + ':'
   const favoriteCount = models.filter((model) => model.favorite).length
-  const showFilter = models.length > FILTER_THRESHOLD
+  const showFilter = models.length > FILTER_THRESHOLD || !!filter
   const normalizedFilter = filter.trim().normalize('NFC').toLowerCase()
   const isFiltering = showFilter && normalizedFilter.length > 0
   const visibleModels = isFiltering
@@ -147,12 +151,17 @@ function ProviderModelsSection({
           {favoriteCount > 0 && ' · ' + favoriteCount + (favoriteCount === 1 ? ' favorite' : ' favorites')}
         </span>
         {!isAdding && (
-          <button className="catalog-ghost" ref={addButton} onClick={() => setIsAdding(true)}>
+          <button className="ws-btn quiet compact catalog-ghost" ref={addButton} onClick={() => setIsAdding(true)}>
             <Plus size={14} /> Add custom model
           </button>
         )}
       </div>
-      {current.catalogNote && <p>{current.catalogNote}</p>}
+      <p className="catalog-note">
+        {current.catalogNote ||
+          (models.length
+            ? 'Listed models may require separate access. A favorite only changes the order.'
+            : 'No models listed. Add a model ID manually or refresh this provider.')}
+      </p>
       {showFilter && (
         <label className="catalog-filter">
           <Search size={14} />
@@ -178,7 +187,7 @@ function ProviderModelsSection({
         </label>
       )}
       <div className="catalog-rows" ref={listRef}>
-        {isFiltering && visibleModels.length === 0 && <p>No models match.</p>}
+        {isFiltering && visibleModels.length === 0 && <p role="status">No models match.</p>}
         {visibleModels.map((model, index) => {
           const previous = visibleModels[index - 1]
           const startsGroup = !previous || previous.favorite !== model.favorite
@@ -191,7 +200,7 @@ function ProviderModelsSection({
               )}
               <div data-model-slug={model.id} className="catalog-model">
                 <button
-                  className="catalog-icon"
+                  className="ws-icon compact catalog-icon"
                   type="button"
                   aria-pressed={model.favorite}
                   aria-label={(model.favorite ? 'Unfavorite ' : 'Favorite ') + model.id}
@@ -223,7 +232,7 @@ function ProviderModelsSection({
                 </span>
                 {custom && (
                   <button
-                    className="catalog-icon"
+                    className="ws-icon compact catalog-icon"
                     aria-label={'Remove ' + model.id}
                     title="Remove custom model"
                     onClick={() => save({ kind: 'custom', choice, add: false })}
@@ -265,10 +274,10 @@ function ProviderModelsSection({
             autoComplete="off"
             spellCheck={false}
           />
-          <button type="submit" className="catalog-button" disabled={!input.trim()}>
+          <button type="submit" className="ws-btn catalog-button" disabled={!input.trim()}>
             Add model
           </button>
-          <button type="button" className="catalog-ghost" onClick={cancelAdd}>
+          <button type="button" className="ws-btn quiet compact catalog-ghost" onClick={cancelAdd}>
             Cancel
           </button>
         </form>
@@ -298,6 +307,27 @@ export function ProviderSettings({
   const [saved, report] = useState('')
   const current = statuses?.find((status) => status.provider === selected)
   const port = draftPort ?? String(current?.port ?? 11434)
+  const origin = useRef<HTMLElement | null>(null)
+  const refresh = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    if (busy || !origin.current) return
+    const target = origin.current
+    origin.current = null
+    if (document.activeElement === document.body || document.activeElement?.matches('dialog')) {
+      if (target.isConnected && !target.matches(':disabled')) target.focus({ preventScroll: true })
+      else refresh.current?.focus({ preventScroll: true })
+    }
+  }, [busy])
+  function catalogUnavailable() {
+    // The account may have changed even if fetching the new catalog failed.
+    publishProviders(
+      (statuses ?? []).map((status) =>
+        status.provider === selected
+          ? { ...status, models: [], catalogNote: 'Refresh providers to reload models for this account.' }
+          : status,
+      ),
+    )
+  }
 
   function clearStatus() {
     fail('')
@@ -307,6 +337,7 @@ export function ProviderSettings({
   async function save(change: ProviderEdit | { kind: 'providers' }) {
     if (busy || accountBusy) return false
     clearStatus()
+    origin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setBusy(change.kind)
     try {
       if (change.kind === 'providers') {
@@ -335,127 +366,128 @@ export function ProviderSettings({
           {providers.map((provider) => {
             const status = statuses?.find((entry) => entry.provider === provider)
             return (
-              <button
+              <DescribedOption
                 key={provider}
-                type="button"
+                data-focus={initial === provider || undefined}
                 aria-pressed={provider === selected}
-                aria-label={names[provider]}
-                aria-describedby={'catalog-status-' + provider}
-                onClick={() => {
-                  select(provider)
-                  setDraftPort(undefined)
-                  clearStatus()
-                }}
-              >
-                <ProviderIcon provider={provider} size={18} />
-                <span>
-                  <span>{names[provider]}</span>
+                icon={<ProviderIcon provider={provider} size={18} />}
+                description={
                   <span
-                    id={'catalog-status-' + provider}
                     className="catalog-status"
-                    title={
-                      status?.capable && provider !== 'local'
-                        ? 'Text and structured replies supported'
-                        : undefined
-                    }
                     data-ready={!status || provider === 'local' ? undefined : status.capable}
                   >
                     {statusLabel(status)}
                   </span>
-                </span>
-              </button>
+                }
+                title={
+                  status?.capable && provider !== 'local' ? 'Text and structured replies supported' : undefined
+                }
+                onClick={() => {
+                  select(provider)
+                  clearStatus()
+                }}
+              >
+                {names[provider]}
+              </DescribedOption>
             )
           })}
           {!running && (
             <button
               type="button"
-              className="catalog-refresh"
+              ref={refresh}
+              className="catalog-refresh ws-btn quiet"
               aria-label="Refresh providers"
               onClick={() => save({ kind: 'providers' })}
             >
-              <RefreshCw className={busy === 'providers' ? 'spin' : ''} size={14} /> Refresh providers
+              <RefreshCw className={busy === 'providers' ? 'spin' : ''} size={16} aria-hidden /> Refresh providers
             </button>
           )}
         </fieldset>
-        <fieldset className="catalog-detail" key={selected} disabled={!!busy}>
-          {!statuses ? (
-            <p role="status">Checking installed command-line tools…</p>
-          ) : !current ? (
-            <p role="alert">
-              Could not load provider settings. Check the local registry and reopen this dialog.
+        <div className="catalog-body">
+          {(busy || error || saved) && (
+            <p className="catalog-message" role={error ? 'alert' : 'status'}>
+              {error ||
+                saved ||
+                (busy === 'providers'
+                  ? 'Scanning installed providers…'
+                  : busy === 'refresh'
+                    ? 'Reading local models…'
+                    : 'Saving changes…')}
             </p>
-          ) : (
-            <>
-              <RoleDefaults project={project} providers={statuses} />
-              {selected === 'local' ? (
-                <LocalServer
-                  port={current.port}
-                  input={port}
-                  onInput={(value) => {
-                    setDraftPort(value)
-                    clearStatus()
-                  }}
-                  save={save}
-                  refreshing={busy === 'refresh'}
-                />
-              ) : current.capable && !running ? (
-                <ProviderAccount
-                  provider={selected}
-                  status={accounts[selected]}
-                  onPending={(pending) => {
-                    setAccountBusy(pending)
-                    clearStatus()
-                  }}
-                  onChange={(state) => setAccounts((current) => ({ ...current, [selected]: state }))}
-                />
-              ) : (
-                <section>
-                  <h3>{current.capable ? 'Account' : 'Setup'}</h3>
-                  <p>
-                    {current.capable
-                      ? 'Account controls are available when the current run finishes.'
-                      : current.note}
-                  </p>
-                </section>
-              )}
-              {selected !== 'local' || port === String(current.port) ? (
-                <fieldset disabled={accountBusy} className="catalog-model-section">
-                  <ProviderModelsSection
-                    key={current.port}
-                    current={current}
-                    save={save}
-                    clearError={clearStatus}
-                  />
-                </fieldset>
-              ) : (
-                <section>
-                  <p>Save a port to add model IDs manually, or refresh to discover models.</p>
-                </section>
-              )}
-              {error && (
-                <p className="catalog-message" role="alert">
-                  {error}
-                </p>
-              )}
-              {saved && (
-                <p className="catalog-message" role="status">
-                  {saved}
-                </p>
-              )}
-              {selected === 'local' && current.port && (
-                <section className="catalog-reset">
-                  <span>Removes saved local ports, model IDs and favorites.</span>
-                  <button className="catalog-ghost" onClick={() => save({ kind: 'server', port: null })}>
-                    Forget server
-                  </button>
-                </section>
-              )}
-            </>
           )}
-        </fieldset>
+          <fieldset className="catalog-detail" aria-label={names[selected]} disabled={!!busy}>
+            {!statuses ? (
+              <p role="status">Checking installed command-line tools…</p>
+            ) : !current ? (
+              <p role="alert">Could not load provider settings. Check the local registry and reopen this dialog.</p>
+            ) : (
+              <>
+                {selected === 'local' ? (
+                  <LocalServer
+                    port={current.port}
+                    input={port}
+                    onInput={(value) => {
+                      setDraftPort(value)
+                      clearStatus()
+                    }}
+                    save={save}
+                    refreshing={busy === 'refresh'}
+                  />
+                ) : current.capable && !running ? (
+                  <ProviderAccount
+                    key={selected}
+                    provider={selected}
+                    catalogUnavailable={catalogUnavailable}
+                    status={accounts[selected]}
+                    onPending={(pending) => {
+                      setAccountBusy(pending)
+                      clearStatus()
+                    }}
+                    onChange={(state) => setAccounts((current) => ({ ...current, [selected]: state }))}
+                  />
+                ) : (
+                  <section>
+                    <h3>{current.capable ? 'Account' : 'Setup'}</h3>
+                    <p>
+                      {current.capable
+                        ? 'Account controls are available when the current run finishes.'
+                        : current.note}
+                    </p>
+                  </section>
+                )}
+                <RoleDefaults project={project} providers={statuses} disabled={accountBusy || !!busy} />
+                {selected !== 'local' || port === String(current.port) ? (
+                  <fieldset disabled={accountBusy} className="catalog-model-section">
+                    <ProviderModelsSection
+                      key={selected + '-' + current.port}
+                      current={current}
+                      save={save}
+                      clearError={clearStatus}
+                    />
+                  </fieldset>
+                ) : (
+                  <section>
+                    <p>Save a port to add model IDs manually, or refresh to discover models.</p>
+                  </section>
+                )}
+                {selected === 'local' && current.port && (
+                  <section className="catalog-reset">
+                    <span>Removes saved local ports, model IDs and favorites.</span>
+                    <button
+                      className="ws-btn quiet compact catalog-ghost"
+                      onClick={() => save({ kind: 'server', port: null })}
+                    >
+                      Forget server
+                    </button>
+                  </section>
+                )}
+              </>
+            )}
+          </fieldset>
+        </div>
         <details className="catalog-notices">
           <summary>Open-source notices</summary>
-          <pre>{notices}</pre>
+          <pre tabIndex={0}>{notices}</pre>
         </details>
       </div>
     </Modal>

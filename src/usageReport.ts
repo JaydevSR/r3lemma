@@ -6,6 +6,9 @@ export const metrics = {
   cache_read: 'Cache read',
   cache_write: 'Cache write',
 }
+export function valueOf(value?: number | null) {
+  return value != null && Number.isSafeInteger(value) && value >= 0 ? value : undefined
+}
 type Metric = keyof typeof metrics
 export type UsageGroup = 'day' | 'target' | 'role'
 export type UsageFilters = Record<UsageGroup, string> & { group: UsageGroup }
@@ -14,11 +17,9 @@ export const initialUsage: UsageFilters = { day: '', target: '', role: '', group
 function localDay(timestamp?: string) {
   const at = new Date(timestamp ?? '')
   if (!Number.isFinite(at.getTime())) return 'Unknown day'
-  return [
-    at.getFullYear(),
-    String(at.getMonth() + 1).padStart(2, '0'),
-    String(at.getDate()).padStart(2, '0'),
-  ].join('-')
+  return [at.getFullYear(), String(at.getMonth() + 1).padStart(2, '0'), String(at.getDate()).padStart(2, '0')].join(
+    '-',
+  )
 }
 
 export function projectUsage(project: string, runs: Simulation[]) {
@@ -39,7 +40,7 @@ export function projectUsage(project: string, runs: Simulation[]) {
         simulated,
         session,
         target: JSON.stringify([model, session]),
-        role: attempt.request.role || 'Unknown role',
+        role: run.delegatedFrom ? 'review' : attempt.request.role || 'Unknown role',
         day: localDay(index === 0 ? run.started : attempt.launchedAt),
       }
     })
@@ -60,8 +61,8 @@ export function usageTotals(rows: Launch[]) {
   const providers = rows.filter((r) => !r.simulated)
   const fields = (Object.keys(metrics) as Metric[]).map((field) => {
     const values = providers.flatMap(({ attempt }) => {
-      const value = attempt.usage?.[field]
-      return value != null && Number.isSafeInteger(value) && value >= 0 ? [value] : []
+      const value = valueOf(attempt.usage?.[field])
+      return value != null ? [value] : []
     })
     return {
       field,
@@ -72,8 +73,9 @@ export function usageTotals(rows: Launch[]) {
   return {
     count: providers.length,
     simulated: rows.length - providers.length,
-    reported: providers.filter((r) => r.attempt.usage?.input != null || r.attempt.usage?.output != null)
-      .length,
+    reported: providers.filter(
+      (r) => valueOf(r.attempt.usage?.input) != null || valueOf(r.attempt.usage?.output) != null,
+    ).length,
     fields,
   }
 }

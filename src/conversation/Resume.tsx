@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { History, ChevronRight, Bookmark, MessageCircle, CircleHelp, ListTodo, CircleDashed } from 'lucide-react'
+import { Modal } from '../Dialogs'
 import type { Project, Simulation } from '../platform/desktop'
 import type { Item } from '../model'
 import type { DiscussionHit } from '../ProjectSearch'
@@ -49,17 +52,12 @@ export function Resume({
   project,
   navigation,
   history,
-  outline,
-  reading,
-  toggleReading,
 }: {
   project: Project
   navigation: Navigation
   history: Simulation[]
-  outline?: () => void
-  reading: boolean
-  toggleReading: () => void
 }) {
+  const [shown, show] = useState(false)
   const doc = project.document
   const passage = kept(doc)
     .sort((a, b) => a.passage.created.localeCompare(b.passage.created))
@@ -78,62 +76,103 @@ export function Resume({
   const change = navigation.concerns.find((issue) => !progress(doc, issue).resolved)
   const recent = [...project.journal.turns]
     .reverse()
-    .find(
-      (t) => t.externalAnswer || history.some((run) => t.runs.includes(run.id) && run.state === 'Completed'),
-    )
+    .find((t) => t.externalAnswer || history.some((run) => t.runs.includes(run.id) && run.state === 'Completed'))
   if (!passage && !task && !change && !unanswered && !recent) return null
+  function visit(action: () => void) {
+    show(false)
+    action()
+  }
+  function scope(id: string, question: string) {
+    const thread = project.journal.threads.find((t) => t.id === id)
+    const name = project.journal.organization.names[id] ?? thread?.title
+    const base = thread?.fork
+      ? 'Side discussion'
+      : project.journal.threads[0] === thread
+        ? 'Main discussion'
+        : 'Conversation'
+    return base + (name && name !== question && name !== project.title ? ' · ' + name : '')
+  }
   return (
-    <details className="resume">
-      <summary>Where you left off</summary>
-      <div>
-        {outline && (
-          <>
-            <button
-              onClick={(e) => {
-                e.currentTarget.closest('details')!.open = false
-                outline()
-              }}
-            >
-              Question outline
-            </button>
-            <button
-              onClick={(e) => {
-                e.currentTarget.closest('details')!.open = false
-                toggleReading()
-              }}
-            >
-              {reading ? 'Exit reading view' : 'Reading view'}
-            </button>
-          </>
-        )}
-        {passage ? (
-          <button onClick={() => navigation.open(passage.item.id)}>
-            Kept in {passage.item.title} · {passage.passage.quote.slice(0, 110)}
-          </button>
-        ) : (
-          recent && (
-            <button onClick={() => navigation.go(recent.id)}>
-              Latest answer · {recent.question.slice(0, 110)}
-            </button>
-          )
-        )}
-        {unanswered && (
-          <button onClick={() => navigation.go(unanswered.id)}>
-            Open question · {unanswered.question.slice(0, 110)}
-          </button>
-        )}
-        {task && (
-          <button onClick={() => navigation.open(task.item.id)}>
-            Unfinished · {task.task.title.slice(0, 110)}
-          </button>
-        )}
-        {change && (
-          <button onClick={() => navigation.inbox(change.key)}>
-            Review · {change.name} · {change.reason}
-          </button>
-        )}
-      </div>
-    </details>
+    <>
+      <button
+        className="ws-btn quiet compact resume-trigger"
+        type="button"
+        aria-haspopup="dialog"
+        title="Where you left off"
+        onClick={() => show(true)}
+      >
+        <History size={16} aria-hidden />
+        <span>Where you left off</span>
+      </button>
+      {shown && (
+        <Modal title="Where you left off" close={() => show(false)}>
+          <div className="resume">
+            {project.title !== recent?.question && project.title !== unanswered?.question && <p>{project.title}</p>}
+            {passage && (
+              <button
+                className="ws-option"
+                data-focus
+                onClick={() => visit(() => navigation.open(passage.item.id))}
+              >
+                <Bookmark aria-hidden />
+                <span>
+                  <strong>Kept in {passage.item.title}</strong>
+                  <small>{passage.passage.quote.slice(0, 160)}</small>
+                </span>
+                <ChevronRight aria-hidden />
+              </button>
+            )}
+            {recent && (
+              <button
+                className="ws-option"
+                data-focus={!passage || undefined}
+                onClick={() => visit(() => navigation.go(recent.id))}
+              >
+                <MessageCircle aria-hidden />
+                <span>
+                  <strong>Latest answer · {recent.question.slice(0, 110)}</strong>
+                  <small>{scope(recent.threadId, recent.question)}</small>
+                </span>
+                <ChevronRight aria-hidden />
+              </button>
+            )}
+            {unanswered && (
+              <button
+                className="ws-option"
+                onClick={() => visit(() => navigation.go(unanswered.id, '', undefined, true))}
+              >
+                <CircleHelp aria-hidden />
+                <span>
+                  <strong>Open question · {unanswered.question.slice(0, 110)}</strong>
+                  <small>{scope(unanswered.threadId, unanswered.question)}</small>
+                </span>
+                <ChevronRight aria-hidden />
+              </button>
+            )}
+            {task && (
+              <button className="ws-option" onClick={() => visit(() => navigation.open(task.item.id))}>
+                <ListTodo aria-hidden />
+                <span>
+                  <strong>Unfinished · {task.task.title.slice(0, 110)}</strong>
+                  <small>{task.item.title}</small>
+                </span>
+                <ChevronRight aria-hidden />
+              </button>
+            )}
+            {change && (
+              <button className="ws-option" onClick={() => visit(() => navigation.inbox(change.key))}>
+                <CircleDashed aria-hidden />
+                <span>
+                  <strong>Review · {change.name}</strong>
+                  <small>{change.reason}</small>
+                </span>
+                <ChevronRight aria-hidden />
+              </button>
+            )}
+          </div>
+        </Modal>
+      )}
+    </>
   )
 }
 
@@ -168,9 +207,7 @@ export function Timeline({
   return (
     <details className="review-box">
       <summary>What changed?</summary>
-      <p>
-        Recorded changes to this item and its confirmed inputs. Earlier edits without history are unavailable.
-      </p>
+      <p>Recorded changes to this item and its confirmed inputs. Earlier edits without history are unavailable.</p>
       {origin && (
         <button className="ins-text" onClick={() => go(origin.id)}>
           Original conversation answer

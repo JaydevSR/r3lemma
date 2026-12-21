@@ -4,7 +4,9 @@ import { desktop, type Defaults } from '../platform/desktop'
 import type { Session } from './types'
 
 export function useDestination(session: Session, pid: string, key: string) {
-  const providers = useProviders(!session.settingsOpen)
+  // A sign-in can replace the catalog while settings owns the window. Never
+  // authorize the next preview with one frame of the previous account's data.
+  const providers = useProviders(!session.settingsOpen, true)
   const [defaults, setDefaults] = useState<Defaults>()
   const [problem, warn] = useState('')
   const [, refresh] = useState(0)
@@ -42,9 +44,7 @@ export function useDestination(session: Session, pid: string, key: string) {
   const model = explicit ?? (inherited?.[0] === 'Simulation' ? '' : (inherited?.[0] ?? ''))
   const origin = explicit ? 'This discussion' : inherited?.[1]
   const error =
-    problem ||
-    (model && ((!explicit && missingDefault(model, providers)) || choiceError(model, providers))) ||
-    ''
+    problem || (model && ((!explicit && missingDefault(model, providers)) || choiceError(model, providers))) || ''
   const choices =
     providers?.flatMap((p) => {
       if (!p.capable || (!p.installed && !p.port)) return []

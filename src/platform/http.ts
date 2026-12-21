@@ -1,16 +1,29 @@
 import { example } from '../example'
 import type { Project } from '../model'
-import { buildContext } from '../workspace'
+import { buildContext, root } from '../workspace'
 import type { Provider, Run, RunRequest, WorkspaceClient } from './contract'
 
+export class WorkspaceConflict extends Error {}
+
 async function api<T>(url: string, payload?: unknown, method = 'POST'): Promise<T> {
-  const res = await fetch('/api/' + url, {
-    method: payload === undefined ? 'GET' : method,
-    headers: { 'X-Research-Workspace': '1', 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+  let res: Response
+  try {
+    res = await fetch('/api/' + url, {
+      method: payload === undefined ? 'GET' : method,
+      headers: { 'X-Research-Workspace': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+  } catch {
+    throw Error('Cannot reach the local server. Check that the workspace is running on this computer.')
+  }
+  const data = await res.json().catch(() => {
+    throw Error('The local server returned an unreadable response.')
   })
-  const data = await res.json()
-  if (!res.ok) throw Error(data.error || 'Workspace unavailable.')
+  if (!res.ok) {
+    const message = data?.error || 'Workspace unavailable.'
+    if (url === 'projects' && res.status === 409) throw new WorkspaceConflict(message)
+    throw Error(message)
+  }
   return data
 }
 
@@ -49,8 +62,19 @@ export function createHttpClient(): WorkspaceClient {
   }
 
   return {
-    async loadWorkspace() {
-      saved = await api<typeof saved>('projects')
+    async loadWorkspace(reload = false) {
+      const fresh = await api<typeof saved>('projects')
+      if (
+        !Number.isSafeInteger(fresh?.rev) ||
+        !Array.isArray(fresh?.projects) ||
+        (reload && !fresh.projects.length) ||
+        fresh.projects.some((p) => !p?.id || !Array.isArray(p.items) || !Array.isArray(p.links) || !root(p))
+      )
+        throw Error('The saved project list is incomplete.')
+      // A failed read must leave both the old edits and the write revision
+      // intact. Only an explicit reload can adopt a competing tab's revision.
+      saved = fresh
+      pending = Promise.resolve()
       if (!saved.projects.length) await saveWorkspace([example()])
       return saved.projects
     },

@@ -5,22 +5,19 @@ import {
   CircleDashed,
   CircleDot,
   Plus,
-  Minus,
-  Maximize,
+  ArrowUpRight,
   ListTodo,
   MessagesSquare,
   ChevronDown,
   ChevronUp,
-  CornerDownLeft,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  ArrowDown,
   ChevronsDownUp,
   ChevronsUpDown,
   Layers3,
 } from 'lucide-react'
 import type { Item, Status } from './model'
+import { useMapCamera, zoomAt } from './mapCamera'
+import { MapTools } from './MapTools'
+import './tree.css'
 
 const box = 192,
   height = 101,
@@ -32,10 +29,7 @@ const statusIcons: Record<Status, typeof Circle> = {
   'In progress': CircleDot,
   'In review': CircleDashed,
 }
-type TreeItem = Pick<
-  Item,
-  'id' | 'kind' | 'title' | 'parentId' | 'objective' | 'status' | 'tasks' | 'comments'
->
+type TreeItem = Pick<Item, 'id' | 'kind' | 'title' | 'parentId' | 'objective' | 'status' | 'tasks' | 'comments'>
 type Point = { item: TreeItem; x: number; y: number }
 function arrange(items: TreeItem[], closed: Set<string>) {
   const sections = items.filter((i) => i.kind === 'Section'),
@@ -87,94 +81,106 @@ export function Tree({ project, selected, onSelect, onOpen, onAdd, onSectionMenu
       ref.current?.focus({ preventScroll: true })
     wasBlocked.current = blocked
   }, [selected, blocked])
-  const [cam, move] = useState({ x: 0, y: 0, k: 1 })
-  const [moving, drag] = useState(false)
+  const { viewport, world, current, scale, place, pan } = useMapCamera(1.75)
   const lastChild = useRef(new Map<string, string>())
-  const pan = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
-  function fit(overview = true) {
-    const el = ref.current
-    if (!el) return
-    const W = el.clientWidth,
-      H = el.clientHeight - 85
-    const fitScale = Math.min((W - 70) / w, (H - 36) / h, 1.15)
-    const k = Math.max(overview ? 0.1 : 0.68, fitScale)
-    const center = nodes.get(activeId.current) ?? nodes.get(root.id)!
-    move({
-      k,
-      x: W / 2 - (k > fitScale ? center.x + box / 2 : (w === box + 56 ? box : w) / 2) * k,
-      y:
-        k > fitScale && h * k > H
-          ? Math.max(H - h * k - 16, Math.min(28, H / 2 - (center.y + height / 2) * k))
-          : Math.max(28, (H - h * k) / 2 + 4),
-    })
+  const chosen = sections.find((s) => s.id === selected) ?? root
+  const trail = useMemo(() => {
+    const byId = new Map(sections.map((s) => [s.id, s]))
+    const path = [chosen.title]
+    let id = chosen.parentId
+    while (id && byId.has(id)) {
+      const parent = byId.get(id)!
+      path.unshift(parent.title)
+      id = parent.parentId
+    }
+    return path
+  }, [chosen, sections])
+  const order = useMemo(() => {
+    const result: { item: TreeItem; level: number }[] = []
+    function walk(item: TreeItem, level: number) {
+      result.push({ item, level })
+      children.get(item.id)?.forEach((child) => walk(child, level + 1))
+    }
+    walk(root, 0)
+    return result
+  }, [root, children])
+  function zoom(factor: number) {
+    const el = viewport.current!
+    const point = nodes.get(chosen.id)
+    const old = current.current
+    const scale = Math.max(0.1, Math.min(1.75, old.scale * factor))
+    const next = zoomAt(old, { x: el.clientWidth / 2, y: el.clientHeight / 2 }, scale)
+    if (point) {
+      // Keep at least the center of the active section reachable after button zoom.
+      const x = (point.x + box / 2) * scale,
+        y = (point.y + height / 2) * scale
+      const mx = Math.min(el.clientWidth / 2, (point.item === root ? 120 : box / 2) * scale + 12)
+      const my = Math.min(el.clientHeight / 2, (height / 2) * scale + 16)
+      next.x = Math.min(el.clientWidth - mx - x, Math.max(mx - x, next.x))
+      next.y = Math.min(el.clientHeight - my - y, Math.max(my - y, next.y))
+    }
+    place(next, true)
   }
-  function zoom(mult: number, px?: number, py?: number) {
-    const e = ref.current!
-    const x = px ?? e.clientWidth / 2,
-      y = py ?? e.clientHeight / 2
-    move((c) => {
-      const k = Math.max(0.1, Math.min(1.75, c.k * mult))
-      return { x: x + ((c.x - x) * k) / c.k, y: y + ((c.y - y) * k) / c.k, k }
-    })
+  function fit(overview = true) {
+    const el = viewport.current!
+    const width = el.clientWidth
+    const available = el.clientHeight
+    const target = Math.min((width - 64) / w, (available - 64) / h, 1.15)
+    const scale = Math.max(overview ? 0.1 : 0.68, target)
+    const point = nodes.get(activeId.current) ?? nodes.get(root.id)!
+    const center = scale > target ? point.x + box / 2 : (w === box + 56 ? box : w) / 2
+    const y =
+      scale > target && h * scale > available - 64
+        ? Math.max(available - h * scale - 42, Math.min(20, available / 2 - (point.y + height / 2) * scale))
+        : Math.max(16, (available - h * scale) / 2 - 12)
+    place({ scale, x: width / 2 - center * scale, y }, overview)
   }
   useLayoutEffect(() => {
-    const el = ref.current!
-    const observer = new ResizeObserver(() => fit(false))
+    const el = viewport.current!
+    let size = ''
+    const update = () => {
+      const next = el.clientWidth + '/' + el.clientHeight
+      if (next === size) return
+      size = next
+      fit(false)
+    }
+    const observer = new ResizeObserver(update)
     observer.observe(el)
-    fit(false)
+    update()
     return () => observer.disconnect()
   }, [w, h, closed])
-  useEffect(() => {
-    const el = ref.current!
-    function wheel(event: WheelEvent) {
-      if ((event.target as Element).closest('.tree-bar')) return
-      event.preventDefault()
-      const rect = el.getBoundingClientRect()
-      if (event.ctrlKey || event.metaKey)
-        zoom(Math.exp(-event.deltaY * 0.008), event.clientX - rect.x, event.clientY - rect.y)
-      else
-        move((c) => ({
-          ...c,
-          x: c.x - (event.shiftKey ? event.deltaY : event.deltaX),
-          y: c.y - (event.shiftKey ? 0 : event.deltaY),
-        }))
-    }
-    el.addEventListener('wheel', wheel, { passive: false })
-    return () => el.removeEventListener('wheel', wheel)
-  }, [])
   useLayoutEffect(() => {
-    if (!selected) return
-    const p = nodes.get(selected)
-    if (!p) {
-      let node = sections.find((i) => i.id === selected)
-      if (!node) return
+    const point = nodes.get(selected)
+    if (!point) {
+      let node = sections.find((s) => s.id === selected)
+      if (!node) {
+        onSelect(root.id)
+        return
+      }
       const next = new Set(closed)
       while (node?.parentId) {
         next.delete(node.parentId)
-        node = sections.find((i) => i.id === node!.parentId)
+        node = sections.find((s) => s.id === node!.parentId)
       }
       setClosed(next)
       return
     }
-    if (p.item.parentId) lastChild.current.set(p.item.parentId, selected)
-    const el = ref.current!
-    move((c) => {
-      const left = c.x + p.x * c.k,
-        top = c.y + p.y * c.k
-      const right = left + box * c.k + 35,
-        bottom = top + height * c.k + 102
-      const mx = left < 34 ? 34 - left : Math.min(0, el.clientWidth - right)
-      const my = top < 26 ? 26 - top : Math.min(0, el.clientHeight - bottom)
-      return mx || my ? { ...c, x: c.x + mx, y: c.y + my } : c
-    })
+    if (point.item.parentId) lastChild.current.set(point.item.parentId, selected)
+    const el = viewport.current!
+    const c = current.current
+    const left = c.x + (point.x - (point.item === root ? 24 : 0)) * c.scale
+    const top = c.y + point.y * c.scale
+    const right = left + (point.item === root ? 240 : box) * c.scale
+    const bottom = top + height * c.scale
+    const dx = left < 16 ? 16 - left : Math.min(0, el.clientWidth - right - 16)
+    const dy = top < 16 ? 16 - top : Math.min(0, el.clientHeight - bottom - 46)
+    if (dx || dy) place({ ...c, x: c.x + dx, y: c.y + dy }, true)
   }, [selected, nodes, sections, closed])
   function toggle(id: string) {
     const next = new Set(closed)
     if (next.has(id)) next.delete(id)
-    else {
-      next.add(id)
-      onSelect(id)
-    }
+    else next.add(id)
+    onSelect(id)
     setClosed(next)
   }
   useEffect(() => {
@@ -245,173 +251,210 @@ export function Tree({ project, selected, onSelect, onOpen, onAdd, onSectionMenu
   return (
     <div
       ref={ref}
-      className={'tree-map' + (moving ? ' moving' : '')}
+      className="tree-map"
       tabIndex={0}
       role="region"
+      data-map
       aria-label="Project tree. Use arrow keys to navigate, Enter to open."
-      style={{
-        backgroundPosition: cam.x + 'px ' + cam.y + 'px',
-        backgroundSize: Math.max(14, cam.k * 24) + 'px ' + Math.max(14, cam.k * 24) + 'px',
-      }}
-      onPointerDown={(e) => {
-        if ((e.target as HTMLElement).closest('button,.tree-bar,.tree-node') || e.button !== 0) return
-        ref.current?.setPointerCapture(e.pointerId)
-        pan.current = { x: e.clientX, y: e.clientY, ox: cam.x, oy: cam.y }
-        drag(true)
-      }}
-      onPointerMove={(e) => {
-        const p = pan.current
-        if (p) move((c) => ({ ...c, x: p.ox + e.clientX - p.x, y: p.oy + e.clientY - p.y }))
-      }}
-      onLostPointerCapture={() => {
-        pan.current = null
-        drag(false)
-      }}
     >
-      <div className="tree-space" style={{ transform: `translate(${cam.x}px,${cam.y}px) scale(${cam.k})` }}>
-        <svg width={w} height={h} className="branches" aria-hidden="true">
-          {edges.map(([a, b]) => {
-            const x = a.x + box / 2,
-              y = a.y + height,
-              ex = b.x + box / 2,
-              ey = b.y
+      <div className="map-viewport" ref={viewport} {...pan}>
+        <div
+          className="tree-space map-world"
+          ref={world}
+          data-overview={scale < 0.64}
+          style={{ '--branch-target': Math.min(44, Math.max(20, 28 / scale)) + 'px' } as React.CSSProperties}
+        >
+          <svg width={w} height={h} className="branches" aria-hidden="true">
+            {edges.map(([a, b]) => {
+              const x = a.x + box / 2,
+                y = a.y + height,
+                ex = b.x + box / 2,
+                ey = b.y
+              return (
+                <path
+                  key={b.item.id}
+                  data-parent={a.item.id}
+                  data-child={b.item.id}
+                  className={selected === b.item.id || selected === a.item.id ? 'lit' : ''}
+                  d={`M${x} ${y} V${y + 51} H${ex} V${ey}`}
+                />
+              )
+            })}
+          </svg>
+          {[...nodes.values()].map(({ x, y, item: n }) => {
+            const isRoot = n === root,
+              active = n.id === selected,
+              kids = children.get(n.id)?.length || 0
+            const Icon = statusIcons[n.status],
+              mark = n.tasks.filter((t) => t.selected && !t.done).length
+            const comments = n.comments.filter((c) => c.kind === 'instruction' && !c.resolved).length
+            const feedback = comments === 1 ? '1 open instruction' : comments + ' open instructions'
             return (
-              <path
-                key={b.item.id}
-                className={selected === b.item.id || selected === a.item.id ? 'lit' : ''}
-                d={`M${x} ${y} C${x} ${y + 53} ${ex} ${ey - 53} ${ex} ${ey}`}
-              />
+              <div
+                key={n.id}
+                data-section-id={n.id}
+                onContextMenu={blocked ? undefined : (event) => onSectionMenu?.(event, n.id)}
+                style={{ transform: `translate(${x - (isRoot ? 24 : 0)}px,${y}px)` }}
+                className={`tree-node ${isRoot ? 'tree-root' : ''} ${active ? 'chosen' : ''}`}
+              >
+                <button
+                  className="node-main"
+                  tabIndex={active ? 0 : -1}
+                  aria-current={active ? 'true' : undefined}
+                  title={n.title + ' — ' + n.objective}
+                  onClick={() => {
+                    onSelect(n.id)
+                    onOpen(n.id)
+                  }}
+                >
+                  <span className="tree-top">
+                    <span className={'node-state state-' + statusesIndex(n.status)}>
+                      <Icon size={13} />
+                      {n.status}
+                    </span>
+                    {isRoot && <Layers3 size={14} />}
+                  </span>
+                  <strong>{n.title}</strong>
+                  <span className="tree-foot">
+                    {n.tasks.length > 0 ? (
+                      <span>
+                        <ListTodo size={13} />
+                        {n.tasks.filter((t) => t.done).length}/{n.tasks.length}{' '}
+                        {n.tasks.length === 1 ? 'task' : 'tasks'}
+                      </span>
+                    ) : kids ? (
+                      <span>
+                        {children.get(n.id)!.filter((child) => child.status === 'Complete').length}/{kids}{' '}
+                        {kids === 1 ? 'section' : 'sections'}
+                      </span>
+                    ) : (
+                      <span>View details</span>
+                    )}
+                    {mark > 0 && (
+                      <b title={mark + ' marked'} aria-label={mark + ' marked'}>
+                        {mark} marked
+                      </b>
+                    )}
+                    {comments > 0 && (
+                      <span aria-label={feedback} title={feedback}>
+                        <MessagesSquare size={12} />
+                        {comments}
+                      </span>
+                    )}
+                  </span>
+                </button>
+                {onAdd && (
+                  <button
+                    className="node-plus"
+                    tabIndex={-1}
+                    title={'Add subsection to ' + n.title}
+                    onClick={() => onAdd(n.id)}
+                  >
+                    <Plus size={15} />
+                  </button>
+                )}
+                {kids > 0 && (
+                  <button
+                    className="node-fold"
+                    tabIndex={-1}
+                    aria-expanded={!closed.has(n.id)}
+                    title={(closed.has(n.id) ? 'Expand ' : 'Collapse ') + n.title}
+                    onClick={() => {
+                      toggle(n.id)
+                      ref.current?.focus({ preventScroll: true })
+                    }}
+                  >
+                    {closed.has(n.id) ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+                  </button>
+                )}
+              </div>
             )
           })}
-        </svg>
-        {[...nodes.values()].map(({ x, y, item: n }) => {
-          const isRoot = n === root,
-            active = n.id === selected,
-            kids = children.get(n.id)?.length || 0
-          const Icon = statusIcons[n.status],
-            mark = n.tasks.filter((t) => t.selected && !t.done).length
-          const comments = n.comments.filter((c) => c.kind === 'instruction' && !c.resolved).length
-          const feedback = comments === 1 ? '1 open instruction' : comments + ' open instructions'
-          return (
-            <div
-              key={n.id}
-              data-section-id={n.id}
-              onContextMenu={blocked ? undefined : (event) => onSectionMenu?.(event, n.id)}
-              style={{ transform: `translate(${x - (isRoot ? 24 : 0)}px,${y}px)` }}
-              className={`tree-node ${isRoot ? 'tree-root' : ''} ${active ? 'chosen' : ''}`}
-            >
-              <button
-                className="node-main"
-                tabIndex={active ? 0 : -1}
-                aria-current={active ? 'true' : undefined}
-                title={n.title + ' — ' + n.objective}
-                onClick={() => {
-                  onSelect(n.id)
-                  onOpen(n.id)
-                }}
-              >
-                <span className="tree-top">
-                  <span className={'node-state state-' + statusesIndex(n.status)}>
-                    <Icon size={13} />
-                    {n.status}
-                  </span>
-                  {isRoot && <Layers3 size={14} />}
-                </span>
-                <strong>{n.title}</strong>
-                <span className="tree-foot">
-                  {n.tasks.length > 0 ? (
-                    <span>
-                      <ListTodo size={13} />
-                      {n.tasks.filter((t) => t.done).length}/{n.tasks.length}{' '}
-                      {n.tasks.length === 1 ? 'task' : 'tasks'}
-                    </span>
-                  ) : kids ? (
-                    <span>
-                      {children.get(n.id)!.filter((child) => child.status === 'Complete').length}/{kids}{' '}
-                      {kids === 1 ? 'section' : 'sections'}
-                    </span>
-                  ) : (
-                    <span>View details</span>
-                  )}
-                  {mark > 0 && <b>{mark} marked</b>}
-                  {comments > 0 && (
-                    <span aria-label={feedback} title={feedback}>
-                      <MessagesSquare size={12} />
-                      {comments}
-                    </span>
-                  )}
-                </span>
-              </button>
-              {onAdd && (
-                <button
-                  className="node-plus"
-                  title={'Add subsection to ' + n.title}
-                  onClick={() => onAdd(n.id)}
-                >
-                  <Plus size={15} />
-                </button>
-              )}
-              {kids > 0 && (
-                <button
-                  className="node-fold"
-                  title={(closed.has(n.id) ? 'Expand ' : 'Collapse ') + n.title}
-                  onClick={() => toggle(n.id)}
-                >
-                  {closed.has(n.id) ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
-                </button>
-              )}
-            </div>
-          )
-        })}
-      </div>
-      <div className="tree-footer">
-        <div className="keytips">
-          {sections.length > 1 && (
-            <>
-              <span>
-                <ArrowUp />
-                <ArrowDown /> Level
-              </span>
-              <span>
-                <ArrowLeft />
-                <ArrowRight /> Sibling
-              </span>
-            </>
-          )}
-          <span>
-            <CornerDownLeft /> Open
-          </span>
         </div>
-        <div className="tree-bar">
+      </div>
+      <div className="tree-footer map-footer">
+        <label className="map-path" title={trail.join(' › ')}>
+          <div aria-live="polite" aria-atomic="true">
+            <small>{trail.length > 1 ? trail.slice(0, -1).join(' › ') : 'Project root'}</small>
+            <strong>{chosen.title}</strong>
+          </div>
+          <ChevronDown aria-hidden />
+          <select aria-label="Selected section" value={chosen.id} onChange={(e) => onSelect(e.currentTarget.value)}>
+            {order.map(({ item, level }) => (
+              <option key={item.id} value={item.id}>
+                {'　'.repeat(Math.min(level, 8))}
+                {item.title} · {item.status}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="map-actions" role="group" aria-label="Selected section actions">
+          <button
+            type="button"
+            className="ws-btn quiet map-open"
+            onClick={() => onOpen(chosen.id)}
+            title={'Open ' + chosen.title}
+          >
+            Open
+            <ArrowUpRight aria-hidden />
+          </button>
+          {onAdd && (
+            <button
+              type="button"
+              className="ws-btn quiet"
+              title={'Add a child of ' + chosen.title}
+              onClick={() => onAdd(chosen.id)}
+            >
+              <Plus aria-hidden />
+              Add section
+            </button>
+          )}
+          {children.has(chosen.id) && (
+            <button
+              type="button"
+              className="ws-btn quiet"
+              aria-expanded={!closed.has(chosen.id)}
+              onClick={() => toggle(chosen.id)}
+            >
+              {closed.has(chosen.id) ? (
+                <>
+                  <ChevronDown aria-hidden />
+                  Expand
+                </>
+              ) : (
+                <>
+                  <ChevronUp aria-hidden />
+                  Collapse
+                </>
+              )}
+            </button>
+          )}
+        </div>
+        <MapTools name="tree" scale={scale} zoom={zoom} fit={() => fit()}>
           {sections.length > 1 && (
             <>
               <button
+                className="ws-icon"
+                type="button"
                 title={fold ? 'Expand all' : 'Collapse branches'}
+                disabled={!fold && children.size === 1}
+                aria-description={
+                  !fold && children.size === 1
+                    ? 'Only the root has children. Collapse it with the selected section controls.'
+                    : undefined
+                }
                 onClick={() => {
                   onSelect(root.id)
                   setClosed(fold ? new Set() : new Set([...children.keys()].filter((k) => k !== root.id)))
-                  requestAnimationFrame(() => ref.current?.focus())
+                  requestAnimationFrame(() => ref.current?.focus({ preventScroll: true }))
                 }}
               >
                 {fold ? <ChevronsUpDown /> : <ChevronsDownUp />}
               </button>
-              <i />
+              <i aria-hidden />
             </>
           )}
-          <button title="Zoom out (-)" onClick={() => zoom(1 / 1.2)}>
-            <Minus />
-          </button>
-          <button className="scale" title="Reset zoom" onClick={() => zoom(1 / cam.k)}>
-            {Math.round(cam.k * 100)}%
-          </button>
-          <button title="Zoom in (+)" onClick={() => zoom(1.2)}>
-            <Plus />
-          </button>
-          <i />
-          <button title="Fit tree (0)" onClick={() => fit()}>
-            <Maximize />
-          </button>
-        </div>
+        </MapTools>
       </div>
     </div>
   )

@@ -1,0 +1,444 @@
+/* Native primitives shared by the browser shell, desktop and their portals. */
+:focus-visible {
+  outline: var(--lp-ring) solid var(--lp-focus);
+  outline-offset: 2px;
+  scroll-margin: var(--lp-2);
+}
+::selection {
+  color: var(--lp-on-accent);
+  background: var(--lp-accent);
+}
+button {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-align: inherit;
+  transition:
+    background-color var(--lp-response) ease-out,
+    border-color var(--lp-response) ease-out,
+    color var(--lp-response) ease-out;
+}
+summary {
+  min-inline-size: var(--lp-target);
+  min-block-size: var(--lp-compact);
+  align-content: center;
+  cursor: pointer;
+}
+button:disabled,
+button[aria-disabled='true'] {
+  color: var(--lp-muted);
+  cursor: default;
+}
+.ws-btn,
+.ws-icon,
+.ws-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lp-2);
+  min-inline-size: var(--lp-target);
+  min-block-size: var(--lp-control);
+  padding: var(--lp-1) var(--lp-3);
+  border: 1px solid transparent;
+  border-radius: var(--lp-radius-sm);
+  color: var(--lp-secondary);
+  font: var(--lp-medium) var(--lp-label);
+  text-align: start;
+  user-select: none;
+}
+.ws-btn {
+  color: var(--lp-ink);
+  background: var(--lp-paper);
+  border-color: var(--lp-line);
+  white-space: nowrap;
+}
+.ws-btn.quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--lp-secondary);
+}
+.ws-icon {
+  padding: 0;
+  flex: none;
+  inline-size: var(--lp-control);
+  block-size: var(--lp-control);
+}
+.ws-btn.compact,
+.ws-icon.compact {
+  min-block-size: var(--lp-compact);
+  padding: 2px var(--lp-2);
+  gap: var(--lp-1);
+}
+.ws-icon.compact {
+  inline-size: var(--lp-compact);
+  block-size: var(--lp-compact);
+  padding: 0;
+}
+.ws-option {
+  width: 100%;
+  justify-content: flex-start;
+  min-block-size: var(--lp-action);
+  padding-inline: var(--lp-2);
+}
+/* The button spans both rows. Its sibling description can wrap without
+   enlarging the accessible name or intercepting a click. */
+.ws-described {
+  --option-pad: var(--lp-2);
+  --option-gap: var(--lp-3);
+  display: grid;
+  grid-template-columns: var(--option-pad) 18px var(--option-gap) minmax(0, 1fr) var(--option-pad);
+  grid-template-rows: minmax(var(--option-pad), 1fr) auto auto minmax(var(--option-pad), 1fr);
+  flex: none;
+}
+.ws-described .ws-option {
+  grid-area: 1 / 1 / -1 / -1;
+  display: grid;
+  grid-template: subgrid / subgrid;
+  gap: 0;
+  padding: 0;
+}
+.ws-described .ws-option svg {
+  grid-area: 2 / 2 / 4 / 3;
+}
+.ws-described .ws-option > span {
+  grid-area: 2 / 4;
+}
+.ws-description {
+  grid-area: 3 / 4;
+  color: var(--lp-muted);
+  font: var(--lp-meta);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.ws-inline {
+  min-inline-size: var(--lp-target);
+  min-block-size: var(--lp-target);
+  padding-inline: var(--lp-1);
+  border-radius: var(--lp-radius-xs);
+  color: var(--lp-link);
+  font-weight: var(--lp-medium);
+  text-underline-offset: 3px;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+}
+.ws-inline:enabled:hover {
+  background: var(--lp-hover);
+  color: var(--lp-accent);
+}
+.ws-inline:enabled:active {
+  background: var(--lp-press);
+}
+.ws-btn.danger {
+  color: var(--lp-danger);
+}
+@media (hover: hover) {
+  :is(.ws-btn, .ws-icon, .ws-option):enabled:not([aria-disabled='true']):hover {
+    color: var(--lp-ink);
+    background-color: var(--lp-hover);
+  }
+  .ws-btn.danger:enabled:hover {
+    color: var(--lp-danger);
+    background: var(--lp-danger-bg);
+  }
+}
+:is(.ws-btn, .ws-icon, .ws-option):enabled:not([aria-disabled='true']):active {
+  background-color: var(--lp-press);
+}
+:is(.ws-btn, .ws-icon, .ws-option):enabled:is([aria-pressed='true'], [aria-current], [aria-selected='true']) {
+  color: var(--lp-accent);
+  background-color: var(--lp-selected);
+  font-weight: var(--lp-strong);
+}
+:is(.ws-option, .ws-find-list button)[aria-current] {
+  box-shadow: inset 3px 0 var(--lp-accent);
+}
+.ws-btn.primary {
+  background-color: var(--lp-accent);
+  color: var(--lp-on-accent);
+  border-color: transparent;
+  font-weight: var(--lp-strong);
+  min-block-size: var(--lp-action);
+}
+@media (hover: hover) {
+  .ws-btn.primary:enabled:hover {
+    background-color: var(--lp-accent-hover);
+    color: var(--lp-on-accent);
+  }
+}
+.ws-btn.primary:enabled:active {
+  background-color: var(--lp-accent-press);
+  color: var(--lp-on-accent);
+}
+:is(.ws-btn, .ws-icon, .ws-option):is(:disabled, [aria-disabled='true']) {
+  color: var(--lp-muted);
+  background-color: var(--lp-surface);
+  border-color: var(--lp-line);
+  box-shadow: none;
+  cursor: default;
+}
+.ws-btn[aria-busy='true'] {
+  font-variant-numeric: tabular-nums;
+}
+kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 20px;
+  min-inline-size: 20px;
+  padding: 1px var(--lp-1);
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: var(--lp-radius-xs);
+  color: inherit;
+  font: var(--lp-meta);
+  white-space: nowrap;
+}
+.ws-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lp-2);
+  font: var(--lp-medium) var(--lp-label);
+  min-width: 0;
+}
+.dialog-stack :is(input:not([type='checkbox'], [type='radio']), textarea, select),
+.ins-field :is(input, textarea, select),
+.review-box .ws-field :is(input:not([type='checkbox'], [type='radio']), textarea, select),
+.ws-input,
+.quicksearch {
+  background: var(--lp-paper);
+  color: var(--lp-ink);
+  border: 1px solid var(--lp-edge);
+  border-radius: var(--lp-radius-sm);
+  padding: var(--lp-2) var(--lp-3);
+  font: var(--lp-ui);
+  min-height: var(--lp-input);
+  max-width: 100%;
+  width: 100%;
+}
+.dialog-stack textarea {
+  resize: vertical;
+  min-height: 80px;
+}
+:where(input, textarea)::placeholder {
+  color: var(--lp-muted);
+  opacity: 1;
+}
+:is(input, textarea, select)[aria-invalid='true'] {
+  border-color: var(--lp-danger);
+}
+.quicksearch {
+  display: flex;
+  align-items: center;
+  gap: var(--lp-2);
+  padding: 0 var(--lp-2) 0 var(--lp-3);
+}
+.quicksearch input:not([type='checkbox']) {
+  min-width: 0;
+  color: inherit;
+  font: var(--lp-ui);
+  flex: 1;
+  background: none;
+  border: none;
+  outline: none;
+  padding: 0;
+  min-height: max(var(--lp-target), var(--lp-input) - 2px);
+}
+.quicksearch:has(input:focus),
+.ask-box:has(.question-input:focus) {
+  outline: var(--lp-ring) solid var(--lp-focus);
+  outline-offset: 2px;
+}
+.ws-find-list {
+  max-height: 55dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--lp-2);
+  margin: calc(-1 * var(--lp-2));
+}
+.ws-find-list button,
+.dialog-stack > button.ws-row {
+  width: 100%;
+  min-height: var(--lp-action);
+  padding: var(--lp-2) var(--lp-3);
+  border-radius: var(--lp-radius-sm);
+  text-align: start;
+}
+.ws-find-list button {
+  font: var(--lp-label);
+}
+.ws-find-list button.is-active {
+  box-shadow: inset 3px 0 var(--lp-accent);
+  background: var(--lp-selected);
+  color: var(--lp-ink);
+}
+.ws-find-list button small {
+  margin-left: auto;
+  font: var(--lp-meta);
+  color: var(--lp-muted);
+}
+.ws-chip {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: var(--lp-1);
+  border: 1px solid var(--lp-line);
+  border-radius: var(--lp-radius-sm);
+  background: var(--lp-surface);
+  color: var(--lp-secondary);
+  font: var(--lp-meta);
+}
+.ws-chip button {
+  min-inline-size: var(--lp-target);
+  min-block-size: var(--lp-target);
+  padding-inline: var(--lp-2);
+  border-radius: calc(var(--lp-radius-sm) - 1px);
+}
+.ws-chip button:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-chip .remove-chip {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+}
+.ws-chip button:focus-visible {
+  outline-offset: calc(-1 * var(--lp-ring));
+}
+@media (hover: hover) {
+  .ws-chip button:enabled:hover {
+    background: var(--lp-hover);
+    color: var(--lp-ink);
+  }
+  .ws-chip .remove-chip:hover {
+    color: var(--lp-danger);
+    background: var(--lp-danger-bg);
+  }
+}
+.ws-chip button:enabled:active {
+  background: var(--lp-press);
+}
+.ws-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lp-1);
+  min-block-size: 24px;
+  padding: 2px var(--lp-2);
+  border-radius: var(--lp-radius-xs);
+  background: var(--lp-surface);
+  color: var(--lp-secondary);
+  font: var(--lp-strong) var(--lp-meta);
+}
+.ws-badge[data-state='review'] {
+  color: var(--lp-review);
+  background: var(--lp-review-bg);
+}
+.ws-badge[data-state='complete'] {
+  color: var(--lp-complete);
+  background: var(--lp-complete-bg);
+}
+.ws-badge[data-state='error'] {
+  color: var(--lp-danger);
+  background: var(--lp-danger-bg);
+}
+.ws-badge[data-state='active'] {
+  color: var(--lp-accent);
+  background: var(--lp-selected);
+}
+@media (forced-colors: active) {
+  :is(button, input, textarea, select, .ws-chip, .ws-badge) {
+    border: 1px solid ButtonText;
+  }
+  :is([aria-pressed='true'], [aria-selected='true'], [aria-current], .ws-find-list .is-active) {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
+  [data-lapis] :disabled {
+    color: GrayText;
+  }
+  [data-lapis] :focus-visible,
+  [data-lapis] .quicksearch:has(input:focus),
+  [data-lapis] .ask-box:has(.question-input:focus) {
+    outline: 2px dashed Highlight;
+    outline-offset: 2px;
+  }
+  [data-lapis] .ws-chip button:focus-visible {
+    outline-offset: -3px;
+  }
+}
+
+.dialog-sheet:has(.search-layout) {
+  height: min(544px, 92dvh);
+}
+.ws-modal:has(.search-layout) {
+  width: min(600px, 94vw);
+}
+.ws-modal:has(.search-layout) .dialog-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.dialog-stack.search-layout {
+  flex: 1;
+  min-height: 0;
+  gap: var(--lp-3);
+}
+.search-layout > :not(.ws-find-list) {
+  flex: none;
+}
+.search-layout .ws-actions {
+  margin: 0;
+}
+.search-layout .ws-actions[role='group'] {
+  justify-content: flex-start;
+  gap: var(--lp-1);
+}
+.search-layout .ws-find-list {
+  flex: 1;
+  max-height: none;
+  min-height: min(68px, 14dvh);
+}
+.search-layout .ws-row strong {
+  margin-right: auto;
+  font: var(--lp-strong) var(--lp-ui);
+}
+.search-layout :is(strong, small) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.search-layout .ws-row kbd {
+  flex-shrink: 0;
+  color: var(--lp-muted);
+}
+.search-layout mark {
+  color: inherit;
+  background: var(--lp-review-bg);
+  text-decoration: underline var(--lp-review);
+  text-underline-offset: 3px;
+  border-radius: 2px;
+}
+.search-layout button[aria-current] svg {
+  color: var(--lp-complete);
+}
+.search-layout .ws-find-list button[aria-current]:not(.is-active) {
+  box-shadow: none;
+}
+.unavailable-action {
+  display: flex;
+  gap: var(--lp-1);
+  align-items: center;
+  margin-top: var(--lp-1);
+}
+@media (forced-colors: active) {
+  .search-layout button[aria-selected='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .search-layout mark {
+    font-weight: var(--lp-strong);
+    text-decoration: underline;
+  }
+}

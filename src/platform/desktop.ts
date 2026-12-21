@@ -115,6 +115,7 @@ export type Brief = {
   contribution: string
   constraints: string
   sources: Excerpt[]
+  textSources?: { source: Excerpt; include: boolean; keep: boolean }[]
   fileSources?: FileChoice[]
   inherit?: boolean
 }
@@ -165,7 +166,13 @@ export type Simulation = {
 }
 export type Progress = { run: Simulation; project: Project }
 export type EvidenceReview = {
-  inspection?: { title: string; answer: string; request: string; revisions: Record<string, string> }
+  inspection?: {
+    title: string
+    answer: string
+    request: string
+    revisions: Record<string, string>
+    inputs: { id: string; excerptLines: [number, number] | null }[]
+  }
   blocked: string | null
   digest: string | null
   originalRequest: string | null
@@ -210,6 +217,8 @@ export const desktop = {
   prepareComparison: (request: ChatRequest, digest: string, secondModel: string) =>
     command<ComparisonPreview>('prepare_comparison', { request, digest, secondModel }),
   reviewSecond: (comparisonId: string) => command<ComparisonPreview>('review_second', { comparisonId }),
+  withdrawSecond: ({ comparisonId, approval }: ComparisonPreview) =>
+    command<void>('withdraw_second', { comparisonId, approval }),
   approveComparison: ({ comparisonId, approval }: ComparisonPreview) =>
     command<Progress>('approve_comparison', { comparisonId, approval }),
   cancelComparison: (comparisonId: string) => command<void>('cancel_comparison', { comparisonId }),
@@ -220,8 +229,7 @@ export const desktop = {
   sendTurn: (request: ChatRequest, digest: string) => command<Progress>('send_turn', { request, digest }),
   quota: () => command<WindowUsage[]>('codex_quota'),
   defaults: (id = '') => command<Defaults>('role_defaults', { id }),
-  setRole: (id: string, role: string, choice: string | null) =>
-    command<void>('set_role', { id, role, choice }),
+  setRole: (id: string, role: string, choice: string | null) => command<void>('set_role', { id, role, choice }),
   previewDraft: (brief: Brief, model: string, scenario: string) =>
     command<DraftPreview>('preview_draft', { brief, model, scenario }),
   generateDraft: async (
@@ -255,13 +263,8 @@ export const desktop = {
   saveDocument: (id: string, revision: number, document: Document) =>
     command<Project>('save_document', { id, revision, document }),
   search: (id: string, text: string) => command<Hit[]>('search_project', { id, text }),
-  workPreview: (
-    id: string,
-    revision: number,
-    scope: WorkScope,
-    settings?: RunSettings,
-    saveDigest?: string,
-  ) => command<WorkPreview>('work_preview', { id, revision, scope, settings, saveDigest }),
+  workPreview: (id: string, revision: number, scope: WorkScope, settings?: RunSettings, saveDigest?: string) =>
+    command<WorkPreview>('work_preview', { id, revision, scope, settings, saveDigest }),
   startSimulation: (id: string, scope: WorkScope, digest: string) =>
     command<Simulation>('start_simulation', { id, scope, digest }),
   waitForReply: (id: string, runId: string, attempt: number) =>
@@ -316,8 +319,7 @@ export const desktop = {
   readPdf: (token: string) => command<ArrayBuffer>('read_pdf', { token }),
   displayPdfPage: (token: string, page: { page: number; count: number; label?: string; text: string }) =>
     command<void>('display_pdf_page', { token, page }),
-  attachPdf: (token: string, choice: PdfReview) =>
-    command<PdfAttachment>('attach_pdf_passage', { token, choice }),
+  attachPdf: (token: string, choice: PdfReview) => command<PdfAttachment>('attach_pdf_passage', { token, choice }),
   checkPdfPassage: (value: PdfAttachment) => command<void>('check_pdf_passage', value),
   checkPdf: (token: string) => command<void>('check_pdf', { token }),
   closePdf: (token: string) => command<void>('close_pdf', { token }),

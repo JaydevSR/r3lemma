@@ -7,9 +7,9 @@
 
 Start with a research question. Keep a useful sentence with the data behind it. When a measurement changes, find the sentence that needs another look. The conversation, project tree, knowledge graph and reference library share one local project.
 
-**New in [v0.3.0](docs/releases/v0.3.0.md)** · Ask a question before setting up a project, select evidence from a PDF or table, and compare two answers to the same inputs. Customize the workspace with keyboard shortcuts, reusable prompts and display presets.
+**New in [v0.4.0](docs/releases/v0.4.0.md)** · Read more of a discussion in a small window. Trace a claim to an exact record, compare the changed evidence and present only the version you reviewed. The browser and desktop now share the Lapis interface.
 
-[Install r3lemma](#install-r3lemma) · [Release notes](https://github.com/JaydevSR/r3lemma/releases/tag/v0.3.0) · [User guide](docs/guide.md) · [Architecture](docs/architecture.md)
+[Install r3lemma](#install-r3lemma) · [Release notes](https://github.com/JaydevSR/r3lemma/releases/tag/v0.4.0) · [User guide](docs/guide.md) · [Architecture](docs/architecture.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/conversation-dark.png">
@@ -18,29 +18,29 @@ Start with a research question. Keep a useful sentence with the data behind it. 
 
 ## Install r3lemma
 
-The desktop app runs without a Node server or an AI account. Upgrading from v0.2.0? [Back up each project](docs/guide.md#back-up-and-restore) before installing v0.3.0.
+The desktop app runs without a Node server or an AI account. [Back up each project](docs/guide.md#back-up-and-restore) before upgrading.
 
 | System | Download | Install |
 | --- | --- | --- |
-| Windows x64 | [Setup.exe](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/r3lemma-v0.3.0-windows-x64-setup.exe) · [Portable ZIP](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/r3lemma-v0.3.0-windows-x64.zip) | Run Setup or extract the entire ZIP and open **r3lemma.exe**. |
-| macOS 12.3 or later | [Apple silicon](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/r3lemma-v0.3.0-macos-arm64.dmg) · [Intel](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/r3lemma-v0.3.0-macos-x64.dmg) | Open the DMG and drag **r3lemma** into Applications. |
-| Ubuntu and Debian | [x64 DEB](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/r3lemma-v0.3.0-linux-x64.deb) · [ARM64 DEB](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/r3lemma-v0.3.0-linux-arm64.deb) | Open the DEB in your software installer. |
-| Fedora and compatible distributions | [x64 RPM](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/r3lemma-v0.3.0-linux-x64.rpm) · [ARM64 RPM](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/r3lemma-v0.3.0-linux-arm64.rpm) | Open the RPM in your software installer. |
+| Windows x64 | [Setup.exe](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.0/r3lemma-v0.4.0-windows-x64-setup.exe) · [Portable ZIP](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.0/r3lemma-v0.4.0-windows-x64.zip) | Run Setup or extract the entire ZIP and open **r3lemma.exe**. |
+| macOS 12.3 or later | [Apple silicon](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.0/r3lemma-v0.4.0-macos-arm64.dmg) · [Intel](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.0/r3lemma-v0.4.0-macos-x64.dmg) | Open the DMG and drag **r3lemma** into Applications. |
+| Ubuntu and Debian | [x64 DEB](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.0/r3lemma-v0.4.0-linux-x64.deb) · [ARM64 DEB](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.0/r3lemma-v0.4.0-linux-arm64.deb) | Open the DEB in your software installer. |
+| Fedora and compatible distributions | [x64 RPM](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.0/r3lemma-v0.4.0-linux-x64.rpm) · [ARM64 RPM](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.0/r3lemma-v0.4.0-linux-arm64.rpm) | Open the RPM in your software installer. |
 
-Windows and Linux packages are unsigned. The Mac app has an ad hoc signature and has not been notarized by Apple. Your system may warn or block installation. See [Apple’s guidance](https://support.apple.com/en-us/102445) and [check your download](docs/guide.md#install-or-upgrade) against [SHA256SUMS.txt](https://github.com/JaydevSR/r3lemma/releases/download/v0.3.0/SHA256SUMS.txt) before opening it.
+Windows and Linux packages are unsigned. The Mac app has an ad hoc signature and has not been notarized by Apple. Your system may warn or block installation. See [Apple’s guidance](https://support.apple.com/en-us/102445) and [check your download](docs/guide.md#install-or-upgrade) against [SHA256SUMS.txt](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.0/SHA256SUMS.txt) before opening it.
 
 Windows Setup installs for your account and downloads [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) if needed. The portable ZIP requires the WebView2 runtime. If the ZIP includes `WebView2Loader.dll`, keep it beside `r3lemma.exe`. Linux packages are built on Ubuntu 24.04 and require WebKitGTK 4.1.
 
 ## Start a project
 
 1. Open **New conversation** and type a question. To explore the app offline, choose **Ways to start → Try an example** and correct one measurement to see which sentence needs review.
-2. Use **Add excerpt** or the paperclip to [bring in evidence](docs/guide.md#bring-work-from-elsewhere). **Save locally** creates a project on this computer. To choose the folder yourself, use **New project → Manual**.
-3. **Paste answer** brings in a response from another tool. To use Codex CLI, Claude Code or a local model, [choose a provider](docs/guide.md#choose-a-provider), then check **Review request** before sending. You can also try **Simulation** offline.
+2. Open **Add context** (+) to [bring in evidence](docs/guide.md#bring-work-from-elsewhere). **Save locally** creates a project on this computer. To choose the folder yourself, use **New project → Manual**.
+3. **Question actions** (…) → **Paste answer** brings in a response from another tool. To use Codex CLI, Claude Code or a local model, [choose a provider](docs/guide.md#choose-a-provider), then check **Review request** before sending. You can also try **Simulation** offline.
 4. Select a passage and choose **Why?** to inspect its inputs or **Use in draft** to [keep it with supporting evidence](docs/guide.md#keep-a-sentence-and-check-a-correction).
 
 ### Compare answers
 
-**Compare saved answers** opens two existing records locally. [**Compare new answers**](docs/guide.md#compare-new-answers) sends the same reviewed question, evidence and history to two destinations. You approve each potentially billable call separately and can stop after the first. The second request excludes the first reply. Use **Challenge** when you want a reviewer to see that reply and critique it.
+**Compare saved answers** opens two existing records locally. Under **Question actions**, [**Compare new answers**](docs/guide.md#compare-new-answers) sends the same reviewed question, evidence and history to two destinations. You approve each potentially billable call separately and can stop after the first. The second request excludes the first reply. Use **Challenge** when you want a reviewer to see that reply and critique it.
 
 ### Make the workspace your own
 

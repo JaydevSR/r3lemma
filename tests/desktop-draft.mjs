@@ -1,3 +1,4 @@
+import { modelTrigger } from './model-picker.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -33,7 +34,7 @@ function controls(page) {
   const text = (name, where = modal) => where.getByRole('textbox', { name, exact: true })
   const choose = (name) => modal.getByRole('combobox', { name, exact: true })
   const checkbox = (name) => modal.getByRole('checkbox', { name, exact: true })
-  const section = (name) => click(name, editor)
+  const section = (name) => click(name === paired ? name : name + ' 1 proposed task', editor)
   const calls = async (count) =>
     assert.equal(await modal.locator('[data-draft-calls]').getAttribute('data-draft-calls'), String(count))
   return { modal, editor, button, click, text, choose, checkbox, section, calls }
@@ -91,7 +92,7 @@ export async function testDraft(page, directory) {
   await text('Desired contribution').fill(contribution)
   await text('Constraints').fill(constraints)
   await text('Project folder').fill(folder(directory))
-  assert.equal(await button('Draft model').getAttribute('title'), 'Sim Initializer')
+  assert.equal(await modelTrigger(modal, 'Draft model').getAttribute('title'), 'Sim Initializer')
 
   let launched = 0
   async function generate(mode, withSource = true, regenerate = false) {
@@ -126,6 +127,7 @@ export async function testDraft(page, directory) {
   await text('Excerpt 1 text').fill(observations.join('\n'))
   await choose('Excerpt 1 type').selectOption('Reference')
   await checkbox('Include excerpt 1').check()
+  await checkbox('Keep excerpt 1 in project').check()
   await click('Add excerpt')
   await text('Excerpt 2 title').fill(privateTitle)
   await text('Excerpt 2 text').fill(privateText)
@@ -149,6 +151,15 @@ export async function testDraft(page, directory) {
 
   await generate('normal')
   await section(paired)
+  const purpose = text('Purpose', editor)
+  const originalPurpose = await purpose.inputValue()
+  await purpose.fill('Temporary objective used to test undo')
+  await click('Undo', editor)
+  assert.equal(await purpose.inputValue(), originalPurpose)
+  await click('Move section down', editor)
+  assert.equal(await button('Move section down', editor).isDisabled(), true)
+  await click('Undo', editor)
+  assert.equal(await button('Move section down', editor).isEnabled(), true)
   assert.match(await text('Hypothesis', editor).inputValue(), /size and time step changed together/i)
   assert.ok(await checkbox('Link ' + source).isChecked())
   await text('Section comment', editor).fill(feedback)
@@ -161,6 +172,32 @@ export async function testDraft(page, directory) {
   assert.ok(!(await choose('Parent section').locator('option').allTextContents()).includes(renamed))
   await section(renamed)
   await page.screenshot({ path: '.ui-test/desktop-draft.png' })
+  const driver = await page.context().newCDPSession(page)
+  await driver.send('Emulation.setDeviceMetricsOverride', {
+    width: 680,
+    height: 520,
+    deviceScaleFactor: 1,
+    mobile: false,
+  })
+  await button('Back to outline').waitFor()
+  assert.equal(await text('Task comment', editor).inputValue(), instruction)
+  const footer = modal.locator('.setup-footer')
+  const bounds = await footer.boundingBox()
+  assert.ok(bounds.y + bounds.height <= 520)
+  await click('Back to outline')
+  assert.equal(await button(renamed + ' 1 proposed task', editor).getAttribute('aria-pressed'), 'true')
+  await section(renamed)
+  await text('Task comment', editor).focus()
+  await page.keyboard.press('Escape')
+  await button(renamed + ' 1 proposed task', editor).waitFor()
+  assert.deepEqual(await footer.boundingBox(), bounds)
+  await section(renamed)
+  await driver.send('Emulation.clearDeviceMetricsOverride')
+  await driver.detach()
+  assert.equal(await text('Task comment', editor).inputValue(), instruction)
+  await click('Discard draft')
+  await click('Keep editing')
+  assert.equal(await text('Task comment', editor).inputValue(), instruction)
   await calls(launched)
   await click('Back to brief')
   await generate('normal', true, true)
@@ -169,17 +206,30 @@ export async function testDraft(page, directory) {
   assert.equal(await versions.locator('option').count(), 2)
   assert.equal(await versions.inputValue(), '1')
   await click('Remove section', editor)
-  assert.equal(await button(comparison, editor).count(), 0)
+  assert.equal(await editor.getByRole('button', { name: /^Independent comparison/ }).count(), 0)
   await versions.selectOption('0')
+  assert.equal(await button(renamed + ' 1 proposed task', editor).getAttribute('aria-pressed'), 'true')
   await section(renamed)
   assert.equal(await text('Task comment', editor).inputValue(), instruction)
   assert.equal(await choose('Parent section').inputValue(), 'observations')
 
   // Approval fails against a missing directory. Fix it and submit twice.
+  await click('Review installation')
+  const reviewed = checkbox('I reviewed the outline and which sources will be saved')
+  await reviewed.check()
+  const directoryField = text('Project folder')
+  await directoryField.fill(folder(directory) + '-other')
+  assert.equal(await reviewed.isChecked(), false)
+  assert.equal(await button('Approve project').isDisabled(), true)
+  await directoryField.fill(folder(directory))
+  await reviewed.check()
   await click('Approve project')
   await modal.getByRole('alert').waitFor()
   assert.deepEqual(await list(page), original)
+  await click('Back to draft')
   assert.equal(await text('Task comment', editor).inputValue(), instruction)
+  await click('Review installation')
+  await reviewed.check()
   await calls(launched)
   await mkdir(folder(directory))
   await button('Approve project').evaluate((approve) => {

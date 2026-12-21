@@ -33,7 +33,7 @@ type Props = {
   blocked: boolean
 }
 export function Topics(props: Props) {
-  const { project, go, blocked } = props
+  const { project, go, blocked, session } = props
   const { threads, organization: org, turns } = project.journal
   const [selected, select] = useState<Group>()
   const [undo, setUndo] = useState<Undo>()
@@ -59,53 +59,47 @@ export function Topics(props: Props) {
       {groups.map((g) => {
         const section = project.document.items.find((i) => i.id === g.section)
         const hidden = org.hidden.includes(g.id)
+        const source = threads.find((t) => t.id === g.id)?.fork
+        const context = source && turns.find((t) => t.id === source.turnId)
+        const parent =
+          context && (org.names[context.threadId] ?? threads.find((d) => d.id === context.threadId)?.title)
         return (
           <div key={g.id} className={'topic' + (hidden ? ' hidden-topic' : '')}>
             {!hidden && (
               <button
                 className="ws-btn"
                 disabled={blocked}
-                title={'Under ' + (section?.title ?? project.title)}
+                aria-current={g.branch && session.memory.selected.get(project.id) === g.id ? 'location' : undefined}
+                title={parent ? 'From ' + parent : 'Under ' + (section?.title ?? project.title)}
                 onClick={() => go(g.turns[0])}
               >
                 {g.branch ? <GitBranch /> : <MessagesSquare />}
                 {section?.parentId ? section.title + ' / ' : ''}
                 {g.title}
                 <small>{g.turns.length}</small>
+                {parent && <small>From {parent}</small>}
               </button>
             )}
             <button
               className="ws-icon"
               disabled={blocked}
-              aria-label={'Manage ' + g.title}
+              aria-label={hidden ? undefined : 'Manage ' + g.title}
               title={'Manage ' + g.title}
               onClick={() => select(g)}
             >
-              {hidden ? 'Undo hide · ' + g.title : <MoreHorizontal />}
+              {hidden ? 'Undo hide · ' + g.title : <MoreHorizontal aria-hidden />}
             </button>
           </div>
         )
       })}
       {selected && (
-        <Manage
-          {...props}
-          group={selected}
-          groups={groups}
-          close={() => select(undefined)}
-          remember={setUndo}
-        />
+        <Manage {...props} group={selected} groups={groups} close={() => select(undefined)} remember={setUndo} />
       )}
     </section>
   )
 }
 
-function UndoOrganization({
-  project,
-  session,
-  blocked,
-  undo,
-  done,
-}: Props & { undo: Undo; done: () => void }) {
+function UndoOrganization({ project, session, blocked, undo, done }: Props & { undo: Undo; done: () => void }) {
   const { busy, save, error } = useLocalEdit({ project, session }, done)
   return (
     <>

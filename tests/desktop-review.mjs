@@ -77,9 +77,7 @@ export async function testReview(page, directory) {
   assert.deepEqual(await depth.locator('option').allTextContents(), depths)
   for (const label of depths) {
     await depth.selectOption(label)
-    assert.ok(
-      (await page.locator('.ins-field').filter({ has: depth }).locator('small').innerText()).length > 15,
-    )
+    assert.ok((await page.locator('.ins-field').filter({ has: depth }).locator('small').innerText()).length > 15)
   }
   await page.locator('input[name=selected]').check()
   await save('Create task')
@@ -124,12 +122,7 @@ export async function testReview(page, directory) {
   await click('Rework')
   await check(
     'Rework instructions',
-    [
-      instruction,
-      '“The two decreases match for these endpoints. Equality elsewhere is untested.”',
-      task,
-      finding,
-    ],
+    [instruction, '“The two decreases match for these endpoints. Equality elsewhere is untested.”', task, finding],
     [abstract, privateNote],
   )
   await click('Save preview')
@@ -164,8 +157,14 @@ export async function testReview(page, directory) {
     await escape()
     await warning.waitFor({ state: 'hidden' })
     await page.getByRole('dialog', { name: 'Unsaved project changes' }).waitFor()
-    assert.equal(await modal.locator('textarea').count(), 0)
-    assert.equal(await modal.locator('button').filter({ hasText: 'Save preview' }).count(), 0)
+    assert.equal(await modal.locator('.work-text textarea').count(), 0)
+    assert.equal(
+      await modal
+        .locator('.work-save button')
+        .filter({ hasText: /Save preview|Refresh saved preview|Start batch/ })
+        .count(),
+      0,
+    )
   } finally {
     await chmod(database, 0o666)
   }
@@ -204,11 +203,7 @@ export async function testReview(page, directory) {
   await editGuidance('Restrict to the reported data')
   await modal.locator('.work-stale').waitFor()
   await click('Review ' + task)
-  reviewed = await check(
-    worker,
-    [...local, finding, 'Quick assessment', 'Restrict to the reported data'],
-    excluded,
-  )
+  reviewed = await check(worker, [...local, finding, 'Quick assessment', 'Restrict to the reported data'], excluded)
   await click('Refresh saved preview')
   await stored.waitFor()
   reviewedAt = await stored.innerText()

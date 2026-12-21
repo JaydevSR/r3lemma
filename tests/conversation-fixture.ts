@@ -14,3 +14,11 @@ export { mathSegments } from '../src/conversation/math'
 export { savedAnswers, compareAnswers } from '../src/conversation/answerComparison'
 
 export { answerTables, exportCsv } from '../src/conversation/answerTable'
+export {
+  compareRecords,
+  absoluteDifference,
+  pairedDifferences,
+  requestSource,
+  summarySource,
+  atLine,
+} from '../src/recordComparison'

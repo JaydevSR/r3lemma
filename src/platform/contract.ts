@@ -36,7 +36,7 @@ export type RunRequest = {
 
 export interface WorkspaceClient {
   // Temporary snapshot operations while the browser prototype uses a single JSON file.
-  loadWorkspace(): Promise<Project[]>
+  loadWorkspace(reload?: boolean): Promise<Project[]>
   saveWorkspace(projects: Project[]): Promise<void>
   listProviders(): Promise<Provider[]>
   startRun(request: RunRequest): Promise<Run>

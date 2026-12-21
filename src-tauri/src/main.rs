@@ -277,6 +277,15 @@ async fn approve_comparison(
 }
 
 #[tauri::command]
+async fn withdraw_second(
+    app: AppHandle,
+    comparison_id: String,
+    approval: String,
+) -> Result<(), String> {
+    run(app, move |s| s.withdraw_second(comparison_id, approval)).await
+}
+
+#[tauri::command]
 async fn cancel_comparison(app: AppHandle, comparison_id: String) -> Result<(), String> {
     run(app, move |s| s.cancel_comparison(comparison_id)).await
 }
@@ -571,6 +580,7 @@ fn main() {
             send_turn,
             prepare_comparison,
             review_second,
+            withdraw_second,
             approve_comparison,
             cancel_comparison,
             role_defaults,

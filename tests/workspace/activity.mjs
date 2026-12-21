@@ -1,5 +1,7 @@
+import { modelTrigger } from '../model-picker.mjs'
+import { composerAction } from '../composer-actions.mjs'
 import assert from 'node:assert/strict'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, writeFile, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { chooseModel, excerpt } from '../desktop-conversation.mjs'
 import {
@@ -13,6 +15,7 @@ import {
   projectButton,
   seed,
   action,
+  narrow,
 } from './controls.mjs'
 
 export async function alerts(launch, quit) {
@@ -64,7 +67,7 @@ export async function alerts(launch, quit) {
     await desktop.check()
   }
   await page.keyboard.press('Escape')
-  await button(page, 'Conversation model').click()
+  await modelTrigger(page, 'Conversation model').click()
   const popup = page.locator('[data-model-picker-content]')
   await button(popup, 'Simulation').click()
   await popup.locator('[data-model-id="Sim Analyst"]').click()
@@ -128,6 +131,152 @@ export async function usage(launch, quit) {
   console.log('Passed offline project usage, exact attempt return, retained filters and zero extra launches.')
 }
 
+export async function runDelivery(launch, quit) {
+  const app = await launch(true)
+  const { page, bin } = app
+  const p = await seed(app, 'PRIVATE-MATERIAL-8012', 'A local record with an unknown token count.')
+  const press = (label) => button(page, label).press('Enter')
+  const escape = () => page.keyboard.press('Escape')
+  const calls = () => readFile(path.join(bin, 'calls.log'), 'utf8')
+  const before = await calls()
+  const draft = box(page)
+  const model = 'ui-usage-partial'
+  const note = 'The first value is exactly zero.'
+  const gate = path.join(bin, 'usage-released')
+  await writeFile(path.join(bin, model + '.json'), JSON.stringify({ answer: note }))
+  await chooseModel(page, model, 'Claude Code')
+  await draft.fill('Which values did the provider report?')
+  const { DatabaseSync } = await import('node:sqlite')
+  function project(sql) {
+    const db = new DatabaseSync(path.join(p.folder, 'project.sqlite3'))
+    try {
+      db.exec(sql)
+    } finally {
+      db.close()
+    }
+  }
+  project(
+    "CREATE TRIGGER reject_run_save BEFORE UPDATE ON work_runs WHEN json_extract(NEW.record,'$.state')='Completed' BEGIN SELECT RAISE(ABORT,'PRIVATE-DISK-MESSAGE'); END",
+  )
+  await page.locator('.request-size [data-used]').waitFor()
+  await press('Send')
+  await button(page, 'Stop').waitFor()
+  await press('Project tree')
+  await press('Edit question')
+  await field(page, 'Research question').waitFor()
+  await writeFile(gate, '')
+  const status = page.locator('.work-status')
+  await status
+    .locator('strong')
+    .filter({ hasText: /^Reply received$/ })
+    .waitFor()
+  await unlink(gate)
+  assert.equal((await history(page, p.id))[0].state, 'Working')
+  const single = await calls()
+  assert.deepEqual(single.slice(before.length).trim().split(/\s+/), [model])
+  await escape()
+  await status.getByText('Retry save', { exact: true }).waitFor()
+  assert.doesNotMatch(await status.evaluate((el) => el.outerHTML), /PRIVATE-|Which values|Claude|usage-partial/)
+  const restore = await narrow(page)
+  await press('Run history')
+  const panel = page.locator('.sim-history')
+  const output = panel.locator('.sim-output')
+  const step = (label) => button(panel, label).press('Enter')
+  await panel.getByText('Reply not saved', { exact: true }).waitFor()
+  await panel.getByText(/Retrying the local save/).waitFor()
+  const request = field(panel, 'Recorded request')
+  assert.equal(await request.inputValue(), await readFile(path.join(bin, model + '.txt'), 'utf8'))
+  project('DROP TRIGGER reject_run_save')
+  await button(panel, 'Retry saving reply').evaluate((el) => {
+    el.click()
+    el.click()
+  })
+  await panel.getByText(/Recovered the local save for call 1/).waitFor()
+  await panel.locator('.sim-progress').getByText('Completed', { exact: true }).waitFor()
+  assert.equal(await output.locator('.sim-result').innerText(), note)
+  assert.equal(await calls(), single)
+  assert.match(await output.innerText(), /0 input tokens · Unknown output tokens/)
+  const snapshot = await history(page, p.id)
+  assert.equal(snapshot.length, 2)
+  assert.equal(snapshot[0].attempts[0].usage.input, 0)
+  assert.equal(snapshot[0].attempts[0].usage.output, null)
+  await step('All runs · 2')
+  const runRows = panel.locator('.sim-runs button')
+  assert.equal(await runRows.count(), 2)
+  const names = await runRows.allTextContents()
+  for (let i = 0; i < 2; i++) assert.ok(names[i].includes(snapshot[i].id.slice(0, 8)))
+  await runRows.last().press('Enter')
+  await panel.locator('.sim-entries button:focus').waitFor()
+  assert.equal(await request.inputValue(), snapshot[1].attempts[0].request.text)
+  await output
+    .getByText(/Usage unavailable · No provider report/)
+    .first()
+    .waitFor()
+  await step('Project usage')
+  const report = panel.locator('.project-usage')
+  const totals = report.locator('.usage-body > .token-fields')
+  await totals.waitFor()
+  const metric = (name) => totals.locator('div').filter({ hasText: name })
+  assert.equal(await metric('Input').locator('strong').innerText(), '0')
+  assert.equal(await metric('Output').locator('strong').innerText(), 'Unknown')
+  assert.equal(await metric('Cache read').locator('strong').innerText(), '0')
+  assert.match(await metric('Input').innerText(), /Partial · 1\/2/)
+  const target = report.getByRole('combobox', { name: 'Destination' })
+  const selected = await target.locator('option').filter({ hasText: model }).getAttribute('value')
+  await target.selectOption(selected)
+  await report.getByRole('combobox', { name: 'Group by' }).selectOption('role')
+  assert.match(await metric('Input').innerText(), /Reported · 1\/1/)
+  await report.locator('.usage-attempt').press('Enter')
+  await panel.locator('.sim-entries button:focus').waitFor()
+  assert.equal(await request.inputValue(), snapshot[0].attempts[0].request.text)
+  await step('Project usage')
+  await panel.locator('.usage-attempt:focus').waitFor()
+  assert.equal(await target.inputValue(), selected)
+  assert.equal(await report.getByRole('combobox', { name: 'Group by' }).inputValue(), 'role')
+  assert.equal(await calls(), single)
+  assert.deepEqual(await history(page, p.id), snapshot)
+  await escape()
+  await restore()
+  await press('Conversation')
+  await chooseModel(page, 'ui-slow')
+  await draft.fill('PRIVATE-ACTIVE-QUESTION')
+  await page.locator('.request-size [data-used]').waitFor()
+  await press('Send')
+  await button(page, 'Stop').waitFor()
+  await page.keyboard.press('Control+n')
+  await draft.fill('Keep this other draft')
+  await draft.evaluate((el) => el.setSelectionRange(2, 7))
+  const stop = button(status, 'Stop active run')
+  await stop.waitFor()
+  const spinner = status.locator('.spin')
+  await spinner.waitFor()
+  for (const reducedMotion of ['no-preference', 'reduce', 'no-preference']) {
+    await page.emulateMedia({ reducedMotion })
+    await page.waitForFunction((running) => {
+      const icon = document.querySelector('.work-status .spin')
+      return icon && icon.getAnimations().length === Number(running)
+    }, reducedMotion === 'no-preference')
+    assert.equal(await stop.isEnabled(), true)
+    assert.equal(await spinner.isVisible(), true)
+  }
+  await page.emulateMedia({ reducedMotion: null })
+  assert.doesNotMatch(await page.locator('#send-busy').innerText(), /PRIVATE-|ui-slow|Claude|Codex/)
+  assert.doesNotMatch(await status.evaluate((el) => el.outerHTML), /PRIVATE-|ui-slow|Claude|Codex/)
+  await stop.evaluate((el) => {
+    el.click()
+    el.click()
+  })
+  await status.getByText('Stopped', { exact: true }).waitFor()
+  assert.equal((await history(page, p.id))[0].state, 'Stopped')
+  assert.equal(await draft.inputValue(), 'Keep this other draft')
+  assert.deepEqual(await draft.evaluate((el) => [el.selectionStart, el.selectionEnd]), [2, 7])
+  await draft.fill('')
+  await quit()
+  console.log(
+    'Passed background Stop, live reduced motion, private status, receipt before local commit, save-only retry, exact run and focus return, partial reporting, zero and unknown usage.',
+  )
+}
+
 export async function first(launch, quit) {
   const missing = await launch(true, true)
   const ask = 'Do these rows need a correction?'
@@ -142,9 +291,13 @@ export async function first(launch, quit) {
     return dialog
   }
   const offline = missing.page
+  await button(offline, 'Question actions').click()
   assert.ok(await button(offline, 'Park draft').isDisabled())
+  await offline.keyboard.press('Escape')
   await box(offline).fill(ask)
+  await button(offline, 'Question actions').click()
   assert.ok(await button(offline, 'Park draft').isEnabled())
+  await offline.keyboard.press('Escape')
   await excerpt(offline, 'Excerpt', 'Independent text')
   const absent = await codex(offline)
   await absent.getByText(/^Unavailable/).waitFor()
@@ -157,7 +310,7 @@ export async function first(launch, quit) {
   await button(await guide(offline), 'Use my agent').click()
   assert.match(await field(offline, 'Text to copy').inputValue(), /Independent text/)
   await button(offline, 'Copy text').click()
-  await button(offline, 'Paste answer').click()
+  await composerAction(offline, 'Paste answer')
   await field(offline, 'External answer').fill('My agent suggests a correction.')
   await button(offline, 'Save exchange').click()
   await offline.getByText('Externally supplied', { exact: true }).waitFor()

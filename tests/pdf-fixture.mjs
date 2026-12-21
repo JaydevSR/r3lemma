@@ -1,5 +1,5 @@
 // Deliberately small, local files with known extraction order and page labels.
-export function paper({ encrypted = false, count = 3 } = {}) {
+export function paper({ encrypted = false, count = 3, excess = false } = {}) {
   const streams = [
     'BT /F1 14 Tf 20 240 Td (LEFT observation) Tj 0 -22 Td (Repeat number.) Tj 0 -24 Td (Repeat number.) Tj 220 46 Td (RIGHT unrelated marker) Tj ET',
     'BT /F1 14 Tf 25 245 Td (Rotated Observation) Tj ET',
@@ -24,7 +24,12 @@ export function paper({ encrypted = false, count = 3 } = {}) {
       : 'null',
   ]
   for (let i = 0; i < count; i++) {
-    const stream = streams[i % 3]
+    const stream =
+      excess && !i
+        ? 'BT /F1 14 Tf 10 220 Td ' +
+          '(Bad extraction text range missing in scan. ) Tj 0 -0.07 Td '.repeat(2600) +
+          'ET'
+        : streams[i % 3]
     objects.push(
       '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 300] /Resources << /Font << /F1 3 0 R >> >> /Contents ' +
         (8 + 2 * i) +

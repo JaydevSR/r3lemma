@@ -2,9 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { composingText, modalOpen } from './menus'
 import { updateDisplay, useDisplay } from './layout'
+import { applyAppearance } from '../preferences'
 
 export function useAppearance(report: (message: string) => void) {
-  const { theme: preference } = useDisplay()
+  const { theme: preference, contrast } = useDisplay()
   const [system] = useState(() => matchMedia('(prefers-color-scheme: dark)'))
   const [dark, setDark] = useState(system.matches)
   const theme = preference === 'system' ? (dark ? 'dark' : 'light') : preference
@@ -15,8 +16,8 @@ export function useAppearance(report: (message: string) => void) {
     return () => system.removeEventListener('change', update)
   }, [system])
   useLayoutEffect(() => {
-    document.documentElement.dataset.theme = theme
-  }, [theme])
+    applyAppearance(theme, contrast)
+  }, [theme, contrast])
   useEffect(() => {
     void getCurrentWindow()
       .setTheme(preference === 'system' ? null : preference)
@@ -124,6 +125,7 @@ export function useProjectsPane(report: (message: string) => void) {
       aria-orientation="vertical"
       aria-label="Projects pane width"
       aria-controls="projects-pane"
+      aria-keyshortcuts="ArrowLeft ArrowRight Home End Enter"
       tabIndex={0}
       aria-valuenow={width}
       aria-valuemin={minWidth}
@@ -158,6 +160,7 @@ export function useProjectsPane(report: (message: string) => void) {
       onPointerCancel={() => {
         drag.current = null
         adjust(undefined)
+        setResizing(false)
       }}
       onLostPointerCapture={() => {
         if (drag.current && live !== undefined) change(live)

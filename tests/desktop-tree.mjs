@@ -36,10 +36,7 @@ export async function testTree(page) {
   await map.focus()
   await press('Home')
   assert.equal(await selected.innerText(), 'Finite-size effects')
-  assert.equal(
-    await page.locator('.tree-space').evaluate((el) => getComputedStyle(el).transitionDuration),
-    '0s',
-  )
+  assert.equal(await page.locator('.tree-space').evaluate((el) => getComputedStyle(el).transitionDuration), '0s')
   const root = await section('root').boundingBox()
   assert.ok(root.y < (await section('results').boundingBox()).y)
   const { x, y } = await map.boundingBox()
@@ -77,10 +74,7 @@ export async function testTree(page) {
   await button('Verify the two differences').click()
   await press('Escape')
   await inspector.locator('.ins-task-main:focus').waitFor()
-  assert.equal(
-    await button('Verify the two differences').evaluate((el) => document.activeElement === el),
-    true,
-  )
+  assert.equal(await button('Verify the two differences').evaluate((el) => document.activeElement === el), true)
   await press('Escape')
   await inspector.waitFor({ state: 'hidden' })
   await page.locator('.tree-map:focus').waitFor()
@@ -96,12 +90,10 @@ export async function testTree(page) {
   await press('ArrowRight')
   assert.equal(await selected.innerText(), 'Sources of variation')
   assert.equal(await inspector.getAttribute('data-unsaved'), 'true')
-  await field('Current understanding').fill(
-    'Compare endpoints only.\nThe first contrast changes L.\n' + quote,
-  )
+  await field('Current understanding').fill('Compare endpoints only.\nThe first contrast changes L.\n' + quote)
   await save()
   await inspector
-    .locator('.ins-has-comments[aria-label="Comment on Current understanding · line 3"]')
+    .locator('.ins-has-comments[aria-label="Comment on Current understanding · line 3 · Open comments 1"]')
     .waitFor()
   await button('Comments').click()
   const annotated = inspector.locator('.ins-comment').filter({ hasText: quote })
@@ -183,8 +175,9 @@ export async function checkTreeReopened(page) {
     .getByText(/Needs review/)
     .waitFor()
   await button('Connections').click()
+  const linked = inspector.getByRole('region', { name: 'Connections', exact: true }).locator('.ins-linked')
   for (const title of [child, 'Simulation table', 'Difference calculation', 'Both inputs affect Q'])
-    await inspector.getByText(title, { exact: true }).waitFor()
+    await linked.getByText(title, { exact: true }).waitFor()
   await button('History').click()
   const history = await inspector.locator('.ins-scroll').innerText()
   assert.ok(history.includes(original))

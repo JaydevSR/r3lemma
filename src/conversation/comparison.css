@@ -1,0 +1,241 @@
+.ws-modal:has(.fresh-comparison) {
+  width: min(776px, 94vw);
+}
+.ws-modal:has(.compare-answers) {
+  width: min(1040px, 94vw);
+}
+.dialog-sheet:has(.compare-answers) {
+  height: min(820px, 92dvh);
+}
+.dialog-content:has(> .compare-answers) {
+  flex: 1;
+}
+.fresh-comparison .material-scroll:focus {
+  outline: none;
+}
+.fresh-comparison .material-scroll > [role='status'] {
+  font: var(--lp-ui);
+}
+.fresh-comparison .material-scroll > [role='status'] svg {
+  vertical-align: middle;
+}
+.fresh-comparison .ws-quote,
+.compare-answers .ws-quote {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--lp-3);
+  max-height: 34dvh;
+  border-radius: var(--lp-radius-sm);
+  overscroll-behavior: contain;
+}
+.fresh-comparison .reviewed-pair {
+  gap: var(--lp-2);
+}
+.fresh-comparison .reviewed-pair > strong {
+  font: var(--lp-strong) var(--lp-heading);
+}
+.fresh-comparison .material-footer > button:last-child {
+  margin-inline-start: auto;
+}
+.comparison-question {
+  white-space: pre-wrap;
+  font: var(--lp-strong) var(--lp-ui);
+  color: var(--lp-ink);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  max-height: 4.5lh;
+}
+.fresh-comparison details > :not(summary) {
+  margin-top: var(--lp-2);
+}
+.comparison-destinations {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 242px), 1fr));
+  border-block: 1px solid var(--lp-line);
+}
+.comparison-destinations > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  padding: var(--lp-3) var(--lp-4);
+  gap: var(--lp-1);
+}
+.comparison-destinations > div[data-current='true'] {
+  background: var(--lp-surface);
+  border-left: 3px solid var(--lp-accent);
+}
+.comparison-destinations > div[data-current='true'] strong {
+  color: var(--lp-accent);
+}
+.comparison-destinations .model-trigger {
+  max-width: 100%;
+  border-color: var(--lp-edge);
+}
+.comparison-tools,
+.comparison-tools > div,
+.comparison-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--lp-2);
+  flex-wrap: wrap;
+}
+.comparison-tools {
+  justify-content: space-between;
+  flex: none;
+  padding: var(--lp-2) var(--material-pad);
+  border-bottom: 1px solid var(--lp-line);
+}
+.comparison-tools > div {
+  gap: var(--lp-1);
+}
+.comparison-tools .ws-btn {
+  font: var(--lp-medium) var(--lp-label);
+}
+.comparison-summary {
+  background: var(--lp-surface);
+  padding: var(--lp-2) var(--lp-3);
+  border-radius: var(--lp-radius-sm);
+  color: var(--lp-secondary);
+}
+.comparison-summary strong {
+  color: var(--lp-ink);
+}
+.comparison-summary[data-match='Matching recorded inputs'] strong {
+  color: var(--lp-complete);
+}
+.comparison-summary[data-match='Different inputs'] strong,
+.comparison-inputs summary[data-result='Different'] {
+  color: var(--lp-review);
+}
+.answer-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--lp-3) var(--lp-6);
+  align-items: start;
+}
+.compared {
+  grid-row: span 4;
+  display: grid;
+  align-self: stretch;
+  grid-template-rows: subgrid;
+  align-items: start;
+}
+.compared-heading {
+  display: grid;
+  gap: var(--lp-3);
+}
+.comparison-origin,
+.comparison-extras {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--lp-1);
+  overflow-wrap: anywhere;
+}
+.comparison-origin {
+  padding-inline-start: var(--lp-3);
+  border-inline-start: 3px solid var(--lp-accent);
+}
+.comparison-origin strong {
+  font: var(--lp-strong) var(--lp-ui);
+}
+.compare-answers h3 {
+  font: var(--lp-strong) var(--lp-heading);
+  margin: 0;
+}
+.compare-answers
+  :is(
+    section,
+    label,
+    select,
+    .compared-heading,
+    .comparison-extras,
+    .answer-pair > div,
+    .comparison-extras > *,
+    .comparison-question
+  ) {
+  min-width: 0;
+  max-width: 100%;
+}
+.comparison-extras > details,
+.compared .comparison-question {
+  width: 100%;
+}
+.comparison-extras > button {
+  margin-block-start: var(--lp-1);
+}
+.compared-text {
+  min-width: 0;
+  background: var(--lp-paper);
+  color: var(--lp-ink);
+  font: var(--lp-body);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  border-block: 1px solid var(--lp-line);
+  padding-block: var(--lp-3);
+  overflow: auto;
+  overflow-anchor: none;
+  scroll-behavior: auto;
+  max-height: 34dvh;
+  min-height: min(5lh, 34dvh);
+  align-self: stretch;
+  user-select: text;
+}
+.comparison-inputs {
+  padding-block-start: var(--lp-4);
+  border-top: 1px solid var(--lp-line);
+}
+.comparison-inputs > p {
+  margin-block: var(--lp-1);
+}
+.comparison-inputs > small {
+  display: block;
+  margin-bottom: var(--lp-3);
+}
+.comparison-inputs details {
+  border-block-start: 1px solid var(--lp-line);
+}
+.comparison-inputs summary {
+  font-weight: var(--lp-medium);
+  padding-block: var(--lp-2);
+}
+.comparison-inputs details[open] {
+  padding-bottom: var(--lp-3);
+}
+.comparison-inputs .ws-quote {
+  margin-top: var(--lp-1);
+}
+@media (max-width: 820px) {
+  .answer-pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--lp-4);
+  }
+  .compared {
+    grid-template-rows: auto;
+    grid-row: auto;
+    gap: var(--lp-2);
+  }
+  .compared + .compared {
+    border-block-start: 1px solid var(--lp-line);
+    padding-block-start: var(--lp-4);
+  }
+  .compared-text {
+    max-height: 40dvh;
+  }
+}
+@media (max-height: 560px) {
+  .compare-answers .material-scroll,
+  .fresh-comparison .material-scroll {
+    gap: var(--lp-3);
+  }
+  .comparison-tools {
+    padding-block: var(--lp-1);
+  }
+  .compare-answers .material-footer {
+    padding-block: var(--lp-2);
+  }
+}

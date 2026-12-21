@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Modal } from '../Dialogs'
+import { SearchField, useResults, Match } from '../Find'
 import type { Project, Simulation } from '../platform/desktop'
 import type { Turn, Navigation } from './types'
 import { kept } from './passages'
@@ -7,6 +8,7 @@ import { progress } from '../decisions'
 
 export function Outline({
   turns,
+  current,
   heading,
   project,
   history,
@@ -15,6 +17,7 @@ export function Outline({
   choose,
 }: {
   turns: Turn[]
+  current: string
   heading: string
   project: Project
   history: Simulation[]
@@ -23,87 +26,85 @@ export function Outline({
   choose: (id: string) => void
 }) {
   const [query, filter] = useState('')
-  const [active, select] = useState(0)
+  const phrase = query.trim().toLowerCase()
   const done = new Set(history.filter((r) => r.state === 'Completed').map((r) => r.id))
-  const entries = turns
-    .map((t, i) => {
-      const passages = kept(project.document, t.id)
-      const unresolved = navigation.concerns.filter(
-        (c) =>
-          c.paths.some((path) => passages.some((p) => path.ids.includes(p.item.id))) &&
-          !progress(project.document, c).resolved,
-      )
-      const status = [
-        !t.externalAnswer && !t.runs.some((id) => done.has(id)) ? 'Unanswered' : '',
-        passages.length ? passages.length + ' kept' : '',
-        unresolved.length ? 'Open concern' : '',
-      ]
-        .filter(Boolean)
-        .join(' · ')
-      return { t, i, status, unresolved }
-    })
-    .filter(({ t, status }) => (t.question + ' ' + status).toLowerCase().includes(query.toLowerCase()))
+  const entries = turns.flatMap((turn, index) => {
+    const passages = kept(project.document, turn.id)
+    const unresolved = navigation.concerns.filter(
+      (c) =>
+        c.paths.some((path) => passages.some((p) => path.ids.includes(p.item.id))) &&
+        !progress(project.document, c).resolved,
+    )
+    const status = [
+      !turn.externalAnswer && !turn.runs.some((id) => done.has(id)) ? 'Unanswered' : '',
+      passages.length ? passages.length + ' kept' : '',
+      unresolved.length ? 'Open concern' : '',
+      turn.id === current ? 'Reading here' : '',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+    const at = turn.question.toLowerCase().indexOf(phrase)
+    const quote = passages.find((p) => p.passage.quote.toLowerCase().includes(phrase))?.passage.quote
+    if (at < 0 && !status.toLowerCase().includes(phrase) && !quote) return []
+    const text = at < 0 && quote ? quote : turn.question
+    const start = Math.max(0, text.toLowerCase().indexOf(phrase) - 56)
+    const snippet = (start ? '…' : '') + text.slice(start, start + 188) + (text.length > start + 188 ? '…' : '')
+    return [{ turn, index, status, unresolved, snippet, passage: at < 0 && !!quote }]
+  })
+  const results = useResults(entries.length, (index) => choose(entries[index].turn.id), query)
+  const selected = entries[results.index]
   return (
     <Modal title="Question outline" close={close}>
-      <div className="dialog-stack">
-        <strong>
-          {heading} · {turns.length} questions
-        </strong>
-        <input
-          data-focus
-          aria-label="Filter questions"
-          value={query}
-          placeholder="Find a question, kept passage or unanswered turn"
-          onChange={(e) => {
-            filter(e.target.value)
-            select(0)
-          }}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || !entries.length) return
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-              e.preventDefault()
-              const next = (active + (e.key === 'ArrowDown' ? 1 : -1) + entries.length) % entries.length
-              select(next)
-              e.currentTarget.parentElement
-                ?.querySelectorAll('[data-outline]')
-                [next]?.scrollIntoView({ block: 'nearest' })
-            }
-            if (e.key === 'Enter' && !e.repeat && entries[active]) {
-              e.preventDefault()
-              choose(entries[active].t.id)
-            }
-          }}
+      <div className="dialog-stack search-layout outline" data-short={turns.length < 5 || undefined}>
+        <strong>{heading}</strong>
+        <SearchField
+          results={results}
+          label="Filter questions"
+          query={query}
+          change={filter}
+          hint="Find a question, kept passage or unanswered turn"
         />
-        <div className="ws-find-list">
-          {!entries.length && <p>No matching questions in this discussion.</p>}
-          {entries.map(({ t, i, status, unresolved }, index) => (
-            <div key={t.id}>
-              <button
-                data-outline
-                type="button"
-                className={index === active ? 'is-active' : ''}
-                onClick={() => choose(t.id)}
-              >
-                <strong>
-                  {i + 1} · {t.question.slice(0, 160)}
-                </strong>
-                {status && <small>{status}</small>}
-              </button>
-              {unresolved.map((c) => (
-                <button
-                  key={c.key}
-                  className="ins-text"
-                  onClick={() => {
-                    close()
-                    navigation.inbox(c.key)
-                  }}
-                >
-                  Review · {c.name}
-                </button>
-              ))}
-            </div>
+        <small role="status">
+          {entries.length
+            ? entries.length + ' of ' + turns.length + (turns.length === 1 ? ' question' : ' questions')
+            : 'No matching questions in this discussion.'}
+        </small>
+        <div {...results.list} className="ws-find-list" aria-label={entries.length ? 'Questions' : undefined}>
+          {entries.map(({ turn, index, status, snippet, passage }, i) => (
+            <button
+              key={turn.id}
+              {...results.option(i)}
+              data-outline
+              aria-current={current === turn.id ? 'location' : undefined}
+            >
+              <strong>
+                {index + 1} · {passage && 'Kept passage · '}
+                <Match text={snippet} query={query} />
+              </strong>
+              {status && (
+                <small>
+                  <Match text={status} query={query} />
+                </small>
+              )}
+            </button>
           ))}
         </div>
+        {!!selected?.unresolved.length && (
+          <div className="outline-concerns">
+            {selected.unresolved.map((c) => (
+              <button
+                key={c.key}
+                className="ws-btn quiet compact"
+                onClick={() => {
+                  close()
+                  navigation.inbox(c.key)
+                }}
+              >
+                Review · {c.name}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </Modal>
   )

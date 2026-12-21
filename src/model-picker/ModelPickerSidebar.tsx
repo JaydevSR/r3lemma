@@ -42,6 +42,7 @@ export function ModelPickerSidebar(props: {
             data-model-picker-provider={key}
             data-unavailable={status && !status.capable}
             aria-label={name}
+            aria-description={status && !status.capable ? status.note || 'Unavailable' : undefined}
             title={name}
             aria-pressed={props.selected === key}
             onClick={() => props.onSelect(key)}

@@ -22,7 +22,9 @@ function Contents({ data, project }: { data: DeviceDraft; project?: Project }) {
   return (
     <>
       <strong>{data.name}</strong>
-      <div className="ws-quote">{data.question || 'No question yet'}</div>
+      <div className="ws-quote" tabIndex={0}>
+        {data.question || 'No question yet'}
+      </div>
       {data.fork && (
         <>
           <small>New branch · Parent passage and its position</small>
@@ -43,7 +45,9 @@ function Contents({ data, project }: { data: DeviceDraft; project?: Project }) {
             {(data.onlyQuestion || data.excluded.includes(e.id)) && ' · Local only'}
             {data.needsFiles.includes(e.id) && ' · Reselect file or confirm a manual copy'}
           </small>
-          <div className="ws-quote">{e.text}</div>
+          <div className="ws-quote" tabIndex={0}>
+            {e.text}
+          </div>
         </section>
       ))}
       {data.projectSources.map((id) => {
@@ -56,8 +60,8 @@ function Contents({ data, project }: { data: DeviceDraft; project?: Project }) {
         )
       })}
       <small>
-        {data.onlyQuestion ? 'Question alone' : 'Selected context'} · {data.excluded.length} exclusions.
-        Source links keep identifiers and revisions. Quote excerpts keep the selected text only.
+        {data.onlyQuestion ? 'Question alone' : 'Selected context'} · {data.excluded.length} exclusions. Source
+        links keep identifiers and revisions. Quote excerpts keep the selected text only.
       </small>
     </>
   )
@@ -98,8 +102,7 @@ export function PrivateDrafts({
     } catch (e) {
       inform('')
       warn(
-        (saving ? 'Save failed. Your window draft is unchanged. ' : 'Could not complete the action. ') +
-          String(e),
+        (saving ? 'Save failed. Your window draft is unchanged. ' : 'Could not complete the action. ') + String(e),
       )
     } finally {
       session.lock(false)
@@ -127,20 +130,20 @@ export function PrivateDrafts({
         inspect(saved)
         return
       }
-      if (JSON.stringify(saved) !== JSON.stringify(opened))
-        throw Error('The saved copy changed. Open it again.')
+      if (JSON.stringify(saved) !== JSON.stringify(opened)) throw Error('The saved copy changed. Open it again.')
       restore(fromDevice(saved))
     })
   }
   return (
-    <div className="dialog-stack">
-      <strong>Saved on this device</strong>
+    <div className="dialog-stack device-drafts">
+      <h3>{saving ? 'Review private copy' : 'Saved on this device'}</h3>
+      {!active && !index && !error && <span role="status">Loading saved drafts…</span>}
       {(status || working) && <small role="status">{status}</small>}
       {problem && <p role="alert">{problem}</p>}
       {error && (
         <p role="alert">
           {error}{' '}
-          <button className="ins-text" onClick={reload}>
+          <button className="ws-btn compact" onClick={reload}>
             Refresh saved drafts
           </button>
         </p>
@@ -148,8 +151,8 @@ export function PrivateDrafts({
       {remove ? (
         <div className="dialog-stack">
           <p>
-            Delete {remove.scope}? This cannot be undone. Drafts open in this window and saved conversations
-            stay available.
+            Delete {remove.scope}? This cannot be undone. Drafts open in this window and saved conversations stay
+            available.
           </p>
           <div className="ws-actions">
             <button
@@ -163,7 +166,7 @@ export function PrivateDrafts({
               Cancel deletion
             </button>
             <button
-              className="ws-btn"
+              className="ws-btn danger"
               disabled={working}
               onClick={() =>
                 void perform('Deleting…', async () => {
@@ -184,16 +187,15 @@ export function PrivateDrafts({
           <Contents data={active} project={project} />
           {saving ? (
             <p>
-              Move this window draft to the private r3lemma registry for this computer account until you
-              delete it here. Text is stored unencrypted. System backups may keep copies. Project backups,
-              search, exports and model history exclude it. File access, the model and approvals expire with
-              the window.
+              Move this window draft to the private r3lemma registry for this computer account until you delete it
+              here. Text is stored unencrypted. System backups may keep copies. Project backups, search, exports and
+              model history exclude it. File access, the model and approvals expire with the window.
             </p>
           ) : (
             <>
               <p>
-                Restore an unsent copy. The saved version stays here until deleted. Review sources, file
-                access and the current destination before sending.
+                Restore an unsent copy. The saved version stays here until deleted. Review sources, file access and
+                the current destination before sending.
               </p>
               <small>Current destination · {destination || 'Choose a model after restoring'}</small>
               {active.fork ? (
@@ -229,11 +231,7 @@ export function PrivateDrafts({
                 disabled={working || (!!draft.fork && !active.fork)}
                 onClick={() => read(active.id, active)}
               >
-                {active.fork
-                  ? 'Restore as new branch'
-                  : occupied
-                    ? 'Park current and restore'
-                    : 'Restore draft'}
+                {active.fork ? 'Restore as new branch' : occupied ? 'Park current and restore' : 'Restore draft'}
               </button>
             )}
           </div>
@@ -244,12 +242,12 @@ export function PrivateDrafts({
           <>
             {!index.here.length && <small>No saved drafts for this discussion.</small>}
             {index.here.map((item) => (
-              <div key={item.id} className="ws-actions">
-                <button className="ws-btn" disabled={working} onClick={() => read(item.id)}>
+              <div key={item.id} className="saved-draft">
+                <button className="ws-option" disabled={working} onClick={() => read(item.id)}>
                   {item.name} · {new Date(item.savedAt).toLocaleString()}
                 </button>
                 <button
-                  className="ins-text"
+                  className="ws-btn compact danger"
                   disabled={working}
                   aria-label={'Delete saved draft ' + item.name}
                   onClick={() =>
@@ -262,7 +260,7 @@ export function PrivateDrafts({
             ))}
             {!!index.ids.length && (
               <button
-                className="ins-text"
+                className="ws-btn compact danger"
                 disabled={working}
                 onClick={() =>
                   confirm({

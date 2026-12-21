@@ -45,9 +45,7 @@ export function selection(item: Item, p: Project, list: Concern[], version: stri
       v ? [src!.title, 'SHA-256 ' + v.sha256, v.recorded].join(' · ') : 'Recorded version unavailable',
     )
   }
-  const relevant = list.filter(
-    (c) => c.source === item.id || c.paths.some((path) => path.ids.includes(item.id)),
-  )
+  const relevant = list.filter((c) => c.source === item.id || c.paths.some((path) => path.ids.includes(item.id)))
   const open = relevant.filter((c) => !progress(p, c).resolved)
   parts.push([
     'Current concerns',
@@ -75,13 +73,21 @@ export function selection(item: Item, p: Project, list: Concern[], version: stri
 export function selectedSections(data: Selection, selected: Map<number, string>) {
   const chosen: Section[] = []
   data.optional.forEach(([heading], i) => {
-    const copy = selected.get(i)?.trim()
-    if (copy) chosen.push([heading, copy])
+    const copy = selected.get(i)
+    // Keep indentation and trailing spaces in selected tables and quotations.
+    if (copy?.trim()) chosen.push([heading, copy])
   })
   const omitted = data.optional.length - chosen.length
   return [
     ...data.parts,
     ...chosen,
-    ...(omitted ? [['Omissions', omitted + ' optional excerpts withheld.'] as Section] : []),
+    ...(omitted
+      ? [
+          [
+            'Omissions',
+            omitted + (omitted === 1 ? ' optional excerpt withheld.' : ' optional excerpts withheld.'),
+          ] as Section,
+        ]
+      : []),
   ]
 }

@@ -72,17 +72,13 @@ function fields(option: AnswerOption) {
   const materials = chat?.materials
   return {
     Question:
-      chat && turn && request?.text.endsWith('Current question\n' + turn.question)
-        ? turn.question
-        : undefined,
+      chat && turn && request?.text.endsWith('Current question\n' + turn.question) ? turn.question : undefined,
     Guidance: chat?.guidance,
     'History in order': chat?.history,
     'Evidence text': materials?.every((m) => m.text != null && m.title != null && m.id)
       ? materials.map((m) => [m.id, m.title, m.text])
       : undefined,
-    Locators: materials?.every((m) => typeof m.locator === 'string')
-      ? materials.map((m) => m.locator)
-      : undefined,
+    Locators: materials?.every((m) => typeof m.locator === 'string') ? materials.map((m) => m.locator) : undefined,
     Revisions: materials?.every((m) => m.revision !== undefined)
       ? materials.map((m) => m.revision ?? 'Supplied excerpt')
       : undefined,
@@ -101,6 +97,7 @@ function fields(option: AnswerOption) {
   }
 }
 
+// Omitted exchanges can differ even when the actual requests match.
 export function compareAnswers(a: AnswerOption, b: AnswerOption) {
   const left = fields(a),
     right = fields(b)
@@ -139,5 +136,9 @@ export function compareAnswers(a: AnswerOption, b: AnswerOption) {
         rows.some((r) => r.status === 'Unverifiable')
       ? 'Inputs unverifiable'
       : 'Matching recorded inputs'
-  return { rows, summary, exposure }
+  const first = a.run?.chat?.omissions
+  const second = b.run?.chat?.omissions
+  const omissions =
+    !first || !second ? 'Unverifiable' : JSON.stringify(first) === JSON.stringify(second) ? 'Matching' : 'Different'
+  return { rows, summary, exposure, omissions }
 }

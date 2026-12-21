@@ -9,10 +9,13 @@ export function publishProviders(list: ProviderStatus[]) {
   for (const update of listeners) update(list)
 }
 
-export function useProviders(enabled = true) {
+export function useProviders(enabled = true, clearOnPause = false) {
   const [results, setResults] = useState<ProviderStatus[]>()
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled) {
+      if (clearOnPause) setResults(undefined)
+      return
+    }
     // A favorite change updates every open picker. A slow initial read must
     // never replace that newer list.
     let loading = true
@@ -31,7 +34,7 @@ export function useProviders(enabled = true) {
       listeners.delete(update)
       loading = false
     }
-  }, [enabled])
+  }, [enabled, clearOnPause])
   return results
 }
 

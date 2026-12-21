@@ -1,7 +1,7 @@
 # Inspect only the isolated desktop test process. Native menus live outside the webview.
 param(
     [Parameter(Mandatory)][int]$AppId,
-    [ValidateSet('bar','popup','command','close','systemClose','systemMenu','place','maximize','minimize','restore','bounds')][string]$Operation,
+    [ValidateSet('bar','popup','command','close','systemClose','systemMenu','place','maximize','minimize','restore','bounds','cancelPicker')][string]$Operation,
     [int]$Index = -1,
     [int]$Subindex = -1
 )
@@ -47,6 +47,22 @@ public static class NativeWindow {
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder buf, int size);
     [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr h, int msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, int msg, int w, int l);
+    public static IntPtr ProjectPicker(uint pid) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows(delegate(IntPtr h, IntPtr arg) {
+            uint owner;
+            GetWindowThreadProcessId(h, out owner);
+            if (owner == pid) {
+                var name = new StringBuilder(100);
+                var title = new StringBuilder(100);
+                GetClassName(h, name, 100);
+                GetWindowText(h, title, 100);
+                if (name.ToString() == "#32770" && (title.ToString() == "Choose a project folder" || title.ToString() == "Choose text files" || title.ToString() == "Read one PDF locally" || title.ToString() == "Save finding review")) found = h;
+            }
+            return found == IntPtr.Zero;
+        }, IntPtr.Zero);
+        return found;
+    }
     public static IntPtr Popup(IntPtr hwnd) {
         IntPtr found = IntPtr.Zero;
         EnumThreadWindows(GetWindowThreadProcessId(hwnd, IntPtr.Zero), delegate(IntPtr h, IntPtr p) {
@@ -101,6 +117,16 @@ $result = switch ($Operation) {
             }
         }
         @{ items = $list }
+    }
+    'cancelPicker' {
+        $limit = [DateTime]::UtcNow.AddSeconds(6)
+        do {
+            $picker = [NativeWindow]::ProjectPicker($AppId)
+            if ($picker -ne [IntPtr]::Zero) { break }
+            Start-Sleep -Milliseconds 100
+        } while ([DateTime]::UtcNow -lt $limit)
+        if ($picker -eq [IntPtr]::Zero) { throw 'No supported file picker in the test process' }
+        [NativeWindow]::PostMessageW($picker,0x10,0,0)
     }
     'close' { [NativeWindow]::PostMessageW($window,0x10,0,0) }
     # WM_SYSCOMMAND / SC_CLOSE is the system menu and Alt+F4 close route.

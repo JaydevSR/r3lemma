@@ -164,8 +164,7 @@ async function settings(page, bin) {
     await click('Refresh providers')
     await row(reported).getByText('Research Extra', { exact: true }).waitFor()
     await row(reported).getByText('Reported', { exact: true }).waitFor()
-    for (const id of ['default', 'sonnet', 'sonnet-route', '--invalid'])
-      assert.equal(await row(id).count(), 0)
+    for (const id of ['default', 'sonnet', 'sonnet-route', '--invalid']) assert.equal(await row(id).count(), 0)
     assert.equal(await row(reported).count(), 1)
     const providers = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('list_providers'))
     assert.doesNotMatch(JSON.stringify(providers), /private@example\.test|private diagnostic/)
@@ -259,6 +258,7 @@ async function initialize(page, directory, bin) {
   await modal.locator('.draft-editor').waitFor()
   expectedCalls.push(sonnet)
   await capture(bin, sonnet, input, 'xhigh')
+  await click('Review installation')
   await click('Approve project')
   await modal.waitFor({ state: 'hidden' })
   await page.getByRole('heading', { name: question, exact: true }).waitFor()
@@ -459,9 +459,7 @@ export async function checkCatalogReopened(page, directory, bin) {
   assert.equal(await modal.getByText(local, { exact: true }).count(), 0)
   await escape()
   assert.deepEqual(await calls(bin), expectedCalls)
-  console.log(
-    'Verified saved favorites, IDs, local port, recorded options and preference removal after restart.',
-  )
+  console.log('Verified saved favorites, IDs, local port, recorded options and preference removal after restart.')
 }
 
 export async function checkUnavailableProviders(page, bin) {
@@ -485,10 +483,7 @@ export async function checkUnavailableProviders(page, bin) {
     await picker.click(provider)
     await picker.panel.getByRole('status').filter({ hasText: explanation }).waitFor()
     assert.equal(await picker.panel.getByRole('option', { disabled: false }).count(), 0)
-    assert.equal(
-      await picker.panel.getByRole('button', { name: 'Enter model ID', disabled: false }).count(),
-      0,
-    )
+    assert.equal(await picker.panel.getByRole('button', { name: 'Enter model ID', disabled: false }).count(), 0)
   }
   await picker.close()
   assert.equal(await picker.current('Draft'), 'Sim Initializer')

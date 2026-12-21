@@ -1,77 +1,367 @@
 .ws-modal:has(.assisted) {
   width: min(940px, 94vw);
 }
-.creation-mode {
-  display: inline-flex;
-  align-self: flex-start;
-  gap: 2px;
-  padding: 3px;
-  background: var(--surface);
-  border-radius: 9px;
+.dialog-content:has(> .assisted) {
+  display: flex;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
 }
-.creation-mode .ws-btn {
-  border: none;
-  background: none;
-  color: var(--muted);
-  min-height: 28px;
+.assisted {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: min(714px, calc(92dvh - 60px));
+  --setup-pad: var(--lp-5);
 }
-.creation-mode .ws-btn[aria-pressed='true'] {
-  background: var(--panel);
-  color: var(--text);
-  box-shadow: 0 1px 3px #0002;
+.assisted :is(input, textarea, select, .ws-row > *) {
+  min-width: 0;
 }
-.brief-inputs {
+.setup-context {
+  padding: var(--lp-3) var(--setup-pad);
+  border-bottom: 1px solid var(--lp-line);
+  background: var(--lp-surface);
+  display: flex;
+  align-items: center;
+  gap: var(--lp-5);
+}
+.setup-context:focus-visible {
+  outline-offset: -4px;
+}
+.setup-context ol {
+  display: flex;
+  flex: none;
+  align-items: center;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  gap: var(--lp-3);
+}
+.setup-context li {
+  color: var(--lp-muted);
+  font: var(--lp-medium) var(--lp-label);
+  display: flex;
+  align-items: center;
+  gap: var(--lp-1);
+}
+.setup-context li > span {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font: var(--lp-strong) var(--lp-meta);
+  border: 1px solid var(--lp-edge);
+}
+.setup-context li[data-past] > span {
+  color: var(--lp-complete);
+  background: var(--lp-complete-bg);
+  border-color: transparent;
+}
+.setup-context li[aria-current] {
+  color: var(--lp-accent);
+  font-weight: var(--lp-strong);
+}
+.setup-context li[aria-current] span {
+  background: var(--lp-accent);
+  color: var(--lp-on-accent);
+  border-color: transparent;
+}
+.setup-objective {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: var(--lp-1);
+  border-inline-start: 1px solid var(--lp-line);
+  padding-inline-start: var(--lp-5);
+}
+.setup-objective span,
+.setup-consequence strong {
+  font: var(--lp-medium) var(--lp-label);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  display: block;
+}
+.setup-objective small,
+.assisted .setup-consequence small {
+  color: var(--lp-secondary);
+  font: var(--lp-meta);
+}
+.setup-scroll {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+  padding: var(--setup-pad);
+  scroll-padding: var(--lp-4);
+  scrollbar-gutter: stable;
+}
+.assisted :is(.setup-scroll, .ws-field) > :not(.draft-editor) {
+  flex-shrink: 0;
+}
+.assisted .ws-row {
+  flex-wrap: wrap;
+}
+.assisted .brief-inputs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--lp-3) var(--lp-4);
 }
-.brief-question {
-  grid-column: 1 / -1;
+.brief-inputs .brief-question {
+  grid-column: 1/-1;
+}
+.assisted :is(.brief-inputs, .brief-excerpt) textarea {
+  min-height: 60px;
+}
+.setup-brief h3,
+.approval-review h3 {
+  margin: 0;
+  font: var(--lp-strong) var(--lp-ui);
+}
+.setup-brief h3 span,
+.proposal-head strong span {
+  color: var(--lp-muted);
+  font-weight: var(--lp-regular);
 }
 .brief-excerpt,
-.brief-omitted {
-  padding: 12px;
-  border-radius: 9px;
-  background: var(--surface);
+.brief-omitted,
+.install-summary,
+.request-purpose {
+  padding: var(--lp-4);
+  border-radius: var(--lp-radius-md);
+  background: var(--lp-surface);
+  gap: var(--lp-2);
 }
-.brief-omitted {
-  line-height: 1.65;
+.brief-excerpt .brief-permission {
+  justify-content: flex-start;
+  gap: var(--lp-3);
 }
-.brief-excerpt .ws-row {
-  margin-bottom: 8px;
+.brief-permission button {
+  margin-inline-start: auto;
 }
-.brief-actions {
+.assisted .ws-choice {
+  min-height: var(--lp-compact);
+  gap: var(--lp-2);
+}
+.assisted .ws-choice input {
+  flex: none;
+}
+.assisted .brief-omitted summary {
+  padding-block: var(--lp-1);
+  min-height: var(--lp-target);
+  cursor: pointer;
+}
+.brief-omitted details[open] summary {
+  color: var(--lp-accent);
+}
+.brief-omitted .ws-quote {
+  margin-block: var(--lp-2);
+  background: var(--lp-paper);
+  font: var(--lp-code);
+}
+.brief-excerpt > textarea,
+.assisted details textarea {
+  width: 100%;
+}
+.brief-model {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
+  gap: var(--lp-2);
+  padding-top: var(--lp-3);
+  border-top: 1px solid var(--lp-line);
 }
-.assisted .sim-editor {
-  border-bottom: 0;
-  padding-bottom: 0;
-}
-.brief-actions small {
+.brief-model > span {
   margin-right: auto;
+}
+.assisted .brief-model select {
+  width: auto;
+  max-width: min(100%, 240px);
+}
+.assisted .brief-model .model-trigger {
+  max-width: min(100%, 320px);
+}
+.assisted :is(.proposal-sources, .setup-scroll) .request-verbatim {
+  font: var(--lp-code);
+  color: var(--lp-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-height: 160px;
+  border-color: var(--lp-line);
+}
+.request-purpose,
+.install-summary {
+  display: grid;
+  gap: var(--lp-2);
+}
+.install-summary h3 {
+  font: var(--lp-strong) var(--lp-heading);
+}
+.assisted .approve-notes {
+  color: var(--lp-ink);
+  font: var(--lp-medium) var(--lp-ui);
+}
+.proposal-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--lp-3);
+}
+.proposal-head > strong {
+  font: var(--lp-strong) var(--lp-ui);
 }
 .brief-version {
   flex-direction: row;
   align-items: center;
   white-space: nowrap;
 }
-.assisted input {
+.assisted .brief-version select {
+  font: var(--lp-label);
+  min-height: var(--lp-control);
+  padding: var(--lp-1) var(--lp-2);
+  max-width: 192px;
+}
+.proposal-sources {
+  grid-column: 3;
+}
+.proposal-sources > summary {
+  color: var(--lp-link);
+  min-height: var(--lp-compact);
+  padding-block: var(--lp-1);
+  cursor: pointer;
+}
+.proposal-sources[open] {
+  grid-column: 1/-1;
+}
+.proposal-sources > div {
+  margin-block-start: var(--lp-2);
+  gap: var(--lp-3);
+}
+.proposal-conflict {
+  display: flex;
+  align-items: center;
+  gap: var(--lp-3);
+  background: var(--lp-review-bg);
+  padding: var(--lp-2) var(--lp-3);
+  border-radius: var(--lp-radius-sm);
+}
+.assisted .proposal-conflict[role='alert'] {
+  color: var(--lp-review);
+}
+.setup-footer {
+  flex: none;
+  padding: var(--lp-3) var(--setup-pad);
+  border-top: 1px solid var(--lp-line);
+}
+.setup-footer p {
+  margin: 0 0 var(--lp-2);
+  color: var(--lp-secondary);
+  max-height: 16dvh;
+  overflow: auto;
+}
+.setup-footer p[role='alert'] {
+  color: var(--lp-danger);
+}
+.brief-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--lp-2);
+}
+.setup-consequence {
   min-width: 0;
+  flex: 1;
 }
-.assisted .ws-row {
-  flex-wrap: wrap;
+.setup-consequence bdi {
+  direction: ltr;
 }
-.assisted details textarea,
-.assisted .brief-excerpt > textarea {
-  width: 100%;
+.step-install .setup-consequence strong {
+  direction: rtl;
+  text-align: left;
 }
-.assisted .brief-omitted {
-  overflow-wrap: anywhere;
+.setup-consequence bdi:only-child {
+  unicode-bidi: isolate;
 }
-@media (max-width: 720px) {
-  .brief-inputs {
+.step-edit .setup-scroll {
+  gap: var(--lp-3);
+  padding: var(--lp-3) var(--setup-pad);
+}
+@media (max-width: 840px) {
+  .assisted {
+    --setup-pad: var(--lp-4);
+  }
+  .setup-context {
+    gap: var(--lp-3);
+  }
+  .setup-context ol {
+    gap: var(--lp-2);
+  }
+  .setup-context li:not([aria-current]) {
+    font-size: 0;
+    gap: 0;
+  }
+  .setup-objective {
+    padding-inline-start: var(--lp-3);
+  }
+  .setup-footer {
+    padding-block: var(--lp-2);
+  }
+  .step-edit .brief-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--lp-1) var(--lp-2);
+  }
+  .step-edit .setup-consequence {
+    flex-basis: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .proposal-head {
+    gap: var(--lp-1) var(--lp-2);
+  }
+  .proposal-head:has(.brief-version) .proposal-sources {
+    grid-column: 1/-1;
+  }
+}
+@media (max-height: 620px) {
+  .assisted {
+    --setup-pad: var(--lp-3);
+  }
+  .setup-context {
+    padding-block: var(--lp-2);
+  }
+  .assisted .setup-scroll {
+    padding-block: var(--lp-2);
+    gap: var(--lp-2);
+  }
+}
+@media (max-width: 550px) {
+  .assisted .brief-inputs,
+  .proposal-head {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .setup-context ol {
+    gap: var(--lp-1);
+  }
+  .setup-context li:not([aria-current]) {
+    display: none;
+  }
+  .proposal-sources {
+    grid-column: 1;
+  }
+  .brief-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .setup-consequence {
+    flex-basis: 100%;
+  }
+}
+@media (forced-colors: active) {
+  .setup-context li[aria-current] span {
+    border-color: Highlight;
   }
 }

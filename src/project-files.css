@@ -1,0 +1,249 @@
+.ws-modal:has(.file-task) {
+  width: min(660px, 94vw);
+}
+.dialog-content:has(> .file-task) {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+}
+.file-task {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.file-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: auto;
+  scroll-padding: var(--lp-3);
+  padding: var(--lp-5);
+}
+.file-scroll:focus-visible {
+  outline-offset: -4px;
+}
+.file-task .file-footer {
+  flex: none;
+  padding: var(--lp-3) var(--lp-5);
+  border-top: 1px solid var(--lp-line);
+}
+.file-footer .ws-actions {
+  gap: var(--lp-2);
+  margin: 0;
+}
+.file-footer p[role='alert'] {
+  margin: 0 0 var(--lp-3);
+  max-height: 18dvh;
+  overflow: auto;
+  color: var(--lp-danger);
+}
+.file-footer .desktop-recovery {
+  margin-block-end: var(--lp-3);
+}
+.path-field .path-row {
+  display: grid;
+  gap: var(--lp-2);
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.path-row .ws-btn {
+  align-self: start;
+  min-height: var(--lp-input);
+}
+.dialog-stack .path-row textarea {
+  min-width: 0;
+  min-height: var(--lp-input);
+  field-sizing: content;
+  resize: none;
+  overflow-wrap: anywhere;
+  max-height: calc(4lh + var(--lp-5));
+  font: var(--lp-code);
+}
+.location-path,
+.file-exceptions li {
+  font: var(--lp-code);
+  word-break: normal;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.location-path {
+  display: block;
+  background: var(--lp-surface);
+  border-radius: var(--lp-radius-sm);
+  padding: var(--lp-2) var(--lp-3);
+}
+.file-task .ws-field small,
+.project-sources small {
+  color: var(--lp-secondary);
+  font: var(--lp-meta);
+}
+.file-summary {
+  display: grid;
+  gap: var(--lp-2);
+  padding: var(--lp-3) var(--lp-4);
+  border-inline-start: 2px solid var(--lp-accent);
+  background: var(--lp-surface);
+}
+.file-summary p {
+  color: var(--lp-ink);
+  font: var(--lp-ui);
+}
+.file-report {
+  overflow-wrap: anywhere;
+}
+.location-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lp-2);
+}
+.report-heading,
+.file-exceptions h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--lp-2);
+  margin: 0 0 var(--lp-1);
+  font: var(--lp-strong) var(--lp-ui);
+}
+.report-heading {
+  color: var(--lp-complete);
+  font: var(--lp-strong) var(--lp-heading);
+}
+.file-exceptions h3 {
+  color: var(--lp-review);
+}
+.file-exceptions {
+  padding-top: var(--lp-3);
+  border-block-start: 1px solid var(--lp-line);
+}
+.file-exceptions ul {
+  padding: 0 0 0 var(--lp-6);
+  margin: var(--lp-2) 0 0;
+}
+.file-exceptions li + li {
+  margin-top: var(--lp-1);
+}
+.report-heading svg,
+.file-exceptions svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.receipt-action {
+  flex: none;
+  color: var(--lp-accent);
+  font-weight: var(--lp-strong);
+}
+.edit-create .file-scroll > fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+.edit-create .file-scroll > fieldset > * {
+  grid-column: 1/-1;
+}
+.edit-create .file-scroll > fieldset > .creation-mode {
+  grid-row: 1;
+  grid-column: 2;
+  align-self: end;
+}
+.edit-create .file-scroll > fieldset > label:first-of-type {
+  grid-column: 1;
+  grid-row: 1;
+}
+.creation-mode {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: stretch;
+  min-height: var(--lp-input);
+  gap: var(--lp-1);
+  padding: var(--lp-1);
+  background: var(--lp-rail);
+  border-radius: var(--lp-radius-md);
+}
+.creation-mode .ws-btn {
+  border-color: transparent;
+  background: transparent;
+  color: var(--lp-secondary);
+}
+.creation-mode .ws-btn[aria-pressed='true'] {
+  background: var(--lp-paper);
+  color: var(--lp-accent);
+  border-color: var(--lp-line);
+  box-shadow: var(--lp-lift);
+}
+.project-sources {
+  border-top: 1px solid var(--lp-line);
+  padding-top: var(--lp-3);
+  gap: var(--lp-3);
+  min-width: 0;
+}
+.project-sources h3 {
+  margin: 0;
+  font: var(--lp-strong) var(--lp-ui);
+}
+.project-sources h3 span {
+  color: var(--lp-muted);
+  font-weight: var(--lp-regular);
+}
+.source-chooser {
+  gap: var(--lp-3);
+  justify-content: start;
+}
+.source-chooser .ws-btn {
+  flex-shrink: 0;
+}
+.note-entry {
+  display: grid;
+  gap: var(--lp-2);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border-top: 1px solid var(--lp-line);
+  padding-top: var(--lp-3);
+}
+.note-entry > :is(label, textarea) {
+  grid-column: 1/-1;
+}
+.note-entry > small {
+  grid-row: 3;
+  overflow-wrap: anywhere;
+}
+.note-entry > textarea[readonly] {
+  background: var(--lp-surface);
+  border-color: var(--lp-line);
+  font: var(--lp-code);
+}
+@media (max-height: 640px) {
+  .file-scroll {
+    padding: var(--lp-3) var(--lp-4);
+  }
+  .file-scroll .dialog-stack,
+  .file-task .file-scroll.dialog-stack {
+    gap: var(--lp-2);
+  }
+  .file-task .ws-field {
+    gap: var(--lp-1);
+  }
+  .file-task .file-footer {
+    padding: var(--lp-2) var(--lp-4);
+  }
+  .project-sources:not(:has(.note-entry)) h3 {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .project-sources {
+    padding-top: var(--lp-2);
+  }
+}
+@media (max-width: 530px) {
+  .edit-create .file-scroll > fieldset {
+    display: flex;
+    align-items: stretch;
+  }
+  .source-chooser {
+    flex-direction: column;
+    align-items: start;
+  }
+}

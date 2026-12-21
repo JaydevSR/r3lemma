@@ -1,3 +1,4 @@
+import { Monitor, PanelsTopLeft } from 'lucide-react'
 import { useState } from 'react'
 import { Modal } from '../Dialogs'
 import { uid } from '../model'
@@ -34,6 +35,16 @@ export function ParkedDrafts({
 }) {
   const entries = session.memory.parked
   const rows = [...entries.values()].filter((row) => row.key === owner)
+  const [query, filter] = useState('')
+  const shown = rows.filter(({ name, draft }) =>
+    (name + ' ' + draft.question).toLowerCase().includes(query.trim().toLowerCase()),
+  )
+  function preview({ name, draft }: Parked) {
+    const text = draft.question.trim().slice(0, 120)
+    if (text && text !== name) return text
+    const count = draft.excerpts.length + (draft.projectSources?.length ?? 0)
+    return count ? count + (count === 1 ? ' source' : ' sources') : 'Question only'
+  }
   const [picked, select] = useState(rows.find((row) => row.id === focus))
   const [name, edit] = useState('')
   const [rename, change] = useState(picked?.name ?? '')
@@ -60,10 +71,17 @@ export function ParkedDrafts({
   }
   return (
     <Modal title="Alternate drafts" close={busy ? undefined : close}>
-      <div className="dialog-stack">
-        <strong>
-          {project} · {discussion}
-        </strong>
+      <div className="dialog-stack draft-space" data-unsubmitted={!!(picked && rename !== picked.name)}>
+        <div className="draft-scope">
+          <span className="ws-badge" data-state={privateView ? 'active' : undefined}>
+            {privateView ? <Monitor size={14} aria-hidden /> : <PanelsTopLeft size={14} aria-hidden />}
+            {privateView ? 'Private · This computer' : 'This window'}
+          </span>
+          <strong>{project}</strong>
+          <small>
+            {discussion.endsWith(' · ' + project) ? discussion.slice(0, -project.length - 3) : discussion}
+          </small>
+        </div>
         {privateView ? (
           <>
             <PrivateDrafts
@@ -89,12 +107,12 @@ export function ParkedDrafts({
         ) : (
           <>
             <small>
-              Parked drafts stay in this window until you close it or choose to save one on this device.
-              Nothing here is queued.
+              Parked drafts stay in this window until you close it or choose to save one on this device. Nothing
+              here is queued.
             </small>
             {!picked && (
               <button
-                className="ins-text"
+                className="ws-btn quiet compact"
                 onClick={() => {
                   device.reload()
                   manage(true)
@@ -128,23 +146,42 @@ export function ParkedDrafts({
                 )}
               </>
             )}
+            {!picked && rows.length > 3 && (
+              <input
+                className="ws-input"
+                type="search"
+                aria-label="Filter parked drafts"
+                placeholder="Find a draft by name or question"
+                value={query}
+                onChange={(e) => filter(e.target.value)}
+              />
+            )}
             {!picked && (
-              <div className="ws-find-list">
-                {rows.map((entry) => (
+              <div className="ws-find-list draft-list">
+                {shown.map((entry) => (
                   <button key={entry.id} onClick={() => choose(entry)}>
                     <strong>{entry.name}</strong>
                     <small>
-                      {entry.id.slice(0, 8)} ·{' '}
-                      {entry.draft.question.slice(0, 100) || entry.draft.excerpts[0]?.title || 'Sources'}
+                      {preview(entry)}
+                      {rows.filter((r) => r.name === entry.name).length > 1 && ' · ' + entry.id.slice(0, 8)}
                     </small>
                   </button>
                 ))}
-                {!rows.length && <p>No drafts parked in this discussion.</p>}
+                {!shown.length && (
+                  <p role="status">
+                    {rows.length ? 'No matching drafts.' : 'No drafts parked in this discussion.'}
+                  </p>
+                )}
               </div>
             )}
             {picked && (
               <>
-                <div className="ws-quote">{picked.draft.question}</div>
+                <div className="ws-quote" tabIndex={0}>
+                  {picked.draft.question || 'No question yet'}
+                </div>
+                <small>
+                  Parked · {picked.name} · {picked.draft.onlyQuestion ? 'Question alone' : 'Selected context'}
+                </small>
                 {picked.draft.excerpts.map((e) => (
                   <small key={e.id}>
                     {e.title} · {e.locator}
@@ -158,11 +195,7 @@ export function ParkedDrafts({
                   <button className="ws-btn" onClick={() => choose()}>
                     Back to drafts
                   </button>
-                  <button
-                    className="ws-btn"
-                    disabled={rename.trim() !== picked.name}
-                    onClick={() => manage(true)}
-                  >
+                  <button className="ws-btn" disabled={rename.trim() !== picked.name} onClick={() => manage(true)}>
                     Keep on this device
                   </button>
                   <button
@@ -177,7 +210,7 @@ export function ParkedDrafts({
                     Rename parked draft
                   </button>
                   <button
-                    className="ws-btn"
+                    className="ws-btn danger"
                     onClick={() => {
                       if (!discard) {
                         confirm(true)
@@ -192,6 +225,14 @@ export function ParkedDrafts({
                     {discard ? 'Confirm discard' : 'Discard draft'}
                   </button>
                 </div>
+                {discard && (
+                  <p role="alert">
+                    Discard “{picked.name}” from this window? This cannot be undone.{' '}
+                    <button className="ws-btn quiet compact" onClick={() => confirm(false)}>
+                      Keep draft
+                    </button>
+                  </p>
+                )}
                 <small>
                   {occupied ? 'Restoring will park the current draft first. ' : ''}Review the current model,
                   selected sources and file access before sending.
@@ -200,7 +241,11 @@ export function ParkedDrafts({
                   <button className="ws-btn" onClick={close}>
                     Cancel
                   </button>
-                  <button className="ws-btn primary" onClick={() => restore(picked)}>
+                  <button
+                    className="ws-btn primary"
+                    disabled={discard || rename.trim() !== picked.name}
+                    onClick={() => restore(picked)}
+                  >
                     {occupied ? 'Park current and restore' : 'Restore draft'}
                   </button>
                 </div>

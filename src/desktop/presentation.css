@@ -1,5 +1,21 @@
-body.presenting > :not(.presentation) {
+/* No disclosure or transition may paint workspace content between frames.
+   Retain layout so the inspector can restore its exact position on exit. */
+body.presenting > :not(.presentation),
+body.presenting > :not(.presentation) *,
+body.presenting dialog:not(.presentation)::backdrop {
   visibility: hidden !important;
+}
+body.presenting,
+.presentation[open],
+.presentation::backdrop {
+  background: #fff;
+  color: #17233c;
+  color-scheme: light;
+}
+body.presenting *,
+body.presenting *::backdrop {
+  animation: none !important;
+  transition: none !important;
 }
 .presentation[open] {
   position: fixed;
@@ -8,60 +24,81 @@ body.presenting > :not(.presentation) {
   height: 100dvh;
   max-width: none;
   max-height: none;
-  box-sizing: border-box;
   margin: 0;
   padding: 0;
   border: 0;
-  background: #fff;
-  color: #162640;
   display: flex;
   flex-direction: column;
-  font: clamp(18px, 1.8vw, 26px)/1.6 system-ui;
-}
-.presentation::backdrop {
-  background: #fff;
+  overflow: hidden;
+  --record-control: #1b3caa;
 }
 .presentation > div {
-  padding: 10px 24px;
+  padding: var(--lp-3) var(--lp-5);
   text-align: right;
 }
 .presentation button {
-  font: 600 15px system-ui;
-  color: white;
-  background: #244e87;
-  padding: 10px 14px;
-  border: 0;
-  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lp-2);
+  font: var(--lp-strong) var(--lp-ui);
+  background: #fff;
+  color: var(--record-control);
+  min-height: var(--lp-action);
+  padding: var(--lp-2) var(--lp-3);
+  border: 1px solid #6e7c94;
+  border-radius: var(--lp-radius-sm);
   cursor: pointer;
 }
-.presentation button:focus-visible {
-  outline: 2px solid #244e87;
+.presentation button:hover {
+  background: #e6edff;
+}
+.presentation :focus-visible {
+  outline: var(--lp-ring) solid var(--record-control);
   outline-offset: 3px;
 }
 .presentation article {
-  padding: 0 max(6vw, (100vw - 42em)/2) 12vh;
-  overflow: auto;
-  overflow-wrap: anywhere;
   flex: 1;
+  min-height: 0;
+  padding: var(--lp-3) max(6vw, (100vw - 39em)/2) 12vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #6e7c94 transparent;
+  font-size: clamp(18px, 1.8vw, 26px);
 }
-.presentation header {
-  border-top: 5px solid #244e87;
-  padding-top: 1rem;
-  color: #315b90;
+.presentation article:focus-visible {
+  outline-offset: -4px;
 }
-.presentation h1 {
-  line-height: 1.2;
+.presentation > p {
+  margin: auto;
+  padding: var(--lp-6);
+  font: var(--lp-heading);
 }
-.presentation h2 {
-  border-top: 1px solid #ccd7e4;
-  padding-top: 1em;
-  font-size: 1.08em;
+@media (forced-colors: active) {
+  .presentation[open] {
+    --record-control: Highlight;
+  }
 }
-.presentation p {
-  white-space: pre-wrap;
-}
-.presentation footer {
-  font-size: 0.85em;
-  color: #476081;
-  margin-top: 3rem;
+@media print {
+  body.presenting > :not(.presentation) {
+    display: none !important;
+  }
+  body.presenting,
+  .presentation[open],
+  .presentation article {
+    display: block;
+    position: static;
+    height: auto;
+    width: auto;
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    font-size: 12pt;
+  }
+  .presentation::backdrop,
+  .presentation > div {
+    display: none;
+  }
+  .presentation article:focus-visible {
+    outline: none;
+  }
 }
