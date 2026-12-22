@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { Channel, invoke } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import type { Project as Document, FileVersion } from '../model'
 import type {
@@ -22,6 +22,11 @@ import type {
 } from '../conversation/types'
 
 export type Location = { id: string; title: string; folder: string }
+export type AppUpdate = {
+  current: string
+  available: { version: string; notes: string | null } | null
+  unavailable: string | null
+}
 export type SelectedPdf = { token: string; name: string; digest: string }
 export type Project = Location & { question: string; revision: number; document: Document; journal: Journal }
 export type Preview = {
@@ -195,6 +200,13 @@ async function command<T>(name: string, args?: Record<string, unknown>): Promise
 }
 
 export const desktop = {
+  checkUpdate: () => command<AppUpdate>('check_app_update'),
+  downloadUpdate: (version: string, report: (percent: number) => void) => {
+    const progress = new Channel<number>()
+    progress.onmessage = report
+    return command<void>('download_app_update', { version, progress })
+  },
+  installUpdate: (version: string) => command<void>('install_app_update', { version }),
   saveConversation: (input: Submission) => command<Project>('save_conversation', { input }),
   undoBranch: (p: Project, thread: string) =>
     command<Project>('edit_conversation', {

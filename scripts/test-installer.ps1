@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Installer, [string]$Portable)
+param([Parameter(Mandatory)][string]$Installer, [string]$Portable, [switch]$TestUpdate)
 
 # The installer writes per-user shortcuts and uninstall entries. Exercise it
 # only on disposable hosted runners, away from a developer's real projects.
@@ -59,6 +59,23 @@ function Test-R3lemmaLaunch {
     }
 }
 Test-R3lemmaLaunch -Executable $exe -Label 'installed'
+if ($TestUpdate) {
+    # Exercise the same quiet handoff as the updater, using this runner's
+    # installed copy and the same signed candidate. Never wait on its child tree.
+    $handoff = Start-Process -FilePath (Resolve-Path -LiteralPath $Installer).Path -ArgumentList '/S /UPDATE /R /ARGS' -PassThru -WindowStyle Hidden
+    if (!$handoff.WaitForExit(60000) -or $handoff.ExitCode -ne 0) { throw 'Quiet update failed.' }
+    $deadline = (Get-Date).AddSeconds(60)
+    do {
+        $restarted = Get-Process -Name r3lemma -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle -ne 0 } |
+            Select-Object -First 1
+        if ($restarted) { break }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    if (!$restarted) { throw 'The updated app did not reopen its window.' }
+    if (!$restarted.CloseMainWindow() -or !$restarted.WaitForExit(10000)) { throw 'The updated window did not close.' }
+    Write-Output 'Verified silent update and automatic restart.'
+}
 $uninstall = Start-Process -FilePath "$dir/uninstall.exe" -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
 if ($uninstall.ExitCode) { throw 'Uninstall failed' }
 if ((Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $link)) {

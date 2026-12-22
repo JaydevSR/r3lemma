@@ -3,6 +3,7 @@
 mod placement;
 mod providers;
 mod storage;
+mod updates;
 
 use storage::{BackupReport, Document, Hit, Location, Preview, Project, Storage};
 use storage::{FileState, FileVersion};
@@ -546,6 +547,8 @@ fn show_workspace(
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Updates::default())
         .setup(|app| {
             let directory = match std::env::var_os("R3LEMMA_DATA") {
                 Some(path) if !path.is_empty() => path.into(),
@@ -556,6 +559,9 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            updates::check_app_update,
+            updates::download_app_update,
+            updates::install_app_update,
             show_workspace,
             list_projects,
             save_conversation,

@@ -1,20 +1,32 @@
 # Using r3lemma
 
-[Install or upgrade](#install-or-upgrade) · [Ask a question](#start-with-a-question) · [Compare answers](#compare-new-answers) · [Customize the desktop](#desktop-controls) · [Back up a project](#back-up-and-restore)
+[Install or upgrade](#install-or-upgrade) · [Update from the app](#update-from-the-app) · [Ask a question](#start-with-a-question) · [Compare answers](#compare-new-answers) · [Customize the desktop](#desktop-controls) · [Back up a project](#back-up-and-restore)
 
 ## Install or upgrade
 
-Download [r3lemma v0.4.0](https://github.com/JaydevSR/r3lemma/releases/tag/v0.4.0) for your operating system and processor. If you have existing projects, choose **Back up project** in the old app for each one and close it before upgrading. Keep the entire backup folder. A JSON export leaves out conversations, run history and attachment files.
+Download [r3lemma v0.4.1](https://github.com/JaydevSR/r3lemma/releases/tag/v0.4.1) for your operating system and processor. If you have existing projects, choose **Back up project** in the old app for each one and close it before upgrading. Keep the entire backup folder. A JSON export leaves out conversations, run history and attachment files.
 
-Download [SHA256SUMS.txt](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.0/SHA256SUMS.txt) alongside your package. In that folder, replace `FILE` with its filename and run `Get-FileHash -Algorithm SHA256 .\FILE` in Windows PowerShell, `shasum -a 256 FILE` on macOS or `sha256sum FILE` on Linux. Compare the full value with the line for that file, ignoring letter case. If the values differ, discard the download.
+Download [SHA256SUMS.txt](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.1/SHA256SUMS.txt) alongside your package. In that folder, replace `FILE` with its filename and run `Get-FileHash -Algorithm SHA256 .\FILE` in Windows PowerShell, `shasum -a 256 FILE` on macOS or `sha256sum FILE` on Linux. Compare the full value with the line for that file, ignoring letter case. If the values differ, discard the download.
 
 - On **Windows x64**, run Setup or extract the entire portable ZIP into a new folder. Keep any included loader DLL next to the executable. Setup can install WebView2 if needed. The ZIP uses the WebView2 runtime already on the computer. Both versions use the same local registry by default.
-- On **macOS 12.3 or later**, choose Apple silicon or Intel, open the disk image and drag r3lemma into Applications.
+- On **macOS 12.3 or later**, choose the Apple silicon or Intel DMG, open it and drag r3lemma into Applications. The `.app.tar.gz` files are for the updater.
 - On **Linux**, select a DEB or RPM for x64 or ARM64 and open it in your software installer. The packages use WebKitGTK 4.1.
 
-Windows and Linux packages are unsigned. The Mac app has an ad hoc signature and lacks Apple notarization. Your system may warn or block installation. Checksums let you check the bytes against the release. They cannot establish who published it.
+Checksums let you compare the bytes with the release. They cannot establish who published it. The app verifies future updates with its own signing key. Windows and Linux packages lack OS publisher signatures. The Mac app has an ad hoc signature and lacks Apple notarization. Your system may warn or block installation.
 
 Projects from v0.2.0 keep their familiar opening view. Choose **Conversation** to start a discussion in an existing project. The [browser prototype](#open-the-browser-prototype) keeps separate projects. Use [JSON import](#bring-a-project-into-the-desktop-app) to bring a copy into the desktop app.
+
+### Update from the app
+
+If you’re using v0.4.0 or earlier, [install v0.4.1](#install-or-upgrade) once to enable future in-app updates. Use Windows Setup, the Mac app copied into Applications, or a Linux DEB or RPM. Portable ZIPs still require manual replacement.
+
+The installed app checks GitHub Releases at startup and once a day while open. It sends no project data. Choose **Help → Check for updates** to check now or turn off automatic checks on this device. You can keep working offline.
+
+1. Select **Update available** in the status bar to see the new version and any release notes. Choose **Later** to leave the update there.
+2. Save your changes and drafts across all projects. Finish or stop any active run and resolve pending comparisons. On Windows, close other copies of r3lemma. Choose **Update and restart** to download and verify the signed package. The app installs it and restarts without a setup wizard. Linux or macOS may ask for system permission.
+3. To postpone the restart during a download, choose **Keep working**. When ready, select **Restart to update** in the status bar and confirm in the dialog. Closing the app discards the download.
+
+If a check fails, reconnect and choose **Check again**. If the package signature or version cannot be verified, r3lemma leaves the installed version in place.
 
 ## Start with a question
 
@@ -61,6 +73,8 @@ If a selected file, source revision, discussion or destination changes, or the s
 - Return to the same discussion and open **Question actions → Drafts**. Restoring leaves the saved copy intact. Check the current destination and source revisions. Reselect any files or explicitly use unverified manual copies. Delete one saved draft there, or use **Clear all saved drafts on this device** to remove copies across projects. A restored project has a separate identity.
 
 ### Check what leaves the computer
+
+The desktop app contacts GitHub for [update checks](#update-from-the-app) even if you never connect a model. These requests contain no project text, file paths or questions. You can turn off automatic checks under **Help → Check for updates**.
 
 Open **Review request** at the question to see the exact text, destination, selected sources, effective guidance, earlier exchanges and omissions. Expand **Choose context** to make changes. Without a prepared request, open **Choose context** directly. Select project sources explicitly. Uncheck an excerpt to keep it local, or choose **Question alone**. A previous question or answer can quote a removed source. Inspect those messages or remove them too. Use **Back to question** to return without sending. Changing the model refreshes the preview. Only recent complete exchanges that fit are carried forward. The current question and selected excerpts must fit in full.
 

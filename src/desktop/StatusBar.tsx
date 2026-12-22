@@ -13,11 +13,14 @@ type Props = {
   locked: boolean
   saving: boolean
   receipt?: ReactNode
+  updateNotice?: ReactNode
   failed: boolean
   open: (target: ResumeTarget) => void
 }
 
-export function StatusBar({ memory, projects, active, activity, locked, saving, failed, open, receipt }: Props) {
+export function StatusBar({
+  memory, projects, active, activity, locked, saving, failed, open, receipt, updateNotice,
+}: Props) {
   const [list, setList] = useState(false)
   const [editing, setEditing] = useState(false)
   useLayoutEffect(() => {
@@ -84,6 +87,7 @@ export function StatusBar({ memory, projects, active, activity, locked, saving, 
         {state && (count && state === 'Saved locally' ? 'Project saved locally' : state)}
       </span>
       {receipt}
+      {updateNotice}
       <span role="status">
         {count > 0 && (
           <button

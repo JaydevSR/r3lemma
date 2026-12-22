@@ -28,6 +28,7 @@ fn paused_review_keeps_the_inputs_but_consumes_the_approval() {
     let b = next(&s, &a).unwrap();
     assert!(withdraw(&a).is_err());
     withdraw(&b).unwrap();
+    assert!(s.check_restart().is_err());
     assert!(withdraw(&b).is_err());
     assert!(approve(&s, &b).is_err());
     let resumed = next(&s, &a).unwrap();
@@ -37,8 +38,10 @@ fn paused_review_keeps_the_inputs_but_consumes_the_approval() {
     assert!(approve(&s, &b).is_err());
     assert_eq!(s.run_history(first.project_id.clone()).unwrap().len(), 1);
     let second = approve(&s, &resumed).unwrap().run;
+    assert!(s.check_restart().is_err());
     assert!(approve(&s, &resumed).is_err());
     advance(&s, &second);
+    s.check_restart().unwrap();
     assert_eq!(s.run_history(first.project_id).unwrap().len(), 2);
 }
 

@@ -9,12 +9,12 @@ type Confirmation = {
   accept: () => void
 }
 
-const writing = () => !!document.querySelector('[data-busy="true"]')
-const unsaved = () => !!document.querySelector('[data-unsaved="true"],[data-unsubmitted="true"]')
+export const writing = () => !!document.querySelector('[data-busy="true"]')
+export const unsaved = () => !!document.querySelector('[data-unsaved="true"],[data-unsubmitted="true"]')
 
 // All desktop discard paths share a single prompt. Block the native close
 // immediately, even when another close request arrives before React paints.
-export function useDismissal() {
+export function useDismissal(installing: { current: boolean }) {
   const [prompt, display] = useState<Confirmation | 'busy'>()
   const pending = useRef(false)
   function request(next: Confirmation | 'busy') {
@@ -29,7 +29,7 @@ export function useDismissal() {
   useEffect(() => {
     const win = getCurrentWindow()
     const off = win.onCloseRequested((event) => {
-      if (document.body.classList.contains('presenting')) {
+      if (installing.current || document.body.classList.contains('presenting')) {
         event.preventDefault()
         return
       }
@@ -51,7 +51,7 @@ export function useDismissal() {
     return () => {
       void off.then((unlisten) => unlisten())
     }
-  }, [])
+  }, [installing])
 
   const dialog =
     prompt === 'busy' ? (

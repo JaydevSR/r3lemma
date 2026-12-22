@@ -7,6 +7,14 @@ on:
         description: 'Optional release tag to test the Windows installer and portable ZIP instead of rebuilding'
         type: string
         required: false
+      sign_updates:
+        description: 'Build a release with signed in-app updates'
+        type: boolean
+        default: false
+      update_notes:
+        description: 'Optional short plain-text description for the in-app update'
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -57,7 +65,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libdbus-1-dev librsvg2-dev patchelf rpm xvfb xauth
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libdbus-1-dev libssl-dev librsvg2-dev patchelf rpm xvfb xauth
       - name: Prepare the native toolchain
         shell: bash
         run: |
@@ -71,13 +79,41 @@ jobs:
           mkdir artifacts
       - name: Build from the lockfiles
         shell: bash
-        run: npm run desktop:build -- -- --locked
-      - name: Build and verify macOS disk image
-        if: runner.os == 'macOS'
         env:
-          APPLE_SIGNING_IDENTITY: "-"
+          SIGN_UPDATES: ${{ inputs.sign_updates }}
+          TAURI_SIGNING_PUBLIC_KEY: ${{ vars.TAURI_SIGNING_PUBLIC_KEY }}
         run: |
-          npm run desktop:bundle -- --bundles dmg
+          if [[ "$SIGN_UPDATES" == true ]]; then
+            node scripts/update-release.mjs config > updater.json
+          else
+            echo '{}' > updater.json
+          fi
+          npm run desktop:build -- --config updater.json -- --locked
+      - name: Bundle desktop packages
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.sign_updates && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.sign_updates && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+        run: |
+          case "$RUNNER_OS" in
+            macOS) export APPLE_SIGNING_IDENTITY="-"; args=(--bundles app,dmg) ;;
+            Linux) args=(--bundles deb,rpm) ;;
+            Windows) args=(--bundles nsis --config src-tauri/installer.windows.json) ;;
+          esac
+          npm run desktop:bundle -- --config updater.json "${args[@]}"
+      - name: Collect signed updates
+        if: inputs.sign_updates
+        shell: bash
+        run: |
+          bundle=src-tauri/target/release/bundle
+          case "$RUNNER_OS" in
+            macOS) cp "$bundle"/macos/*.app.tar.gz{,.sig} artifacts/ ;;
+            Linux) cp "$bundle"/deb/*.deb.sig "$bundle"/rpm/*.rpm.sig artifacts/ ;;
+            Windows) cp "$bundle"/nsis/*-setup.exe.sig artifacts/ ;;
+          esac
+      - name: Verify macOS disk image
+        if: runner.os == 'macOS'
+        run: |
           bundle=src-tauri/target/release/bundle
           hdiutil verify "$bundle"/dmg/*.dmg
           volume=$(mktemp -d "$RUNNER_TEMP/r3lemma.XXXXXX")
@@ -91,10 +127,9 @@ jobs:
           test -s "$volume/r3lemma.app/Contents/Resources/skills/r3lemma-handoff/example.md"
           lipo -archs "$volume/r3lemma.app/Contents/MacOS/r3lemma" | grep -qw "$(uname -m)"
           cp "$bundle"/dmg/*.dmg artifacts/
-      - name: Build Linux packages and launch the extracted app
+      - name: Check Linux packages and launch the extracted app
         if: runner.os == 'Linux'
         run: |
-          npm run desktop:bundle -- --bundles deb,rpm
           bundle=src-tauri/target/release/bundle
           cp "$bundle"/deb/*.deb "$bundle"/rpm/*.rpm artifacts/
           rpm -qip artifacts/*.rpm
@@ -116,17 +151,15 @@ jobs:
             done
             exit 1
           '
-      - name: Build and test the per-user Windows installer
+      - name: Test the per-user Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          npm.cmd run desktop:bundle -- --bundles nsis --config src-tauri/installer.windows.json
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $installer = Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe
           Copy-Item -LiteralPath $installer.FullName -Destination artifacts
           ./scripts/portable.ps1 -Destination artifacts
           $portable = Get-Item artifacts/*-windows-x64.zip
-          ./scripts/test-installer.ps1 -Installer $installer.FullName -Portable $portable.FullName
+          ./scripts/test-installer.ps1 -Installer $installer.FullName -Portable $portable.FullName -TestUpdate:(Test-Path -LiteralPath "$($installer.FullName).sig")
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: r3lemma-${{ matrix.platform }}
@@ -135,3 +168,37 @@ jobs:
           compression-level: 0
       - name: Test native logic
         run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
+
+  release:
+    if: inputs.sign_updates && inputs.check_windows_tag == ''
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Download this run's five platform artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir packages --pattern 'r3lemma-*'
+      - name: Verify signatures and assemble the release
+        env:
+          TAURI_SIGNING_PUBLIC_KEY: ${{ vars.TAURI_SIGNING_PUBLIC_KEY }}
+          UPDATE_NOTES: ${{ inputs.update_notes }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign
+          node scripts/update-release.mjs assemble packages release
+          cd release && sha256sum --check SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: r3lemma-release
+          path: release/*
+          if-no-files-found: error
+          compression-level: 0

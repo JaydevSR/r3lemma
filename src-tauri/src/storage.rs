@@ -147,6 +147,18 @@ impl Storage {
         }
     }
 
+    // Installing an update can exit without a window close event on Windows.
+    pub fn check_restart(&self) -> Result<(), String> {
+        let busy = "Finish active work and comparisons before updating.";
+        if self.comparison.try_lock().map_err(|_| busy)?.is_some()
+            || self.active.try_lock().map_err(|_| busy)?.is_some()
+            || self.generating()?
+        {
+            return Err(busy.into());
+        }
+        Ok(())
+    }
+
     fn registry(&self) -> Result<Connection, String> {
         fs::create_dir_all(&self.directory)
             .map_err(|error| format!("Could not create the project list folder. {error}"))?;

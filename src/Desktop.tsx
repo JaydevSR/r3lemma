@@ -48,6 +48,7 @@ import {
 } from './desktop/menus'
 import { useAppearance, useProjectsPane } from './desktop/Preferences'
 import { useDismissal } from './desktop/Dismissal'
+import { useAppUpdates } from './desktop/AppUpdates'
 import { StatusBar } from './desktop/StatusBar'
 import { useDesktopFileDrop } from './desktop/fileDrop'
 import { useWorkspaceFocus } from './desktop/focus'
@@ -117,7 +118,6 @@ export function Desktop() {
   const [stopping, setStopping] = useState(false)
   const [settling, settle] = useState(false)
   const [draft, setDraft] = useState<Draft>()
-  const { request, dialog: confirmation } = useDismissal()
   const [help, showHelp] = useState(false)
   const [actions, showActions] = useState<ActionChoice[]>()
   function findActions() {
@@ -175,6 +175,13 @@ export function Desktop() {
       .finally(() => setSaving(false))
   }, [active, edits, saving, saveError])
   const locked = busy || !!edits || !!error || settling || chatBusy
+  const updates = useAppUpdates({
+    busy: busy || saving || settling || chatBusy || stopping,
+    running: latest?.state === 'Working',
+    comparing: !!comparison,
+    dirty: !!edits || !!saveError || memory.dirty,
+  })
+  const { request, dialog: confirmation } = useDismissal(updates.installing)
   const externalAttempt =
     latest?.state === 'Working' && !isSimulated(latest.attempts[latest.calls - 1].model)
       ? latest.id + ':' + latest.calls
@@ -420,6 +427,7 @@ export function Desktop() {
     settings: { run: locked ? undefined : () => setProvidersOpen(true) },
     sidebar: { run: () => expand(!sidebar), checked: sidebar },
     help: { run: () => showHelp(true) },
+    updates: { run: updates.open },
   })
   function edit() {
     if (active && !busy) setDraft({ action: 'edit', project: active, question: active.question })
@@ -737,6 +745,7 @@ export function Desktop() {
             </div>
           )}
           <StatusBar
+            updateNotice={updates.notice}
             memory={memory}
             active={active?.id}
             projects={projects}
@@ -1074,6 +1083,7 @@ export function Desktop() {
             </dl>
           </Modal>
         )}
+        {updates.dialog}
         {confirmation}
       </div>
     </PresentationHost>

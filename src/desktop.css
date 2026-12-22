@@ -358,6 +358,31 @@
 .draft-status {
   color: var(--amber);
 }
+.workspace-status .update-notice {
+  color: var(--lp-link);
+  background: var(--lp-selected);
+  font-weight: var(--lp-strong);
+  padding-inline: var(--lp-2);
+}
+.workspace-status:has(.update-notice) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.app-updates [role='status'] {
+  display: grid;
+  gap: var(--lp-2);
+}
+.app-updates .update-notes {
+  max-height: 28dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--lp-secondary);
+}
+.app-updates progress {
+  width: 100%;
+  accent-color: var(--lp-accent);
+}
 .work-status {
   min-width: 0;
   margin-left: auto;

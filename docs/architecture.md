@@ -1,6 +1,6 @@
 # Desktop research workspace
 
-The [v0.4.0 desktop app](releases/v0.4.0.md) uses a [typed client](../src/platform/desktop.ts) and [Tauri commands](../src-tauri/src/main.rs) for project storage, import, backup, restore, search and supervised work. Both apps use React, TypeScript, Vite and the same tree, graph, reference library and inspector. The browser prototype still uses the [HTTP client](../src/platform/http.ts), a local Node server and JSON files.
+The [v0.4.1 desktop app](releases/v0.4.1.md) uses a [typed client](../src/platform/desktop.ts) and [Tauri commands](../src-tauri/src/main.rs) for project storage, import, backup, restore, search, supervised work and [app updates](#desktop-updates). Both apps use React, TypeScript, Vite and the same tree, graph, reference library and inspector. The browser prototype still uses the [HTTP client](../src/platform/http.ts), a local Node server and JSON files.
 
 ## Two hosts, one interface
 
@@ -19,6 +19,14 @@ The desktop entry point installs [native menus and keyboard shortcuts](../src/de
 The [drop handler](../src/desktop/fileDrop.ts) binds each gesture to the active composer, attachment panel, project source chooser or PDF reader. A valid drop uses the same local review as Browse. The [file-manager command](../src-tauri/src/storage/reveal.rs) checks the project identity or the most recent completed output before showing a folder or selecting an export. The file-manager command never opens the exported document.
 
 The [command list](../src/desktop/menus.ts) supplies the actions, menu accelerators and shortcut help. Window-local handlers publish the current target and whether the action is available. The project search checks the target again after closing. [Back, Forward and Recents](../src/desktop/history.ts) store locations in the current window. [Device settings](../src/desktop/device.ts) keep display preferences, prompt templates and shortcut mappings in the local webview profile. Project-specific choices such as labels, review filters and checklist progress use the local project identity. A copied or restored project has a different identity.
+
+## Desktop updates
+
+The [desktop updater](../src/desktop/AppUpdates.tsx) checks the latest stable GitHub release at launch and daily while the window is open. A device preference controls automatic checks. The browser, builds without an update key and Windows portable copies make no update requests.
+
+The [native commands](../src-tauri/src/updates.rs) accept no endpoints, file paths or package bytes from the webview. Every installation requests the same public `latest.json` manifest without sending project data. The Tauri updater selects the installed package type and processor. Rust checks the release URL against the expected version and filename. Tauri verifies the package and its signed version against the public key embedded by the [release build](packaging.md#set-up-signed-updates). OS publisher checks are separate.
+
+The user approves a specific version. Downloaded bytes stay in memory until installation, another successful check or process exit. Choosing **Keep working** cancels the pending restart. The UI checks for unsaved work before download and again before installation. The native command checks active work before invoking the platform updater. On Windows it also checks for other processes using the executable before starting silent Setup, which relaunches the app. On macOS and Linux, r3lemma requests a restart after installation succeeds.
 
 ## Project storage and private discussions
 
@@ -62,7 +70,7 @@ The optional SQLite `work_previews` table keeps the most recent saved text and s
 
 The [CLI adapter](../src-tauri/src/providers/cli.rs) checks native executables for the required flags, launches without a shell in a temporary directory, and sends text on stdin. Each approved call gets a fresh process. The [local adapter](../src-tauri/src/providers/local.rs) accepts only a port and a model ID. Its HTTP client disables redirects, retries and proxies. Both adapters limit response size and report fixed error categories.
 
-The [CLI catalog](../src-tauri/src/providers/cli/catalog.rs) checks both providers in parallel on first use, with temporary homes for offline commands. Codex supplies its bundled list. Claude entries come from [T3 Code’s pinned manifest](../src-tauri/src/providers/cli/model-manifest.json), filtered by the installed version and the effort levels the CLI can accept. The app ships this snapshot with the executable and makes no background requests to GitHub.
+The [CLI catalog](../src-tauri/src/providers/cli/catalog.rs) checks both providers in parallel on first use, with temporary homes for offline commands. Codex supplies its bundled list. Claude entries come from [T3 Code’s pinned manifest](../src-tauri/src/providers/cli/model-manifest.json), filtered by the installed version and the effort levels the CLI can accept. The app ships this snapshot with the executable. Provider discovery makes no background requests to GitHub.
 
 Explicit refresh runs both native discovery protocols in temporary working directories with normal CLI sign-in locations. [Claude initialization](../src-tauri/src/providers/cli/claude_probe.rs) extracts model metadata from the matching control response. [Codex app-server](../src-tauri/src/providers/cli/codex_probe.rs) lists all pages over standard I/O and checks again if its local cache changed at startup. Both exchanges have time and size limits. Neither starts a conversation or receives project data. Existing readers can use the previous snapshot while a refresh is running. Login refreshes one provider, and sign-out discards its reported models. A listed model does not establish entitlement or available quota.
 

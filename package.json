@@ -1,13 +1,13 @@
 {
   "name": "research-workspace",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.4.1",
   "license": "MIT",
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build && vite build --mode desktop",
     "desktop:build": "tauri build --no-bundle",
-    "desktop:bundle": "tauri bundle --config src-tauri/installer.conf.json --no-binary-patching",
+    "desktop:bundle": "tauri bundle --config src-tauri/installer.conf.json",
     "icons": "node scripts/icons.mjs",
     "test:desktop": "cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol && node tests/desktop.mjs",
     "start": "node server/index.mjs",

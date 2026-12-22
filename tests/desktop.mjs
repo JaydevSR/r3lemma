@@ -7,6 +7,7 @@ import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
 import { testExperience } from './desktop-experience.mjs'
+import { testUpdates } from './desktop-updates.mjs'
 import { testWorkspace } from './desktop-workspace.mjs'
 import {
   testConversation,
@@ -258,6 +259,7 @@ try {
   const narrowOnly = process.argv.includes('--narrow-only')
   const startOnly = process.argv.includes('--start-only')
   const workspaceOnly = process.argv.includes('--workspace-only')
+  const updatesOnly = process.argv.includes('--updates-only')
   const experienceOnly =
     process.argv.includes('--experience-only') || process.argv.includes('--interactions-only')
   const projectOnly = process.argv.includes('--project-only') || process.argv.includes('--research-only')
@@ -265,6 +267,7 @@ try {
     !projectOnly &&
     !batchOnly &&
     !workspaceOnly &&
+    !updatesOnly &&
     !experienceOnly &&
     !startOnly &&
     !narrowOnly &&
@@ -276,6 +279,11 @@ try {
     !draftOnly &&
     !catalogOnly &&
     !delegationOnly
+  if (full || updatesOnly) {
+    await launch(executable, bin, path.join(directory, 'update-registry'))
+    await testUpdates(page, app.pid)
+    await quit()
+  }
   if (batchOnly) {
     await launch()
     await testBatch(page, directory, await pilot())
