@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { ChevronDown, ChevronUp, Search, TextSelect, X } from 'lucide-react'
 import { composingText } from '../desktop/menus'
 import { readLine, restoreLine } from './readingPosition'
-import { textRange } from './quote'
+import { sourceText, textRange } from '../sourceRange'
 
 type MatchGroup = { element: HTMLElement; first: number; offsets: number[] }
 const markName = 'conversation-match'
@@ -80,8 +80,7 @@ export function DiscussionFind({
         // A single repeated digit can match hundreds of thousands of times.
         // Keep only numeric offsets and build one DOM range for the selected hit.
         const offsets: number[] = []
-        for (const m of (element.textContent ?? '').matchAll(pattern))
-          offsets.push(m.index!, m.index! + m[0].length)
+        for (const m of sourceText(element).matchAll(pattern)) offsets.push(m.index!, m.index! + m[0].length)
         if (offsets.length) groups.push({ element, offsets, first: count })
         count += offsets.length / 2
       }
@@ -93,7 +92,7 @@ export function DiscussionFind({
   const index = current ? (at - current.first) * 2 : 0
   const start = current?.offsets[index] ?? 0
   const end = current?.offsets[index + 1] ?? 0
-  const source = current?.element.textContent ?? ''
+  const source = sourceText(current?.element)
   const matched = source.slice(start, end)
   const answer = current?.element.matches('.answer')
   useLayoutEffect(() => {

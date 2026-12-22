@@ -1,3 +1,4 @@
+import { RichText } from '../RichText'
 import { useLayoutEffect, useState, type ReactNode } from 'react'
 import { AlertCircle, Check, FilePenLine, LoaderCircle, Square } from 'lucide-react'
 import { Modal } from '../Dialogs'
@@ -103,7 +104,9 @@ export function StatusBar({
       </span>
       {active && (
         <div className="project-title" title={projects.find((p) => p.id === active)?.folder}>
-          <span>{name(active)}</span>
+          <span>
+            <RichText compact>{name(active)}</RichText>
+          </span>
         </div>
       )}
       {latest && (
@@ -160,7 +163,11 @@ export function StatusBar({
                     <span>
                       <strong>{projectName(project)}</strong>
                       <small>Unsent · {memory.discussionLabels.get(key) ?? 'New question'}</small>
-                      <span>{draft.question.slice(0, 140) || draft.excerpts[0]?.title || 'Selected sources'}</span>
+                      <span>
+                        <RichText compact>
+                          {draft.question.slice(0, 140) || draft.excerpts[0]?.title || 'Selected sources'}
+                        </RichText>
+                      </span>
                     </span>
                   </button>
                 )

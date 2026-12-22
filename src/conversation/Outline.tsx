@@ -1,3 +1,4 @@
+import { RichText } from '../RichText'
 import { useState } from 'react'
 import { Modal } from '../Dialogs'
 import { SearchField, useResults, Match } from '../Find'
@@ -56,7 +57,9 @@ export function Outline({
   return (
     <Modal title="Question outline" close={close}>
       <div className="dialog-stack search-layout outline" data-short={turns.length < 5 || undefined}>
-        <strong>{heading}</strong>
+        <strong>
+          <RichText compact>{heading}</RichText>
+        </strong>
         <SearchField
           results={results}
           label="Filter questions"
@@ -79,7 +82,7 @@ export function Outline({
             >
               <strong>
                 {index + 1} · {passage && 'Kept passage · '}
-                <Match text={snippet} query={query} />
+                {query ? <Match text={snippet} query={query} /> : <RichText compact>{snippet}</RichText>}
               </strong>
               {status && (
                 <small>

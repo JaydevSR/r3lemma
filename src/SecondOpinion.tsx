@@ -1,3 +1,4 @@
+import { RichText } from './RichText'
 import { useRef, useState } from 'react'
 import { Objection } from './DecisionPanel'
 import type { ReviewProps } from './Assessment'
@@ -33,7 +34,9 @@ export function SecondOpinion({ item, pending, update, runs, review, history }: 
         are excluded.
       </p>
       {assessment(item).claim !== worker.response && <strong>The current claim differs from this answer.</strong>}
-      <div className="evidence-text">{worker.response}</div>
+      <div className="evidence-text">
+        <RichText>{worker.response}</RichText>
+      </div>
       <button className="ins-text" onClick={() => runs(run.id, origin.taskId)}>
         Open original result
       </button>

@@ -1,3 +1,4 @@
+import { RichText } from './RichText'
 import { SourceChooser, useFileNoteFocus } from './ProjectSources'
 import type { Excerpt, FileChoice, Outline } from './platform/desktop'
 
@@ -156,7 +157,7 @@ export function FileSummary({
               </p>
             )}
             <div tabIndex={0} className="ws-quote">
-              {excerpt.text}
+              <RichText>{excerpt.text}</RichText>
             </div>
           </details>
         )

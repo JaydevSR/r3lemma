@@ -1,3 +1,4 @@
+import { RichText } from '../RichText'
 import { useState } from 'react'
 import { GitBranch, MessagesSquare, MoreHorizontal } from 'lucide-react'
 import { Modal } from '../Dialogs'
@@ -75,7 +76,7 @@ export function Topics(props: Props) {
               >
                 {g.branch ? <GitBranch /> : <MessagesSquare />}
                 {section?.parentId ? section.title + ' / ' : ''}
-                {g.title}
+                <RichText compact>{g.title}</RichText>
                 <small>{g.turns.length}</small>
                 {parent && <small>From {parent}</small>}
               </button>
@@ -268,7 +269,7 @@ function Manage({
                   go(t.id)
                 }}
               >
-                {t.question}
+                <RichText compact>{t.question}</RichText>
               </button>
             ))}
           </>

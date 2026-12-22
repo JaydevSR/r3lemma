@@ -1,3 +1,4 @@
+import { RichText } from './RichText'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, Copy, Plus, Play, Square, Sparkles, X, LoaderCircle } from 'lucide-react'
 import { depths, entry, type Depth, type Project, type Item, type Update } from './model'
@@ -290,7 +291,9 @@ export function AgentForm({
                   {c.anchor}
                   {c.quote ? ' · “' + c.quote + '”' : ''}
                 </small>
-                <div>{c.body}</div>
+                <div>
+                  <RichText>{c.body}</RichText>
+                </div>
               </div>
             ))}
             {!!notes?.length && (
@@ -525,7 +528,9 @@ export function RunStatus({
                 <b>{task?.title || item?.title || 'Item unavailable'}</b>
               </div>
               <small>{[project?.title, task && item?.title, r.model].filter(Boolean).join(' · ')}</small>
-              <p className="result-text">{r.summary || r.title || 'Revision returned'}</p>
+              <div className="result-text">
+                <RichText>{r.summary || r.title || 'Revision returned'}</RichText>
+              </div>
               {r.reviewNote && <p className="ws-info">{r.reviewNote}</p>}
               <button className="ws-btn" disabled={!item} onClick={() => open(r.itemId)}>
                 View item

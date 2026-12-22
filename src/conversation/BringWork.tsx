@@ -1,3 +1,4 @@
+import { RichText } from '../RichText'
 import { usePaneFocus } from '../usePaneFocus'
 import { FileText, Files, TriangleAlert, LoaderCircle } from 'lucide-react'
 import { bytes } from './Paste'
@@ -105,7 +106,7 @@ export function BringWork({
                       {p.title}
                     </label>
                     <div tabIndex={0} className="ws-quote">
-                      {p.text}
+                      <RichText>{p.text}</RichText>
                     </div>
                   </div>
                 ))}
@@ -463,7 +464,7 @@ export function FileSelection({
                       {forProject ? 'Review in setup' : p.share ? 'Include in request' : 'Local only'}
                     </summary>
                     <div tabIndex={0} className="ws-quote ws-disclosure">
-                      {p.excerpt.text}
+                      <RichText>{p.excerpt.text}</RichText>
                     </div>
                   </details>
                   <button

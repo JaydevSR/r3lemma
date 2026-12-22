@@ -1,6 +1,6 @@
 # Desktop research workspace
 
-The [v0.4.1 desktop app](releases/v0.4.1.md) uses a [typed client](../src/platform/desktop.ts) and [Tauri commands](../src-tauri/src/main.rs) for project storage, import, backup, restore, search, supervised work and [app updates](#desktop-updates). Both apps use React, TypeScript, Vite and the same tree, graph, reference library and inspector. The browser prototype still uses the [HTTP client](../src/platform/http.ts), a local Node server and JSON files.
+The [v0.4.2 desktop app](releases/v0.4.2.md) uses a [typed client](../src/platform/desktop.ts) and [Tauri commands](../src-tauri/src/main.rs) for project storage, import, backup, restore, search, supervised work and [app updates](#desktop-updates). Both apps use React, TypeScript, Vite and the same tree, graph, reference library and inspector. The browser prototype still uses the [HTTP client](../src/platform/http.ts), a local Node server and JSON files.
 
 ## Two hosts, one interface
 

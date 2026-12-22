@@ -1,3 +1,4 @@
+import { RichText } from '../RichText'
 import { useEffect, useState } from 'react'
 import { FolderClosed, FolderOpen, Pin, Ellipsis } from 'lucide-react'
 import type { Location } from '../platform/desktop'
@@ -150,7 +151,7 @@ export function ProjectList({
               >
                 <Icon size={16} />
                 <span>
-                  {title}
+                  <RichText compact>{title}</RichText>
                   {running && <small className="project-run">{running}</small>}
                   {showFolder && (
                     <small>
@@ -188,7 +189,9 @@ export function ProjectList({
           }}
         >
           <div className="dialog-stack">
-            <strong>{editing.title}</strong>
+            <strong>
+              <RichText compact>{editing.title}</RichText>
+            </strong>
             <small className="file-report">{editing.folder}</small>
             <p>
               Only on this computer. Archiving leaves the project open and keeps its folder and contents intact.

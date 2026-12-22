@@ -1,3 +1,4 @@
+import { RichText } from '../RichText'
 import { useRef, useState } from 'react'
 import { Modal } from '../Dialogs'
 import { Copy, Clipboard, ClipboardPaste, LoaderCircle } from 'lucide-react'
@@ -220,7 +221,7 @@ export function ExternalExchange({
                     {e.title} {e.locator}
                   </summary>
                   <div tabIndex={0} className="ws-quote ws-disclosure">
-                    {e.text}
+                    <RichText>{e.text}</RichText>
                   </div>
                 </details>
               ))}

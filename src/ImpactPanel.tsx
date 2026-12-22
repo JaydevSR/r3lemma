@@ -1,3 +1,4 @@
+import { RichText } from './RichText'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, ArrowUpRight, GitBranch } from 'lucide-react'
 import { useFileChecks } from './useFileChecks'
@@ -124,8 +125,14 @@ export function Routes({
       {objection && (
         <div className="review-note">
           <small title={objection.created}>Objection · {displayTime(objection.created)}</small>
-          <p>{objection.reason}</p>
-          {objection.evidence && <blockquote>{objection.evidence}</blockquote>}
+          <div>
+            <RichText>{objection.reason}</RichText>
+          </div>
+          {objection.evidence && (
+            <blockquote>
+              <RichText>{objection.evidence}</RichText>
+            </blockquote>
+          )}
           {objection.correction && <p>Proposed correction · {objection.correction}</p>}
         </div>
       )}
@@ -221,7 +228,9 @@ export function Routes({
         </strong>
         <div className="review-quotation">
           <span className="record-rule ws-trace" key={target.key} aria-hidden />
-          <blockquote>{passage || 'No wording recorded.'}</blockquote>
+          <blockquote>
+            <RichText>{passage || 'No wording recorded.'}</RichText>
+          </blockquote>
         </div>
         {path.quote && (
           <small className={locateQuote(item, path.quote) === 'Exact quote' ? '' : 'review-caution'}>

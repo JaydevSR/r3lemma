@@ -1,3 +1,4 @@
+import { RichText } from './RichText'
 import { usePaneFocus } from './usePaneFocus'
 import { useRef, useState } from 'react'
 import { ArrowUpRight, Check, Plus, X } from 'lucide-react'
@@ -103,7 +104,9 @@ export function AssessmentEditor({ project: p, item, open, update, pending }: Re
               ) : (
                 <div key={field}>
                   <strong>{name}</strong>
-                  <p>{value[field] || 'Not recorded'}</p>
+                  <div>
+                    <RichText>{value[field] || 'Not recorded'}</RichText>
+                  </div>
                 </div>
               )
             })}
@@ -143,7 +146,9 @@ export function AssessmentEditor({ project: p, item, open, update, pending }: Re
                 )}
                 {input.quote && (
                   <>
-                    <blockquote>{input.quote}</blockquote>
+                    <blockquote>
+                      <RichText>{input.quote}</RichText>
+                    </blockquote>
                     <small>{locateQuote(item, input.quote)}</small>
                   </>
                 )}
@@ -201,7 +206,11 @@ export function AssessmentEditor({ project: p, item, open, update, pending }: Re
                     <small title={selected.i.updated}>
                       {selected.i.kind} · {displayTime(selected.i.updated)}
                     </small>
-                    <p>{assessment(selected.i).claim || selected.i.summary || selected.i.objective}</p>
+                    <div>
+                      <RichText>
+                        {assessment(selected.i).claim || selected.i.summary || selected.i.objective}
+                      </RichText>
+                    </div>
                   </div>
                   <label className="ws-field">
                     Source locator

@@ -1,3 +1,4 @@
+import { RichText } from '../RichText'
 import { type Ref } from 'react'
 import { Files, FileText, FolderOpen, LoaderCircle, MessagesSquare, Paperclip } from 'lucide-react'
 import { DescribedOption, Modal } from '../Dialogs'
@@ -122,7 +123,7 @@ export function StoredExcerpt({
             </div>
           </div>
           <div data-focus tabIndex={0} className="ws-quote">
-            {excerpt.text}
+            <RichText>{excerpt.text}</RichText>
           </div>
           {!!original && (
             <details className="file-fingerprint">

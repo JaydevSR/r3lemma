@@ -1,3 +1,4 @@
+import { RichText } from './RichText'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, ArrowUpRight, BookOpen, ChevronDown, ChevronRight, Link2, Plus, X } from 'lucide-react'
 import type { Item, Link } from './model'
@@ -124,7 +125,9 @@ export function References({
         >
           <Icon size={16} />
           <span>
-            <strong>{item.title}</strong>
+            <strong>
+              <RichText compact>{item.title}</RichText>
+            </strong>
             <small>
               {item.kind} · {outgoing ? 'Outgoing' : 'Incoming'} · {link.label}
             </small>
@@ -225,11 +228,13 @@ export function References({
                       <div>
                         <h2 id={title}>
                           <button className="kg-ref-title" onClick={(e) => showItem(e.currentTarget, ref.id)}>
-                            {ref.title}
+                            <RichText compact>{ref.title}</RichText>
                           </button>
                         </h2>
                         <p className="kg-citation">
-                          <span>{ref.citation || 'No citation recorded'}</span>
+                          <span>
+                            <RichText compact>{ref.citation || 'No citation recorded'}</RichText>
+                          </span>
                           {ref.year && <span> · {ref.year}</span>}
                         </p>
                         {!connected && <small className="kg-unused">No project links</small>}

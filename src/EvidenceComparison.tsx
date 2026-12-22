@@ -1,3 +1,4 @@
+import { RichText } from './RichText'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { changedSpan, lineChanges } from './evidenceDiff'
 import { displayTime } from './displayTime'
@@ -340,7 +341,9 @@ export function CompareConcern({
               .filter(Boolean)
               .join(' · ')}
           </strong>
-          <blockquote>{target.quote || assessment(target.item).claim || target.item.summary}</blockquote>
+          <blockquote>
+            <RichText>{target.quote || assessment(target.item).claim || target.item.summary}</RichText>
+          </blockquote>
           <small title={target.item.updated}>
             {displayTime(target.item.updated)} · Review the effect on this wording.
           </small>

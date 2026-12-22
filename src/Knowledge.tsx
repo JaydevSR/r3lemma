@@ -1,3 +1,4 @@
+import { RichText } from './RichText'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MapTools } from './MapTools'
 import { useMapCamera } from './mapCamera'
@@ -395,7 +396,9 @@ export function Knowledge({ project, selected, onSelect, onOpen, onAdd, onLink }
                     <i>
                       <Icon size={18} />
                     </i>
-                    <span>{caption.title}</span>
+                    <span>
+                      <RichText compact>{caption.title}</RichText>
+                    </span>
                   </button>
                 )
               })}
@@ -406,7 +409,9 @@ export function Knowledge({ project, selected, onSelect, onOpen, onAdd, onLink }
             <div className="kg-relations-head">
               <div>
                 <small>{status}</small>
-                <h2>{captions.get(focal.id)?.label}</h2>
+                <h2>
+                  <RichText compact>{captions.get(focal.id)?.label ?? ''}</RichText>
+                </h2>
               </div>
               <button
                 className="ws-icon"
@@ -444,7 +449,9 @@ export function Knowledge({ project, selected, onSelect, onOpen, onAdd, onLink }
                       <small>
                         {incoming ? 'Incoming' : 'Outgoing'} · {link.label}
                       </small>
-                      <strong>{captions.get(other.id)?.label}</strong>
+                      <strong>
+                        <RichText compact>{captions.get(other.id)?.label ?? ''}</RichText>
+                      </strong>
                       {link.locator && <small>{link.locator}</small>}
                       {!positions.has(other.id) && <small>Hidden by filters</small>}
                     </span>
@@ -466,7 +473,9 @@ export function Knowledge({ project, selected, onSelect, onOpen, onAdd, onLink }
                   ? status
                   : plural(project.links.filter((l) => l.to === chosen.id || l.from === chosen.id).length, 'link')}
               </small>
-              <strong>{captions.get(chosen.id)?.title}</strong>
+              <strong>
+                <RichText compact>{captions.get(chosen.id)?.title ?? ''}</RichText>
+              </strong>
             </div>
             <ChevronDown />
             <select

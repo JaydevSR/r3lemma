@@ -1,3 +1,4 @@
+import { RichText } from './RichText'
 import {
   ArrowUpRight,
   Check,
@@ -111,7 +112,9 @@ export function RunRecord({
           <small>
             {attemptRole(run, attempt)} · {planned ? 'Request' : 'Attempt'} {index + 1} of {run.attempts.length}
           </small>
-          <h3 tabIndex={-1}>{attempt.title}</h3>
+          <h3 tabIndex={-1}>
+            <RichText compact>{attempt.title}</RichText>
+          </h3>
         </div>
         {available ? (
           <button className="ws-btn quiet compact" onClick={() => open(itemId)}>
@@ -148,7 +151,9 @@ export function RunRecord({
       {typeof attempt.response === 'string' && (
         <div className="sim-answer">
           <strong>{parent ? 'Review' : request.role === 'worker' ? 'Worker result' : 'Saved reply'}</strong>
-          <div className="sim-result">{attempt.response}</div>
+          <div className="sim-result">
+            <RichText>{attempt.response}</RichText>
+          </div>
         </div>
       )}
       {attempt.response != null && request.role === 'rework' && (

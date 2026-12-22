@@ -1,3 +1,4 @@
+import { RichText } from './RichText'
 import { useState, useLayoutEffect, useRef, useMemo, useEffect } from 'react'
 import {
   Circle,
@@ -314,7 +315,9 @@ export function Tree({ project, selected, onSelect, onOpen, onAdd, onSectionMenu
                     </span>
                     {isRoot && <Layers3 size={14} />}
                   </span>
-                  <strong>{n.title}</strong>
+                  <strong>
+                    <RichText compact>{n.title}</RichText>
+                  </strong>
                   <span className="tree-foot">
                     {n.tasks.length > 0 ? (
                       <span>
@@ -376,7 +379,9 @@ export function Tree({ project, selected, onSelect, onOpen, onAdd, onSectionMenu
         <label className="map-path" title={trail.join(' › ')}>
           <div aria-live="polite" aria-atomic="true">
             <small>{trail.length > 1 ? trail.slice(0, -1).join(' › ') : 'Project root'}</small>
-            <strong>{chosen.title}</strong>
+            <strong>
+              <RichText compact>{chosen.title}</RichText>
+            </strong>
           </div>
           <ChevronDown aria-hidden />
           <select aria-label="Selected section" value={chosen.id} onChange={(e) => onSelect(e.currentTarget.value)}>

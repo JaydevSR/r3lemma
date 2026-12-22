@@ -10,7 +10,7 @@ export { lineChanges, changedSpan } from '../src/evidenceDiff'
 export { parseTable, lineLocator, byteOffsets } from '../src/conversation/table'
 export { RunEvents, eventText } from '../src/desktop/runEvents'
 export { projectUsage, usageTotals, groupUsage, initialUsage } from '../src/usageReport'
-export { mathSegments } from '../src/conversation/math'
+export { mathSegments, parseProse } from '../src/conversation/math'
 export { savedAnswers, compareAnswers } from '../src/conversation/answerComparison'
 
 export { answerTables, exportCsv } from '../src/conversation/answerTable'

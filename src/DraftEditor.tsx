@@ -1,3 +1,4 @@
+import { RichText } from './RichText'
 import { usePaneFocus } from './usePaneFocus'
 import { useLayoutEffect, useRef } from 'react'
 import { ArrowDown, ArrowUp, ArrowLeft, CornerDownRight, ListChecks, Trash2, Undo2 } from 'lucide-react'
@@ -307,7 +308,9 @@ export function DraftEditor({ outline, sources, position, change }: Props) {
                 <details>
                   <summary>{source.kind === 'Reference' ? 'Reference candidate' : 'Note'} · View excerpt</summary>
                   {source.locator && <small>{source.locator}</small>}
-                  <p>{source.text}</p>
+                  <div>
+                    <RichText>{source.text}</RichText>
+                  </div>
                 </details>
               </div>
             ))}

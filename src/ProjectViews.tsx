@@ -6,6 +6,8 @@ import { initialView, useRememberView } from './desktop/layout'
 import { Topics } from './conversation/Topics'
 import { discussionHits, Timeline } from './conversation/Resume'
 import type { Jump, Session } from './conversation/types'
+import { RichText } from './RichText'
+import { sourceText } from './sourceRange'
 import { readPassage } from './conversation/quote'
 import type { Project as Snapshot } from './platform/desktop'
 import { Tree } from './Tree'
@@ -270,7 +272,7 @@ export function ProjectViews({
     const selected = selection?.anchorNode?.parentElement?.closest<HTMLElement>('.turn')
     const turn = selected ?? document.querySelector<HTMLElement>('.turn:focus-within')
     const answer = selection?.anchorNode?.parentElement?.closest<HTMLElement>('.answer')
-    const passage = answer && readPassage(answer, answer.textContent ?? '', answer.dataset.run || null)
+    const passage = answer && readPassage(answer, sourceText(answer), answer.dataset.run || null)
     const log = document.querySelector<HTMLElement>('.discussion-log')
     searchOrigin.current = {
       tab,
@@ -436,7 +438,9 @@ export function ProjectViews({
                   <span>·</span>
                   {sections.filter((i) => i.status === 'Complete').length} complete
                 </div>
-                <h1 title={top.objective}>{top.objective || top.title}</h1>
+                <h1 title={top.objective}>
+                  <RichText compact>{top.objective || top.title}</RichText>
+                </h1>
               </div>
               <button className="ws-btn" disabled={pending} onClick={editQuestion}>
                 <Pencil /> Edit question
@@ -517,7 +521,9 @@ export function ProjectViews({
               ) : null}
               {item.passages?.map((p) => (
                 <div key={p.id} className="kept">
-                  <p>{p.quote}</p>
+                  <div>
+                    <RichText>{p.quote}</RichText>
+                  </div>
                   {snapshot.journal.turns.some((t) => t.id === p.turnId) ? (
                     <button
                       className="ws-btn"

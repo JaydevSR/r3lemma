@@ -7,9 +7,9 @@
 
 Start with a research question. Keep a useful sentence with the data behind it. When a measurement changes, find the sentence that needs another look. The conversation, project tree, knowledge graph and reference library share one local project.
 
-**New in [v0.4.1](docs/releases/v0.4.1.md)** · Install this version once to get future updates inside the desktop app. Review what changed, then choose **Update and restart** when you’re ready.
+**New in [v0.4.2](docs/releases/v0.4.2.md)** · Read Markdown and equations directly in conversations, comparisons and project views. Use **More → Read math** to inspect a formula or switch to the original source.
 
-[Install r3lemma](#install-r3lemma) · [Release notes](https://github.com/JaydevSR/r3lemma/releases/tag/v0.4.1) · [User guide](docs/guide.md) · [Architecture](docs/architecture.md)
+[Install r3lemma](#install-r3lemma) · [Release notes](https://github.com/JaydevSR/r3lemma/releases/tag/v0.4.2) · [User guide](docs/guide.md) · [Architecture](docs/architecture.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/conversation-dark.png">
@@ -18,16 +18,16 @@ Start with a research question. Keep a useful sentence with the data behind it. 
 
 ## Install r3lemma
 
-The desktop app runs without a Node server or an AI account. To upgrade from [v0.4.0](docs/releases/v0.4.0.md) or earlier, [back up each project](docs/guide.md#back-up-and-restore), close the old app and install v0.4.1 below.
+The desktop app runs without a Node server or an AI account. In an installed copy of v0.4.1, choose **Help → Check for updates**. To upgrade from [v0.4.0](docs/releases/v0.4.0.md) or earlier, [back up each project](docs/guide.md#back-up-and-restore), close the old app and install v0.4.2 below.
 
 | System | Download | Install |
 | --- | --- | --- |
-| Windows x64 | [Setup.exe](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.1/r3lemma-v0.4.1-windows-x64-setup.exe) · [Portable ZIP](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.1/r3lemma-v0.4.1-windows-x64.zip) | Run Setup for in-app updates. For a portable copy, extract the entire ZIP and open **r3lemma.exe**. |
-| macOS 12.3 or later | [Apple silicon](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.1/r3lemma-v0.4.1-macos-arm64.dmg) · [Intel](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.1/r3lemma-v0.4.1-macos-x64.dmg) | Open the DMG and drag **r3lemma** into Applications. |
-| Ubuntu and Debian | [x64 DEB](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.1/r3lemma-v0.4.1-linux-x64.deb) · [ARM64 DEB](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.1/r3lemma-v0.4.1-linux-arm64.deb) | Open the DEB in your software installer. |
-| Fedora and compatible distributions | [x64 RPM](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.1/r3lemma-v0.4.1-linux-x64.rpm) · [ARM64 RPM](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.1/r3lemma-v0.4.1-linux-arm64.rpm) | Open the RPM in your software installer. |
+| Windows x64 | [Setup.exe](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.2/r3lemma-v0.4.2-windows-x64-setup.exe) · [Portable ZIP](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.2/r3lemma-v0.4.2-windows-x64.zip) | Run Setup for in-app updates. For a portable copy, extract the entire ZIP and open **r3lemma.exe**. |
+| macOS 12.3 or later | [Apple silicon](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.2/r3lemma-v0.4.2-macos-arm64.dmg) · [Intel](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.2/r3lemma-v0.4.2-macos-x64.dmg) | Open the DMG and drag **r3lemma** into Applications. |
+| Ubuntu and Debian | [x64 DEB](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.2/r3lemma-v0.4.2-linux-x64.deb) · [ARM64 DEB](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.2/r3lemma-v0.4.2-linux-arm64.deb) | Open the DEB in your software installer. |
+| Fedora and compatible distributions | [x64 RPM](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.2/r3lemma-v0.4.2-linux-x64.rpm) · [ARM64 RPM](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.2/r3lemma-v0.4.2-linux-arm64.rpm) | Open the RPM in your software installer. |
 
-[Check your download](docs/guide.md#install-or-upgrade) against [SHA256SUMS.txt](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.1/SHA256SUMS.txt) before opening it. The app verifies signed updates independently of your operating system. Windows and Linux packages lack OS publisher signatures. The Mac app has an ad hoc signature and lacks Apple notarization. Your system may warn or block installation. See [Apple’s guidance](https://support.apple.com/en-us/102445).
+[Check your download](docs/guide.md#install-or-upgrade) against [SHA256SUMS.txt](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.2/SHA256SUMS.txt) before opening it. The app verifies signed updates independently of your operating system. Windows and Linux packages lack OS publisher signatures. The Mac app has an ad hoc signature and lacks Apple notarization. Your system may warn or block installation. See [Apple’s guidance](https://support.apple.com/en-us/102445).
 
 Windows Setup installs for your account and downloads [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) if needed. The portable ZIP requires the WebView2 runtime. If the ZIP includes `WebView2Loader.dll`, keep it beside `r3lemma.exe`. Linux packages are built on Ubuntu 24.04 and require WebKitGTK 4.1.
 

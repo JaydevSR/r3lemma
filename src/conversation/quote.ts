@@ -1,3 +1,5 @@
+import { sourceRange, sourceText, textRange } from '../sourceRange'
+
 // The journal owns the project and parent turn. A run identifies one answer within it.
 // Offsets are UTF-16 in the unrendered answer, never file byte offsets.
 export type Anchor = {
@@ -51,45 +53,20 @@ export function locatePassage(text: string, run: string | null, quote: string, a
 }
 
 export function readPassage(node: HTMLElement, text: string, run: string | null) {
-  const selection = window.getSelection()
-  if (!selection || selection.rangeCount !== 1 || selection.isCollapsed || node.textContent !== text) return
-  const range = selection.getRangeAt(0)
-  if (!node.contains(range.commonAncestorContainer)) return
-  const prefix = document.createRange()
-  prefix.selectNodeContents(node)
-  prefix.setEnd(range.startContainer, range.startOffset)
-  const start = prefix.toString().length
-  const quote = range.toString()
-  if (text.slice(start, start + quote.length) !== quote) return
-  return passageAt(text, run, start, start + quote.length)
-}
-
-// Map through text nodes so highlighting and other inline markup preserve offsets.
-export function textRange(node: HTMLElement, start: number, end: number) {
-  if (start < 0 || end <= start) return
-  const range = document.createRange()
-  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
-  let offset = 0
-  for (let current = walker.nextNode(); current; current = walker.nextNode()) {
-    const next = offset + (current.nodeValue?.length ?? 0)
-    if (start >= offset && start < next) range.setStart(current, start - offset)
-    if (end <= next) {
-      range.setEnd(current, end - offset)
-      return range
-    }
-    offset = next
-  }
+  if (sourceText(node) !== text) return
+  const range = sourceRange(node)
+  return range && passageAt(text, run, range.start, range.end)
 }
 
 export function selectRange(node: HTMLElement, start: number, quote: string) {
   const range = textRange(node, start, start + quote.length)
-  if (!range || range.toString() !== quote) return false
+  if (!range || sourceText(node).slice(start, start + quote.length) !== quote) return false
   node.focus({ preventScroll: true })
   const selection = window.getSelection()
   selection?.removeAllRanges()
   selection?.addRange(range)
   node.dispatchEvent(new Event('mouseup', { bubbles: true }))
-  const scroller = node.closest('.discussion-log')
+  const scroller = node.closest('.math-reading, .discussion-log')
   if (scroller) {
     const rect = range.getBoundingClientRect()
     const frame = scroller.getBoundingClientRect()

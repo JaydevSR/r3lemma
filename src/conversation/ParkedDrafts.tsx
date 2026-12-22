@@ -1,3 +1,4 @@
+import { RichText } from '../RichText'
 import { Monitor, PanelsTopLeft } from 'lucide-react'
 import { useState } from 'react'
 import { Modal } from '../Dialogs'
@@ -177,7 +178,7 @@ export function ParkedDrafts({
             {picked && (
               <>
                 <div className="ws-quote" tabIndex={0}>
-                  {picked.draft.question || 'No question yet'}
+                  <RichText>{picked.draft.question || 'No question yet'}</RichText>
                 </div>
                 <small>
                   Parked · {picked.name} · {picked.draft.onlyQuestion ? 'Question alone' : 'Selected context'}

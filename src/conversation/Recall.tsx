@@ -1,3 +1,4 @@
+import { RichText } from '../RichText'
 import { useState } from 'react'
 import { Modal } from '../Dialogs'
 import { deviceSetting } from '../desktop/device'
@@ -85,7 +86,7 @@ function RecallDialog({
       <div className="dialog-stack recall-dialog">
         <strong>Question {position} · This discussion</strong>
         <div className="ws-quote" tabIndex={0}>
-          {turn.question}
+          <RichText>{turn.question}</RichText>
         </div>
         <p>Copy just the question. Your current model and context choices stay in place.</p>
         {draft.question && (

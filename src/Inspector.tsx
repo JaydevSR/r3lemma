@@ -1,3 +1,4 @@
+import { RichText } from './RichText'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
@@ -620,7 +621,7 @@ export function Inspector({
 
   function lines(name: string, value: string, location: Target) {
     const rows = value.split(/\r?\n/)
-    return rows.map((quote, i) => {
+    const original = rows.map((quote, i) => {
       const anchor = rows.length > 1 ? name + ' · line ' + (i + 1) : name
       return (
         <div
@@ -634,6 +635,20 @@ export function Inspector({
         </div>
       )
     })
+    if (location.field === 'url' || (item.kind === 'Code' && location.field === 'summary')) return original
+    return (
+      <RichText
+        plain={original}
+        after={
+          <details className="ins-source">
+            <summary>Source and line comments</summary>
+            {original}
+          </details>
+        }
+      >
+        {value}
+      </RichText>
+    )
   }
 
   function block(
@@ -719,8 +734,14 @@ export function Inspector({
           {!location && c.anchor !== 'General' && (
             <div className="ins-review">Needs review · The original text no longer has a unique match.</div>
           )}
-          {c.quote && <blockquote>{c.quote}</blockquote>}
-          <p>{c.body}</p>
+          {c.quote && (
+            <blockquote>
+              <RichText>{c.quote}</RichText>
+            </blockquote>
+          )}
+          <div className="ins-body">
+            <RichText>{c.body}</RichText>
+          </div>
           {tab === 'Comments' && !panel && commentLinks(c, location)}
           <div className="ins-actions">
             <button
@@ -832,7 +853,9 @@ export function Inspector({
                   aria-expanded={task.id === activeTask?.id}
                   title="Open task details"
                 >
-                  <span>{task.title}</span>
+                  <span>
+                    <RichText compact>{task.title}</RichText>
+                  </span>
                   <ChevronRight size={15} />
                 </button>
                 <small id={'ins-task-' + task.id}>
@@ -1025,7 +1048,11 @@ export function Inspector({
                 </time>
               </small>
             )}
-            {quote && <blockquote>{quote}</blockquote>}
+            {quote && (
+              <blockquote>
+                <RichText>{quote}</RichText>
+              </blockquote>
+            )}
             <div className="ins-segment" role="group" aria-label="Comment type">
               <button type="button" aria-pressed={mode === 'instruction'} onClick={() => setMode('instruction')}>
                 Instruction
@@ -1279,7 +1306,9 @@ export function Inspector({
           </div>
           <div className="ins-head">
             <div className="ins-title">
-              <h2 title={item.title}>{item.title}</h2>
+              <h2 title={item.title}>
+                <RichText compact>{item.title}</RichText>
+              </h2>
               {annotate('Title', item.title, { field: 'title' })}
             </div>
             <div className="ins-meta">

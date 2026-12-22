@@ -1,3 +1,4 @@
+import { RichText } from './RichText'
 import { useRef, useState } from 'react'
 import { ArrowRight, Check, History, RotateCcw } from 'lucide-react'
 import { assessment, revision } from './review'
@@ -57,12 +58,16 @@ export function Objection({
       <div className="review-stack">
         <div>
           <small title={item.updated}>Current wording · {displayTime(item.updated)}</small>
-          <blockquote>{assessment(item).claim || item.summary || item.objective}</blockquote>
+          <blockquote>
+            <RichText>{assessment(item).claim || item.summary || item.objective}</RichText>
+          </blockquote>
         </div>
         {citation && (
           <div>
             <small>Reviewer excerpt · {citation.review.slice(0, 8)}</small>
-            <blockquote>{citation.excerpt}</blockquote>
+            <blockquote>
+              <RichText>{citation.excerpt}</RichText>
+            </blockquote>
           </div>
         )}
         <fieldset
@@ -267,7 +272,9 @@ export function Decisions({
             {last.action}
             {last.subject !== subject ? ' · Previous revision' : ''}
           </strong>
-          <p>{last.reason}</p>
+          <div>
+            <RichText>{last.reason}</RichText>
+          </div>
         </div>
       )}
       <fieldset className="review-stack" disabled={busy}>
@@ -382,8 +389,16 @@ export function Decisions({
               <small title={r.created}>
                 {displayTime(r.created)} · {r.subject === revision(item) ? 'Current revision' : 'Earlier revision'}
               </small>
-              {r.reason && <p>{r.reason}</p>}
-              {r.action === 'Objection' && r.evidence && <p>{r.evidence}</p>}
+              {r.reason && (
+                <div>
+                  <RichText>{r.reason}</RichText>
+                </div>
+              )}
+              {r.action === 'Objection' && r.evidence && (
+                <div>
+                  <RichText>{r.evidence}</RichText>
+                </div>
+              )}
               {r.correction && r.reason !== r.correction && <p>{r.correction}</p>}
               {r.citation && (
                 <p>

@@ -1,3 +1,4 @@
+import { RichText } from './RichText'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Check,
@@ -392,7 +393,9 @@ function App({ initial }: { initial: Project[] }) {
                 title={j.title}
               >
                 <Icon size={16} aria-hidden />
-                <span>{j.title}</span>
+                <span>
+                  <RichText compact>{j.title}</RichText>
+                </span>
               </button>
             )
           })}
@@ -439,7 +442,9 @@ function App({ initial }: { initial: Project[] }) {
           )}
           {!sidebar && (
             <div className="project-title" title={p.title}>
-              <span>{p.title}</span>
+              <span>
+                <RichText compact>{p.title}</RichText>
+              </span>
             </div>
           )}
           <ViewTabs
@@ -478,7 +483,9 @@ function App({ initial }: { initial: Project[] }) {
                     <Layers size={13} /> {count} {count === 1 ? 'section' : 'sections'} <span>·</span>{' '}
                     {p.items.filter((i) => i.kind === 'Section' && i.status === 'Complete').length} complete
                   </div>
-                  <h1 title={rootItem.objective}>{rootItem.objective || p.title}</h1>
+                  <h1 title={rootItem.objective}>
+                    <RichText compact>{rootItem.objective || p.title}</RichText>
+                  </h1>
                 </div>
               </div>
               <Tree

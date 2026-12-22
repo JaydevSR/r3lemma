@@ -1,3 +1,4 @@
+import { RichText } from './RichText'
 import { useEffect, useState, useRef, useSyncExternalStore } from 'react'
 import { VisitLog, availableVisit, type Visit } from './desktop/history'
 import { Recents } from './desktop/Recents'
@@ -935,7 +936,9 @@ export function Desktop() {
                       <>
                         <div className="ws-field">
                           Latest saved question
-                          <div className="ws-quote">{draft.project.question}</div>
+                          <div className="ws-quote">
+                            <RichText>{draft.project.question}</RichText>
+                          </div>
                         </div>
                         <p>Saving will replace this version with the question below.</p>
                       </>

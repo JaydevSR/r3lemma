@@ -1,3 +1,4 @@
+import { RichText } from '../RichText'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { LoaderCircle, Pause, Square } from 'lucide-react'
 import { Modal } from '../Dialogs'
@@ -50,7 +51,7 @@ function Inputs({
     <div className="dialog-stack reviewed-pair">
       <strong>{second ? 'Review the second request' : 'Review the first request'}</strong>
       <div className="comparison-question" tabIndex={0}>
-        {draft.request.input.question}
+        <RichText>{draft.request.input.question}</RichText>
       </div>
       <small>
         {requestSummary(preview.record)} · {new TextEncoder().encode(preview.text).length.toLocaleString()} of{' '}
@@ -303,7 +304,7 @@ export function FreshComparison({
                 <details>
                   <summary>Read first answer</summary>
                   <div className="ws-quote" tabIndex={0}>
-                    {first.attempts[0].response}
+                    <RichText>{first.attempts[0].response}</RichText>
                   </div>
                 </details>
               )}
@@ -312,7 +313,7 @@ export function FreshComparison({
           ) : (
             <>
               <div className="ws-quote" tabIndex={0}>
-                {draft.request.input.question}
+                <RichText>{draft.request.input.question}</RichText>
               </div>
               {invalid && <p role="alert">{invalid}</p>}
               {model && model === draft.request.model && (

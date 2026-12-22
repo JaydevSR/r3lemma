@@ -1,3 +1,4 @@
+import { RichText } from '../RichText'
 import { useState } from 'react'
 import { Modal } from '../Dialogs'
 import { record } from '../decisions'
@@ -240,7 +241,11 @@ export function ResearchAction({ c, action, close }: { c: Context; action: Actio
         )}
         {kind === 'cite' && (
           <>
-            {suggestion && <div className="ws-quote">{suggestion.text}</div>}
+            {suggestion && (
+              <div className="ws-quote">
+                <RichText>{suggestion.text}</RichText>
+              </div>
+            )}
             <label className="ws-field">
               Reference
               <select value={reference} onChange={(e) => select(e.target.value)}>
@@ -293,7 +298,9 @@ export function ResearchAction({ c, action, close }: { c: Context; action: Actio
         {kind === 'object' && (
           <>
             <strong>From the conversation</strong>
-            <div className="ws-quote">{c.quote}</div>
+            <div className="ws-quote">
+              <RichText>{c.quote}</RichText>
+            </div>
             <label className="ws-field">
               Finding
               <select value={finding} onChange={(e) => choose(e.target.value)}>
@@ -308,7 +315,9 @@ export function ResearchAction({ c, action, close }: { c: Context; action: Actio
             {result && (
               <>
                 <small>Revision · {result.updated}</small>
-                <div className="ws-quote">{result.summary}</div>
+                <div className="ws-quote">
+                  <RichText>{result.summary}</RichText>
+                </div>
               </>
             )}
             <label className="ws-field">

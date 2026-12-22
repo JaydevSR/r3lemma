@@ -121,18 +121,18 @@
   letter-spacing: -0.018em;
   color: var(--lp-ink);
 }
-h1.turn-question {
+:is(h1.turn-question, .turn-question[aria-level='1']) {
   font: var(--lp-question);
   letter-spacing: -0.025em;
   text-wrap: balance;
 }
 @container (max-width:640px) {
-  h1.turn-question {
+  :is(h1.turn-question, .turn-question[aria-level='1']) {
     font-size: 28px;
   }
 }
 @media (max-height: 640px) {
-  h1.turn-question {
+  :is(h1.turn-question, .turn-question[aria-level='1']) {
     font-size: 28px;
   }
 }
@@ -808,6 +808,8 @@ h1.turn-question {
   margin: var(--lp-2) 0;
 }
 .turn .answer {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font: var(--lp-body);
 }
 .conversation [role='alert'] {

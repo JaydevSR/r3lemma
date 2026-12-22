@@ -1,3 +1,4 @@
+import { RichText } from './RichText'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUpRight, GitBranch, TriangleAlert } from 'lucide-react'
 import { desktop, type EvidenceReview } from './platform/desktop'
@@ -168,9 +169,9 @@ function Review({ revision, projectId, runId, taskId, findingId, disabled, open,
                 <details>
                   <summary>Original answer and request</summary>
                   <small>Saved answer</small>
-                  <pre tabIndex={0} role="region" aria-label="Saved answer" className="evidence-text">
-                    {review.inspection.answer}
-                  </pre>
+                  <div tabIndex={0} role="region" aria-label="Saved answer" className="evidence-text">
+                    <RichText>{review.inspection.answer}</RichText>
+                  </div>
                   <small>Original request</small>
                   <pre tabIndex={0} role="region" aria-label="Original request" className="evidence-text">
                     {review.inspection.request}

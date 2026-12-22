@@ -25,7 +25,11 @@ export async function math(launch, quit) {
   const { page } = app
   const answer =
     '1.05625 then $x^2$ then 1.05625.\n\\[\\frac{x}{y}\\]\nPrice $7.50\n\x60\x60\x60\n$code$\n\x60\x60\x60\n$\\href{unsafe}{x}$ $malformed'
-  const p = await seed(app, 'Inspect math', answer)
+  const p = await seed(app, 'Inspect **math** at $2x$', answer)
+  await page.locator('.turn-question strong').waitFor()
+  await page.locator('.turn-question math').waitFor()
+  assert.equal(await page.locator('.answer math').count(), 2)
+  assert.equal(await page.locator('.answer pre code').textContent(), '$code$')
   const before = await history(page, p.id)
   const wider = await narrow(page)
   const dialog = page.getByRole('dialog', { name: 'Read math' })
@@ -39,7 +43,7 @@ export async function math(launch, quit) {
   const reader = dialog.locator('.math-reading')
   assert.equal(await dialog.locator('math').count(), 2)
   assert.equal(await dialog.locator('a,script,img').count(), 0)
-  assert.match(await reader.textContent(), /Price \$7\.50[\s\S]+\$code\$[\s\S]+href/)
+  assert.match(await reader.innerText(), /Price \$7\.50[\s\S]+\$code\$[\s\S]+href/)
   assert.equal(await reader.evaluate((el) => el.clientWidth >= el.scrollWidth - 1), true)
   await reader.locator('.math-formula').first().press('Enter')
   await page.waitForFunction(() => getSelection().toString() === '$x^2$')
@@ -48,7 +52,7 @@ export async function math(launch, quit) {
   await reader.locator('math').first().waitFor()
   const copied = await reader.evaluate((el) => {
     const range = document.createRange(),
-      plain = el.querySelectorAll(':scope > span')
+      plain = el.querySelectorAll('span[data-start]:not([data-formula])')
     range.setStart(plain[0].firstChild, 0)
     range.setEnd(plain[1].firstChild, plain[1].textContent.indexOf('1.05625') + 7)
     const selection = getSelection()
@@ -61,7 +65,7 @@ export async function math(launch, quit) {
   assert.equal(copied, '1.05625 then $x^2$ then 1.05625')
   await reader.evaluate((el) => {
     const range = document.createRange(),
-      plain = el.querySelectorAll(':scope > span')[1].firstChild
+      plain = el.querySelectorAll('span[data-start]:not([data-formula])')[1].firstChild
     const at = plain.data.indexOf('1.05625')
     range.setStart(plain, at)
     range.setEnd(plain, at + 7)
@@ -92,6 +96,107 @@ export async function math(launch, quit) {
   await quit()
   console.log(
     'Passed math, source and keyboard inspection, clipboard, exact duplicate branch and unavailable renderer at narrow width.',
+  )
+}
+
+export async function markdown(launch, quit) {
+  const app = await launch(true)
+  const { page } = app
+  const formula = String.raw`\(\operatorname{Var}(X) < \widetilde{V}_2\)`
+  const answer = [
+    '## A **result**',
+    '',
+    'First *occurrence*. Then **occurrence** with ' + formula + ' here.',
+    '',
+    '- A fraction $2/3$',
+    '- An inequality $x > 0$',
+    '',
+    String.raw`\[\begin{aligned}
+f(x)&=\boxed{\lfloor x\rfloor} \\
+g(x)&=\frac{1}{2}
+\end{aligned}\]`,
+    '',
+    '| Measure | Bound |',
+    '| --- | ---: |',
+    '| $|x|$ | $x_1^2$ |',
+    '',
+    '> Text with \`$code$\`.',
+    '',
+    '~~~python',
+    'foo = "$code$"',
+    '~~~',
+    '',
+    '~~~math',
+    'x^2 + y^2',
+    '~~~',
+    '',
+    'A [reference](https://example.org) and [bad](javascript:alert(1))',
+    '',
+    '<img src="https://invalid.example/x" onerror="alert(1)">',
+    '',
+    String.raw`$\unknownCommand{x}$ and $\href{evil}{click}$ stay literal.`,
+  ].join('\n')
+  const project = await seed(app, 'How does **this** work?', answer)
+  const saved = await history(page, project.id)
+  const reply = page.locator('.turn .answer')
+  async function check(view) {
+    assert.equal(await view.locator('h2 strong').textContent(), 'result')
+    assert.equal(await view.locator('li math').count(), 2)
+    assert.equal(await view.locator('math').count(), 7)
+    assert.equal(await view.locator('math mtable').count(), 1)
+    assert.equal(await view.locator('table tbody td math').count(), 2)
+    assert.equal(await view.locator('blockquote code').textContent(), '$code$')
+    assert.equal(await view.locator('pre code').textContent(), 'foo = "$code$"')
+    assert.equal(await view.locator('a').getAttribute('href'), 'https://example.org/')
+    assert.equal(await view.locator('img,script,iframe,[onerror]').count(), 0)
+    assert.match(await view.textContent(), /unknownCommand.*href/)
+    assert.ok(await view.evaluate((e) => e.scrollWidth <= e.clientWidth + 1))
+  }
+  await check(reply)
+  await button(page, 'Run history').click()
+  const runs = page.locator('.sim-history')
+  await check(runs.locator('.sim-result'))
+  await button(runs, 'Compare saved answers').click()
+  const comparison = page.locator('.compare-answers')
+  await check(comparison.locator('.compared-text').first())
+  await button(comparison, 'Done').click()
+  if (await runs.isVisible()) await page.keyboard.press('Escape')
+  await button(page, 'Why?').click()
+  const why = page.getByRole('dialog', { name: 'Why?', exact: true })
+  await check(why.locator('.statement > blockquote'))
+  await button(why, 'Back to answer').click()
+  await button(page, 'More').click()
+  await button(page, 'Read math').click()
+  const reader = page.locator('.math-reading')
+  await check(reader)
+  await reader.locator('.math-formula').first().press('Enter')
+  await page.waitForFunction((text) => getSelection().toString() === text, formula)
+  await button(page, 'Select in answer').click()
+  await button(page, 'Selected text ×').waitFor()
+  await button(page, 'Why?').click()
+  await why.locator('.statement > blockquote math').waitFor()
+  assert.equal(await why.locator('.statement > blockquote .math-formula').getAttribute('title'), formula)
+  await button(why, 'Back to answer').click()
+  await box(page).press('Control+f')
+  const find = field(page, 'Find in discussion')
+  await find.fill('occurrence')
+  await find.press('Enter')
+  await button(page, 'Select matched answer text').click()
+  await page.waitForFunction(() => getSelection().toString() === 'occurrence')
+  assert.equal(
+    await page.evaluate(() => getSelection().anchorNode.parentElement.closest('strong')?.textContent),
+    'occurrence',
+  )
+  await button(page, 'Explore').click()
+  await box(page).fill('Which occurrence?')
+  await button(page, 'Save locally').click()
+  await page.locator('.turn-question').filter({ hasText: 'Which occurrence?' }).waitFor()
+  const snapshot = await invoke(page, 'open_project', { id: project.id })
+  assert.equal(snapshot.journal.threads.at(-1).fork.anchor.start, answer.lastIndexOf('occurrence'))
+  assert.deepEqual(await history(page, project.id), saved)
+  await quit()
+  console.log(
+    'Passed Markdown, math, literal code, safe links, evidence, formula selection and exact branch offsets.',
   )
 }
 
@@ -451,7 +556,8 @@ export async function readingAnchor(launch, quit) {
       (el, { marker, position }) => {
         const scroller = el.closest('.discussion-log')
         const range = document.createRange()
-        range.setStart(el.firstChild, marker)
+        const run = el.querySelector('[data-start="' + marker + '"]')
+        range.setStart(run.firstChild, 0)
         range.collapse(true)
         const top = () => range.getBoundingClientRect().top - scroller.getBoundingClientRect().top
         if (position) scroller.scrollTop += top() - 5
@@ -467,7 +573,11 @@ export async function readingAnchor(launch, quit) {
     await settle()
     const offset = await read()
     assert.ok(Math.abs(offset - 5) < 2, kind + ' moved the visible line to ' + offset)
-    assert.equal(await prose.textContent(), answer)
+    assert.equal(await prose.locator('.math-formula').getAttribute('title'), equation)
+    const paragraphs = await prose.locator('p').allTextContents()
+    const original = answer.split('\n\n')
+    assert.deepEqual(paragraphs.slice(0, -2), original.slice(0, -2))
+    assert.equal(paragraphs.at(-1), original.at(-1))
     assert.equal(await log.evaluate((el) => el.scrollWidth - el.clientWidth), 0)
     assert.equal(await draft.inputValue(), 'Keep this unfinished question.')
   }
@@ -514,7 +624,12 @@ export async function readingAnchor(launch, quit) {
   assert.equal(await page.locator('.discussion-find [role=status]').textContent(), '2 of 2')
   await press('Select matched answer text')
   await page.waitForFunction((text) => getSelection()?.toString() === text, phrase)
-  assert.equal(await page.evaluate(() => getSelection().anchorOffset), answer.lastIndexOf(phrase))
+  const selectedOffset = () =>
+    page.evaluate(() => {
+      const selection = getSelection()
+      return Number(selection.anchorNode.parentElement.dataset.start) + selection.anchorOffset
+    })
+  assert.equal(await selectedOffset(), answer.lastIndexOf(phrase))
   await press('Explore')
   await draft.fill('Is the second observation an exception?')
   await press('Save locally')
@@ -526,7 +641,7 @@ export async function readingAnchor(launch, quit) {
   await search.press('Escape')
   await press('← Return to parent')
   await page.waitForFunction((text) => getSelection()?.toString() === text, phrase)
-  assert.equal(await page.evaluate(() => getSelection().anchorOffset), answer.lastIndexOf(phrase))
+  assert.equal(await selectedOffset(), answer.lastIndexOf(phrase))
   assert.equal(await draft.inputValue(), 'Keep this unfinished question.')
   await press('More')
   await press('Read math')

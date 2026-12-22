@@ -1,3 +1,4 @@
+import { RichText } from '../RichText'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, Eye, EyeOff } from 'lucide-react'
 import { Modal } from '../Dialogs'
@@ -33,7 +34,7 @@ function Reading({ text, side }: { text: string; side: Side }) {
   useLayoutEffect(() => followText(port.current!), [text])
   return (
     <div ref={port} className="compared-text" role="region" aria-label={'Recorded text ' + side} tabIndex={0}>
-      {text}
+      <RichText>{text}</RichText>
     </div>
   )
 }
@@ -122,7 +123,7 @@ function Documents({
           )}
         </div>
         <div className="comparison-question" tabIndex={question ? 0 : undefined}>
-          {question || 'Question unavailable'}
+          <RichText>{question || 'Question unavailable'}</RichText>
         </div>
         {option ? (
           <Reading
@@ -179,9 +180,9 @@ function Documents({
                       <p>
                         {m.locator} · {m.revision ?? 'Supplied excerpt'}
                       </p>
-                      <pre className="ws-quote" tabIndex={0}>
-                        {m.text}
-                      </pre>
+                      <div className="ws-quote" tabIndex={0}>
+                        <RichText>{m.text}</RichText>
+                      </div>
                     </div>
                   ))}
                 </details>

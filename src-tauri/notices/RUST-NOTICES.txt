@@ -1,4 +1,4 @@
-r3lemma 0.4.1  |  Rust and native dependency notices
+r3lemma 0.4.2  |  Rust and native dependency notices
 ====================================================
 
 The combined index covers desktop builds for Windows, Linux and macOS with

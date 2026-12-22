@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Modal } from '../Dialogs'
+import { RichText } from '../RichText'
+import { sourceText } from '../sourceRange'
 import { selectRange } from './quote'
 
 export function QuoteReview({ quote, answer, close }: { quote: string; answer?: HTMLElement; close: () => void }) {
   const [limit, more] = useState(20)
-  const text = answer?.textContent ?? ''
+  const text = sourceText(answer)
   const choices: number[] = []
   for (let n = text.indexOf(quote); n >= 0 && choices.length <= limit; n = text.indexOf(quote, n + 1))
     choices.push(n)
@@ -25,7 +27,7 @@ export function QuoteReview({ quote, answer, close }: { quote: string; answer?: 
               : 'No exact match is available in this answer.'}
           </p>
           <div className="ws-quote" tabIndex={0}>
-            {quote}
+            <RichText>{quote}</RichText>
           </div>
           {choices.slice(0, limit).map((n, i) => (
             <button

@@ -12,6 +12,8 @@ import { ResultEvidence } from '../ResultEvidence'
 import { desktop } from '../platform/desktop'
 import { answerMenu } from '../desktop/menus'
 import { passageAt, readPassage, selectRange, uniqueStart, type Passage } from './quote'
+import { RichText } from '../RichText'
+import { hasMath } from './math'
 import { MathReader } from './MathReader'
 import { CopyTable } from './CopyTable'
 
@@ -87,7 +89,9 @@ function Keep({ c, close, proposal }: { c: Context; close: () => void; proposal?
             {text !== c.quote && (
               <details>
                 <summary>Original wording</summary>
-                <div className="ws-quote">{c.quote}</div>
+                <div className="ws-quote">
+                  <RichText>{c.quote}</RichText>
+                </div>
               </details>
             )}
           </div>
@@ -149,13 +153,13 @@ function Keep({ c, close, proposal }: { c: Context; close: () => void; proposal?
                 </small>
                 {checked ? (
                   <div className="ws-quote" tabIndex={0}>
-                    {m.text}
+                    <RichText>{m.text}</RichText>
                   </div>
                 ) : (
                   <details>
                     <summary>{problem ? 'Check recorded wording' : 'Review source'}</summary>
                     <div className="ws-quote" tabIndex={0}>
-                      {m.text}
+                      <RichText>{m.text}</RichText>
                     </div>
                   </details>
                 )}
@@ -210,7 +214,7 @@ export function AnswerActions({
     ...(selection ?? passageAt(context.answer, run, 0, context.answer.length)!),
   }
   const [action, show] = useState<'inspect' | 'keep' | 'more' | 'assumption' | 'promote' | 'select' | 'math'>()
-  const answer = useRef<HTMLParagraphElement>(null)
+  const answer = useRef<HTMLDivElement>(null)
   const passage = useRef<HTMLTextAreaElement>(null)
   const [selectionError, report] = useState('')
   const [copyError, copyFailed] = useState('')
@@ -244,7 +248,7 @@ export function AnswerActions({
     <>
       <div className="answer-frame">
         {action === 'inspect' && <span aria-hidden className="passage-rule" />}
-        <p
+        <div
           ref={answer}
           className="answer"
           data-run={run ?? ''}
@@ -269,8 +273,8 @@ export function AnswerActions({
             )
           }}
         >
-          {c.answer}
-        </p>
+          <RichText>{c.answer}</RichText>
+        </div>
       </div>
       {copyError && <p role="alert">{copyError}</p>}
       {action === 'math' && (
@@ -317,7 +321,7 @@ export function AnswerActions({
             <div role="group" aria-label="Read and copy">
               <small>Read &amp; copy</small>
               <CopyTable answer={c.answer} />
-              {(c.answer.includes('$') || c.answer.includes('\\(') || c.answer.includes('\\[')) && (
+              {hasMath(c.answer) && (
                 <button className="ws-btn" onClick={() => show('math')}>
                   Read math
                 </button>
@@ -446,7 +450,7 @@ export function AnswerActions({
                 ? 'Project guidance'
                 : 'Discussion guidance'}
           </summary>
-          <p>{n.text}</p>
+          <RichText>{n.text}</RichText>
         </details>
       ))}
       {finding && (
@@ -483,13 +487,17 @@ export function AnswerActions({
               Keep this original answer as a Result in review. Its text will be included in project exports. Its
               private request stays in the conversation.
             </p>
-            <div className="ws-quote">{c.answer}</div>
+            <div className="ws-quote">
+              <RichText>{c.answer}</RichText>
+            </div>
             {materials(c).map((m) => (
               <details key={m.id}>
                 <summary>
                   {m.title} {m.locator} · {m.revision ?? 'Recorded excerpt'}
                 </summary>
-                <div className="ws-quote">{m.text}</div>
+                <div className="ws-quote">
+                  <RichText>{m.text}</RichText>
+                </div>
               </details>
             ))}
             <ResultEvidence
@@ -610,7 +618,9 @@ export function AnswerActions({
               }
             }}
           >
-            <div className="ws-quote">{c.quote}</div>
+            <div className="ws-quote">
+              <RichText>{c.quote}</RichText>
+            </div>
             <label className="ws-field">
               Temporary assumption
               <textarea data-focus required name="assumption" rows={4} />

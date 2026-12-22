@@ -7,7 +7,9 @@ import { readable } from '../impact'
 import { destination } from '../ProviderChoice'
 import { changedSource, keptForAnswer, matchingSource } from './passages'
 import { readLine, restoreLine } from './readingPosition'
-import { textRange, selectRange } from './quote'
+import { selectRange } from './quote'
+import { RichText } from '../RichText'
+import { sourceText, textRange } from '../sourceRange'
 import { answerTables } from './answerTable'
 import { RecordTable } from './RecordTable'
 import type { Context } from './useLocalEdit'
@@ -30,9 +32,8 @@ export function passageLocation(c: Context) {
   return 'Line ' + line + (count > 1 ? ' · Occurrence ' + occurrence + ' of ' + count : '')
 }
 
-// Keep the original text node intact. This lets native selection, Find, and
-// the reading anchor address the very same UTF-16 offsets during reflow.
-function useEvidencePanel(c: Context, answer: RefObject<HTMLParagraphElement | null>) {
+// Highlight the saved source offsets without altering the rendered text.
+function useEvidencePanel(c: Context, answer: RefObject<HTMLDivElement | null>) {
   const panel = useRef<HTMLDivElement>(null)
   const origin = useRef<Jump>({
     turnId: c.turn.id,
@@ -49,9 +50,12 @@ function useEvidencePanel(c: Context, answer: RefObject<HTMLParagraphElement | n
     const initial = origin.current
     initial.line = readLine(list)
     initial.offset = list.scrollTop
-    const range = initial.anchor && textRange(node, initial.anchor.start, initial.anchor.end)
-    if (range && range.toString() === initial.quote && typeof Highlight !== 'undefined')
-      CSS.highlights?.set('statement', new Highlight(range))
+    const anchor = initial.anchor
+    const range =
+      anchor && sourceText(node).slice(anchor.start, anchor.end) === initial.quote
+        ? textRange(node, anchor.start, anchor.end)
+        : undefined
+    if (range && typeof Highlight !== 'undefined') CSS.highlights?.set('statement', new Highlight(range))
     function layout() {
       const rect = host.getBoundingClientRect()
       const wide = rect.width >= 928 && rect.height >= 400
@@ -97,7 +101,7 @@ function MaterialText({ text, title }: { text: string; title: string }) {
   if (!table || !rows)
     return (
       <div className="ws-quote" tabIndex={0}>
-        {text}
+        <RichText>{text}</RichText>
       </div>
     )
   return (
@@ -142,7 +146,7 @@ export function PassageEvidence({
   keep,
 }: {
   c: Context
-  answer: RefObject<HTMLParagraphElement | null>
+  answer: RefObject<HTMLDivElement | null>
   close: () => void
   keep: () => void
 }) {
@@ -188,12 +192,14 @@ export function PassageEvidence({
                 : 'Externally supplied · unverified'}
             </strong>
             <small>{passageLocation(c)}</small>
-            <blockquote tabIndex={0}>{c.quote}</blockquote>
+            <blockquote tabIndex={0}>
+              <RichText>{c.quote}</RichText>
+            </blockquote>
             {c.quote !== c.answer && (
               <details>
                 <summary>Full answer</summary>
                 <div className="ws-quote" tabIndex={0}>
-                  {c.answer}
+                  <RichText>{c.answer}</RichText>
                 </div>
               </details>
             )}
@@ -260,7 +266,9 @@ export function PassageEvidence({
             return (
               <section className="passage-source" key={s.id}>
                 <strong>{section}</strong>
-                <blockquote tabIndex={0}>{s.quote}</blockquote>
+                <blockquote tabIndex={0}>
+                  <RichText>{s.quote}</RichText>
+                </blockquote>
                 <span>
                   {s.title} · {s.locator} · {s.revision}
                 </span>

@@ -1,3 +1,4 @@
+import { RichText } from '../RichText'
 import { useState } from 'react'
 import { History, ChevronRight, Bookmark, MessageCircle, CircleHelp, ListTodo, CircleDashed } from 'lucide-react'
 import { Modal } from '../Dialogs'
@@ -107,7 +108,11 @@ export function Resume({
       {shown && (
         <Modal title="Where you left off" close={() => show(false)}>
           <div className="resume">
-            {project.title !== recent?.question && project.title !== unanswered?.question && <p>{project.title}</p>}
+            {project.title !== recent?.question && project.title !== unanswered?.question && (
+              <p>
+                <RichText compact>{project.title}</RichText>
+              </p>
+            )}
             {passage && (
               <button
                 className="ws-option"
@@ -117,7 +122,9 @@ export function Resume({
                 <Bookmark aria-hidden />
                 <span>
                   <strong>Kept in {passage.item.title}</strong>
-                  <small>{passage.passage.quote.slice(0, 160)}</small>
+                  <small>
+                    <RichText compact>{passage.passage.quote.slice(0, 160)}</RichText>
+                  </small>
                 </span>
                 <ChevronRight aria-hidden />
               </button>
@@ -130,7 +137,9 @@ export function Resume({
               >
                 <MessageCircle aria-hidden />
                 <span>
-                  <strong>Latest answer · {recent.question.slice(0, 110)}</strong>
+                  <strong>
+                    Latest answer · <RichText compact>{recent.question.slice(0, 110)}</RichText>
+                  </strong>
                   <small>{scope(recent.threadId, recent.question)}</small>
                 </span>
                 <ChevronRight aria-hidden />
@@ -143,7 +152,9 @@ export function Resume({
               >
                 <CircleHelp aria-hidden />
                 <span>
-                  <strong>Open question · {unanswered.question.slice(0, 110)}</strong>
+                  <strong>
+                    Open question · <RichText compact>{unanswered.question.slice(0, 110)}</RichText>
+                  </strong>
                   <small>{scope(unanswered.threadId, unanswered.question)}</small>
                 </span>
                 <ChevronRight aria-hidden />
@@ -218,7 +229,9 @@ export function Timeline({
           <summary>
             {d.title} · {d.revision} {d.locator}
           </summary>
-          <div className="ws-quote">{d.quote}</div>
+          <div className="ws-quote">
+            <RichText>{d.quote}</RichText>
+          </div>
           <div className="ws-quote">{readable(d.recorded)}</div>
         </details>
       ))}
@@ -227,7 +240,9 @@ export function Timeline({
           <summary>
             {new Date(r.created).toLocaleString()} · {r.title} · {r.body.split('\n')[0].slice(0, 72)}
           </summary>
-          <div className="ws-quote">{r.body}</div>
+          <div className="ws-quote">
+            <RichText>{r.body}</RichText>
+          </div>
         </details>
       ))}
       {!records.length && <p>No dated changes recorded.</p>}

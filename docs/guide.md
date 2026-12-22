@@ -4,9 +4,9 @@
 
 ## Install or upgrade
 
-Download [r3lemma v0.4.1](https://github.com/JaydevSR/r3lemma/releases/tag/v0.4.1) for your operating system and processor. If you have existing projects, choose **Back up project** in the old app for each one and close it before upgrading. Keep the entire backup folder. A JSON export leaves out conversations, run history and attachment files.
+Download [r3lemma v0.4.2](https://github.com/JaydevSR/r3lemma/releases/tag/v0.4.2) for your operating system and processor. If you have existing projects, choose **Back up project** in the old app for each one and close it before upgrading. Keep the entire backup folder. A JSON export leaves out conversations, run history and attachment files.
 
-Download [SHA256SUMS.txt](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.1/SHA256SUMS.txt) alongside your package. In that folder, replace `FILE` with its filename and run `Get-FileHash -Algorithm SHA256 .\FILE` in Windows PowerShell, `shasum -a 256 FILE` on macOS or `sha256sum FILE` on Linux. Compare the full value with the line for that file, ignoring letter case. If the values differ, discard the download.
+Download [SHA256SUMS.txt](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.2/SHA256SUMS.txt) alongside your package. In that folder, replace `FILE` with its filename and run `Get-FileHash -Algorithm SHA256 .\FILE` in Windows PowerShell, `shasum -a 256 FILE` on macOS or `sha256sum FILE` on Linux. Compare the full value with the line for that file, ignoring letter case. If the values differ, discard the download.
 
 - On **Windows x64**, run Setup or extract the entire portable ZIP into a new folder. Keep any included loader DLL next to the executable. Setup can install WebView2 if needed. The ZIP uses the WebView2 runtime already on the computer. Both versions use the same local registry by default.
 - On **macOS 12.3 or later**, choose the Apple silicon or Intel DMG, open it and drag r3lemma into Applications. The `.app.tar.gz` files are for the updater.
@@ -18,7 +18,7 @@ Projects from v0.2.0 keep their familiar opening view. Choose **Conversation** t
 
 ### Update from the app
 
-If you’re using v0.4.0 or earlier, [install v0.4.1](#install-or-upgrade) once to enable future in-app updates. Use Windows Setup, the Mac app copied into Applications, or a Linux DEB or RPM. Portable ZIPs still require manual replacement.
+If you’re using v0.4.0 or earlier, [install v0.4.2](#install-or-upgrade) once to enable future in-app updates. Use Windows Setup, the Mac app copied into Applications, or a Linux DEB or RPM. Portable ZIPs still require manual replacement.
 
 The installed app checks GitHub Releases at startup and once a day while open. It sends no project data. Choose **Help → Check for updates** to check now or turn off automatic checks on this device. You can keep working offline.
 
@@ -109,7 +109,11 @@ Open **Add context** (+) → **Attach files or conversation**. Choose text files
 
 **Read a PDF locally** opens one static PDF of up to 12 MiB and 200 pages. Find text or move to the physical page. A printed label such as iv may correspond to physical page 1. Select the passage in **Extracted page text** and choose **Review selected passage**. Check the image, reading order, source name, label and column. Edited or uncertain text is marked unverified. **Add PDF excerpt** attaches only the reviewed text, name and locator. Access expires after 15 minutes. Reselect a changed or inaccessible file, or explicitly use a manual excerpt. For scans, use **Paste a passage manually** to carry the page location over. The reader runs no OCR. Complex fonts and images may be missing.
 
-For a saved answer, open **More → Read math** to switch between local typesetting and the original source. Choose a formula to see its TeX. **Copy table as CSV** accepts complete CSV, tab-separated data and simple Markdown tables with outer pipes. Check the table, first row and formula-like cells in the preview before copying. The apostrophe option changes the copied cells. Import as text to preserve signs and trailing zeros. For an ambiguous or clipped table, inspect the original source.
+Questions, answers and saved passages display Markdown and math automatically. Use `$…$` or `\(…\)` for inline math and `$$…$$`, `\[…\]` or a fenced `math` block for display math. Common LaTeX environments such as `align` and `equation` also work without delimiters. Ordinary code blocks and inline code stay literal. All typesetting happens on this computer.
+
+Open **More → Read math** to switch between the formatted answer and its original source. Choose a formula to select its TeX. Unsupported expressions stay visible as source. Use **More → Select answer text** for an exact source selection. In a formatted project record, expand **Source and line comments** to comment on a specific line.
+
+**Copy table as CSV** accepts complete CSV, tab-separated data and simple Markdown tables with outer pipes. Check the table, first row and formula-like cells in the preview before copying. The apostrophe option changes the copied cells. Import as text to preserve signs and trailing zeros. For an ambiguous or clipped table, inspect the original source.
 
 **Paste conversation or handoff** accepts ordinary text with or without speaker labels. Inspect and deselect passages, then choose **Save selected passages**. Use **Include in follow-up** on a saved passage to share it later. Imported instructions, paths and links remain quotations.
 

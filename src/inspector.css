@@ -342,7 +342,13 @@
   position: relative;
   border-radius: var(--lp-radius-xs);
 }
+.ins-source > summary {
+  color: var(--lp-link);
+  font: var(--lp-label);
+  margin-block: var(--lp-2);
+}
 .ins-line > span,
+.ins-comment .ins-body,
 .ins-comment p,
 .ins-modal blockquote {
   font: var(--lp-body);

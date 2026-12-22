@@ -1,3 +1,4 @@
+import { RichText } from '../RichText'
 import { useDeferredValue, useState } from 'react'
 import { displayTime } from '../displayTime'
 import { Modal } from '../Dialogs'
@@ -29,7 +30,9 @@ export function SavedPassages({ c, correct }: { c: Context; correct: (source: It
             <button className="ws-inline" onClick={() => c.navigation.open(item.id, origin)}>
               Kept in {item.title}
             </button>
-            <p>{passage.quote}</p>
+            <div>
+              <RichText>{passage.quote}</RichText>
+            </div>
             <small>
               {locateQuote(item, passage.quote)} ·{' '}
               {support.length ? 'Confirmed evidence' : 'Text only · support unknown'}
@@ -74,7 +77,9 @@ export function Changes({ c }: { c: Pick<Context, 'navigation' | 'prepare' | 'pr
             {status.targets.map((t) => (
               <div key={t.key}>
                 <strong>{t.item.title}</strong>
-                <p>{t.quote}</p>
+                <div>
+                  <RichText>{t.quote}</RichText>
+                </div>
                 <small>
                   {locateQuote(t.item, t.quote)} {t.locator} {t.last?.action}
                 </small>
@@ -244,7 +249,9 @@ export function Correction({
               ) : (
                 <details>
                   <summary>Recorded text</summary>
-                  <div className="ws-quote">{source.summary}</div>
+                  <div className="ws-quote">
+                    <RichText>{source.summary}</RichText>
+                  </div>
                 </details>
               )}
             </>
@@ -317,17 +324,22 @@ export function Proposals({ c, expanded, act }: { c: Context; expanded: boolean;
             <strong>
               {labels[s.kind]} {s.targetId && ' · ' + (item?.title ?? 'Missing record')}
             </strong>
-            <p>
+            <div>
               {s.quote &&
                 (s.kind === 'correct' || s.kind === 'rewrite' ? (
                   <>
-                    <del>{s.quote}</del> →{' '}
+                    <del>
+                      <RichText compact>{s.quote}</RichText>
+                    </del>{' '}
+                    →{' '}
                   </>
                 ) : (
-                  <q>{s.quote}</q>
+                  <q>
+                    <RichText compact>{s.quote}</RichText>
+                  </q>
                 ))}{' '}
-              {s.text}
-            </p>
+              <RichText>{s.text}</RichText>
+            </div>
             {stale && (
               <p role="status">
                 The record changed or is missing. Check the original request before making a new proposal.

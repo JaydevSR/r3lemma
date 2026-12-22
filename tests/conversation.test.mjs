@@ -14,6 +14,7 @@ const {
   savedAnswers,
   compareAnswers,
   mathSegments,
+  parseProse,
   projectUsage,
   usageTotals,
   groupUsage,
@@ -442,6 +443,62 @@ test('math parsing keeps code, commands, prices, delimiters and failures literal
     ['Q', 'x^2', '\\frac{x}{y}', '\\sqrt a'],
   )
   assert.ok(mathSegments('$x$'.repeat(50000)).every((p) => !p.formula))
+})
+
+test('Markdown and TeX agree on source offsets in tables, multiline equations and code', () => {
+  const raw = [
+    '## Estimate **$2x$** and $x < 3$',
+    '',
+    '| Variable | Bound |',
+    '| --- | ---: |',
+    String.raw`| $|x|$ | \(\lfloor \widetilde{x}_1 \rfloor\) |`,
+    '',
+    String.raw`\[
+\boxed{\operatorname{Var}(X)}
+- \frac12
+\]`,
+    '',
+    String.raw`\begin{align*}x &= y \\ z &= 2\end{align*}`,
+    '',
+    '~~~math',
+    'a^2 + b^2',
+    '~~~',
+    '',
+    '`$inline$`',
+    '',
+    '    $indented$',
+    '',
+    '~~~python',
+    'value = "$example$"',
+    '~~~',
+    'Price $20 and $5 followed by $n$',
+  ].join('\n')
+  const { tree, formulas } = parseProse(raw)
+  const rendered = []
+  tree.iterate({
+    enter({ name, from, to }) {
+      if (name !== 'Formula') return
+      const part = formulas.get(from)
+      assert.equal(part.end, to)
+      assert.ok(part.formula)
+      rendered.push(raw.slice(from, to))
+    },
+  })
+  assert.deepEqual(rendered, [
+    '$2x$',
+    '$x < 3$',
+    '$|x|$',
+    String.raw`\(\lfloor \widetilde{x}_1 \rfloor\)`,
+    String.raw`\[
+\boxed{\operatorname{Var}(X)}
+- \frac12
+\]`,
+    String.raw`\begin{align*}x &= y \\ z &= 2\end{align*}`,
+    '~~~math\na^2 + b^2\n~~~',
+    '$n$',
+  ])
+  assert.match(tree.toString(), /TableRow\(TableDelimiter,TableCell\(Formula\),TableDelimiter,TableCell\(Formula\)/)
+  assert.equal(mathSegments('a'.repeat(100001) + ' ' + '$x$ '.repeat(100)).filter((p) => p.formula).length, 100)
 })
 
 test('comparison treats inputs, identity, exposure and missing records separately', () => {

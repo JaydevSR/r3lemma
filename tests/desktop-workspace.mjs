@@ -17,7 +17,16 @@ import {
 } from './workspace/review.mjs'
 import { paired, pairRecovery, pairChanges, pairInFlight, pairPassage } from './workspace/paired.mjs'
 import { tables, records, manual, locations, assisted, reviewChoices } from './workspace/sources.mjs'
-import { readingAnchor, passageReturn, math, csv, pdf, passage, paperReview } from './workspace/reading.mjs'
+import {
+  readingAnchor,
+  passageReturn,
+  math,
+  markdown,
+  csv,
+  pdf,
+  passage,
+  paperReview,
+} from './workspace/reading.mjs'
 import { treeMap, deepTree, inspector, graphMap, referenceLibrary } from './workspace/maps.mjs'
 import { alerts, usage, runDelivery, first } from './workspace/activity.mjs'
 
@@ -73,6 +82,7 @@ export async function testWorkspace(launch, quit) {
     manual,
     locations,
     math,
+    markdown,
     readingAnchor,
     passageReturn,
     pdf,

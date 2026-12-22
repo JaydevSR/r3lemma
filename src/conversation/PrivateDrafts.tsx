@@ -1,3 +1,4 @@
+import { RichText } from '../RichText'
 import { useState, useRef } from 'react'
 import { desktop, type Project } from '../platform/desktop'
 import type { DeviceDraft, Draft, Parked, Session } from './types'
@@ -23,7 +24,7 @@ function Contents({ data, project }: { data: DeviceDraft; project?: Project }) {
     <>
       <strong>{data.name}</strong>
       <div className="ws-quote" tabIndex={0}>
-        {data.question || 'No question yet'}
+        <RichText>{data.question || 'No question yet'}</RichText>
       </div>
       {data.fork && (
         <>
@@ -33,7 +34,11 @@ function Contents({ data, project }: { data: DeviceDraft; project?: Project }) {
             <mark>{data.fork.quote}</mark>
             {data.fork.anchor?.after}
           </div>
-          {data.fork.alternative && <div className="ws-quote">{data.fork.alternative}</div>}
+          {data.fork.alternative && (
+            <div className="ws-quote">
+              <RichText>{data.fork.alternative}</RichText>
+            </div>
+          )}
         </>
       )}
       {data.excerpts.map((e) => (
@@ -46,7 +51,7 @@ function Contents({ data, project }: { data: DeviceDraft; project?: Project }) {
             {data.needsFiles.includes(e.id) && ' · Reselect file or confirm a manual copy'}
           </small>
           <div className="ws-quote" tabIndex={0}>
-            {e.text}
+            <RichText>{e.text}</RichText>
           </div>
         </section>
       ))}

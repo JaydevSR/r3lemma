@@ -1,3 +1,4 @@
+import { RichText } from '../RichText'
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { LogOut } from 'lucide-react'
@@ -129,7 +130,9 @@ function Presentation({ preview, exit }: { preview: Preview; exit: () => void })
           {content.sections.map(([heading, text], i) => (
             <section key={i}>
               <h2>{heading}</h2>
-              <p>{text}</p>
+              <RichText links={false} plain={<p>{text}</p>}>
+                {text ?? ''}
+              </RichText>
             </section>
           ))}
           <footer>{content.footer}</footer>

@@ -1,3 +1,4 @@
+import { RichText } from '../RichText'
 import { useState } from 'react'
 import { Modal } from '../Dialogs'
 import { uid } from '../model'
@@ -32,7 +33,9 @@ export function AskQuote({
         }}
       >
         <p>Add this selection to your question as a Quote excerpt. Your other attachments stay in place.</p>
-        <div className="ws-quote">{quote.quote}</div>
+        <div className="ws-quote">
+          <RichText>{quote.quote}</RichText>
+        </div>
         <label className="ws-field">
           Follow-up question
           <textarea data-focus rows={3} value={question} onChange={(e) => edit(e.target.value)} />

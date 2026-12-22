@@ -69,6 +69,8 @@ import { Changes } from './Corrections'
 import type { Navigation, Fork } from './types'
 import { discussionPath } from './Topics'
 import { Resume } from './Resume'
+import { RichText } from '../RichText'
+import { sourceText } from '../sourceRange'
 import { locatePassage, selectRange, uniqueStart } from './quote'
 import { QuoteReview } from './QuoteReview'
 import { Search } from 'lucide-react'
@@ -643,7 +645,7 @@ export function Conversation({ project, session, history = [], navigation, block
     if (jump.offset === undefined) target.scrollIntoView({ block: 'center' })
     target.focus({ preventScroll: true })
     if (jump.quote) {
-      const text = answer?.textContent ?? ''
+      const text = sourceText(answer)
       const start =
         jump.anchor === undefined
           ? uniqueStart(text, jump.quote)
@@ -1069,15 +1071,21 @@ export function Conversation({ project, session, history = [], navigation, block
           </button>
           <details>
             <summary>
-              {fork.alternative ? 'What if?' : 'Exploring'} · {fork.quote.slice(0, 82)}
+              {fork.alternative ? 'What if?' : 'Exploring'} · <RichText compact>{fork.quote.slice(0, 82)}</RichText>
             </summary>
             <strong>
               From{' '}
               {(parentId && (org?.names[parentId] ?? threads.find((d) => d.id === parentId)?.title)) ||
                 'Parent discussion'}
             </strong>
-            <p>{fork.quote}</p>
-            {fork.alternative && <p>Only here · {fork.alternative}</p>}
+            <div>
+              <RichText>{fork.quote}</RichText>
+            </div>
+            {fork.alternative && (
+              <div>
+                Only here · <RichText>{fork.alternative}</RichText>
+              </div>
+            )}
           </details>
           {draft.fork && (
             <button
@@ -1107,7 +1115,9 @@ export function Conversation({ project, session, history = [], navigation, block
               Return this exchange to its original discussion. Future follow-ups there may include it. Its recorded
               request and answer stay unchanged.
             </p>
-            <div className="ws-quote">{turns[0].question}</div>
+            <div className="ws-quote">
+              <RichText>{turns[0].question}</RichText>
+            </div>
             {error && <p role="alert">{error}</p>}
             <button
               className="ws-btn primary"
@@ -1141,12 +1151,22 @@ export function Conversation({ project, session, history = [], navigation, block
                 tabIndex={-1}
               >
                 <div className="question-bubble" tabIndex={-1}>
-                  {i === 0 ? (
+                  {t.question.includes('\n') ? (
+                    <div className="turn-question" role="heading" aria-level={i === 0 ? 1 : 2}>
+                      <RichText>{t.question}</RichText>
+                    </div>
+                  ) : i === 0 ? (
                     <h1 className="turn-question" aria-description={org?.names[thread] ?? discussion?.title}>
-                      {t.question}
+                      <RichText compact links>
+                        {t.question}
+                      </RichText>
                     </h1>
                   ) : (
-                    <h2 className="turn-question">{t.question}</h2>
+                    <h2 className="turn-question">
+                      <RichText compact links>
+                        {t.question}
+                      </RichText>
+                    </h2>
                   )}
                   <div className="question-sources">
                     {t.excerpts.map((e) => (
@@ -1159,7 +1179,9 @@ export function Conversation({ project, session, history = [], navigation, block
                           <ChevronDown size={14} aria-hidden />
                         </summary>
                         <div className="ws-disclosure">
-                          <p>{e.text}</p>
+                          <div>
+                            <RichText>{e.text}</RichText>
+                          </div>
                           <button
                             className="ws-btn compact"
                             disabled={!!retrying || draft.excerpts.some((x) => x.id === e.id)}
@@ -1973,7 +1995,9 @@ export function Conversation({ project, session, history = [], navigation, block
       {dialog === 'folder' && project && (
         <Modal title="Project folder" close={() => show(undefined)}>
           <div className="dialog-stack">
-            <strong>{project.title}</strong>
+            <strong>
+              <RichText compact>{project.title}</RichText>
+            </strong>
             <RevealLocation id={project.id} path={project.folder} kind="project" />
           </div>
         </Modal>

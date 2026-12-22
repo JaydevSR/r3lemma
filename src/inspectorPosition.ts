@@ -92,6 +92,8 @@ export function useInspectorPosition(tab: string, expanded: boolean) {
       : content.current
     const line = port && lookup(port, lineKey(location))
     if (line) {
+      const source = line.closest('details')
+      if (source) source.open = true
       line.scrollIntoView({ block: 'center' })
       line.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
     }
