@@ -64,16 +64,31 @@ if ($TestUpdate) {
     # installed copy and the same signed candidate. Never wait on its child tree.
     $handoff = Start-Process -FilePath (Resolve-Path -LiteralPath $Installer).Path -ArgumentList '/S /UPDATE /R /ARGS' -PassThru -WindowStyle Hidden
     if (!$handoff.WaitForExit(60000) -or $handoff.ExitCode -ne 0) { throw 'Quiet update failed.' }
+    # A process can expose a window before the workspace is ready. Identify
+    # the app by its native menu and send Close to that specific window.
+    $windowTest = Join-Path $PSScriptRoot '../tests/desktop-window.ps1'
     $deadline = (Get-Date).AddSeconds(60)
+    $ready = $false
     do {
         $restarted = Get-Process -Name r3lemma -ErrorAction SilentlyContinue |
             Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle -ne 0 } |
             Select-Object -First 1
-        if ($restarted) { break }
+        if ($restarted) {
+            try {
+                $bar = & $windowTest -AppId $restarted.Id -Operation bar | ConvertFrom-Json
+                $help = $bar.items | Where-Object title -eq 'Help'
+                $ready = [bool]($help.children | Where-Object { $_.title -like 'Check for updates*' -and $_.enabled })
+            } catch {
+                if ($_.Exception.Message -ne 'No r3lemma test window') { throw }
+            }
+            if ($ready) { break }
+        }
         Start-Sleep -Milliseconds 500
     } while ((Get-Date) -lt $deadline)
-    if (!$restarted) { throw 'The updated app did not reopen its window.' }
-    if (!$restarted.CloseMainWindow() -or !$restarted.WaitForExit(10000)) { throw 'The updated window did not close.' }
+    if (!$ready) { throw 'The updated app did not reopen its workspace with the update menu.' }
+    Write-Output 'The updated workspace reopened with Help > Check for updates.'
+    $closed = & $windowTest -AppId $restarted.Id -Operation close | ConvertFrom-Json
+    if (!$closed -or !$restarted.WaitForExit(30000)) { throw 'The updated window did not close.' }
     Write-Output 'Verified silent update and automatic restart.'
 }
 $uninstall = Start-Process -FilePath "$dir/uninstall.exe" -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
