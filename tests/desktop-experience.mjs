@@ -109,9 +109,22 @@ export async function testExperience(launch, quit, directory) {
   native(pid, 'systemClose')
   await button(page, 'Keep editing').waitFor()
   assert.ok(await button(page, 'Keep editing').evaluate((el) => el === document.activeElement))
+  // PostMessage returns before WebView2 sees the second request. Wait for
+  // delivery with the draft and prompt still present, before clearing either.
+  await page.evaluate(async () => {
+    const tauri = window.__TAURI_INTERNALS__
+    const event = 'tauri://close-requested'
+    const handler = tauri.transformCallback(async ({ id }) => {
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__.unregisterListener(event, id)
+      await tauri.invoke('plugin:event|unlisten', { event, eventId: id })
+      window.secondCloseDelivered = true
+    })
+    await tauri.invoke('plugin:event|listen', { event, target: { kind: 'Any' }, handler })
+  })
   native(pid, 'close')
-  await delay(350)
+  await page.waitForFunction(() => window.secondCloseDelivered)
   assert.equal(await page.locator('dialog[open]').count(), 1)
+  assert.equal(await question.inputValue(), previous)
   await keyboard('Escape')
   await button(page, 'Keep editing').waitFor({ state: 'hidden' })
   assert.equal(await question.inputValue(), previous)

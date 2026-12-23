@@ -350,6 +350,7 @@ export async function reviewQueue(launch, quit) {
   const active = inbox.locator('.inbox-detail')
   const press = (label) => button(inbox, label).press('Enter')
   await projectButton(q, first).click()
+  await saved(q)
   await button(q, 'Review inbox').press('Enter')
   await inbox
     .locator('[data-concern]')
