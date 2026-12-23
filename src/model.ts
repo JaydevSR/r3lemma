@@ -72,6 +72,7 @@ export type Entry = {
   body: string
 }
 export type Item = {
+  passageEdits?: { id: string; text: string }[]
   passages?: {
     id: string
     turnId: string
@@ -115,6 +116,9 @@ export type FileVersion = {
   modified: string
   recorded: string
   revision?: string
+}
+export function fileLabel(path: string) {
+  return path.replace(/^attached\/[0-9a-f-]{36}\//, 'Attachment · ')
 }
 // A finding's explicit choice of one recorded version of an input item.
 export type InputPin = { itemId: string; versionId: string; pinned: string }

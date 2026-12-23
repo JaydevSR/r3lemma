@@ -269,6 +269,36 @@ fn private_backup_restores_attempts_but_no_approval() {
 }
 
 #[test]
+fn history_names_omitted_attachments_until_explicitly_included_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Storage::new(dir.path().into());
+    let mut first = request();
+    first["input"]["excerpts"][0]["title"] = json!("earlier.csv");
+    let id = advance(&s, &start(&s, &first).run).run.project_id;
+    let mut follow = request();
+    follow["input"]["projectId"] = json!(id);
+    follow["input"]["threadId"] = json!(id);
+    follow["input"]["excerpts"] = json!([]);
+    let preview = s.preview_turn(parse(&follow)).unwrap();
+    let reports = preview.record.omissions.unwrap();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0].reason, OmissionReason::NotReattached);
+    assert_eq!(reports[0].title.as_deref(), Some("earlier.csv"));
+    assert!(!preview.text.contains("earlier.csv"));
+    let next = advance(&s, &start(&s, &follow).run);
+    let mut history = s.run_history(id).unwrap();
+    validate_origins(&next.project.journal, &history).unwrap();
+    let record = history[0].chat.as_mut().unwrap();
+    record.omissions.as_mut().unwrap()[0].title = Some("unrelated.csv".into());
+    assert!(validate_origins(&next.project.journal, &history).is_err());
+    follow["input"]["id"] = json!(uid());
+    follow["input"]["excerpts"] = first["input"]["excerpts"].clone();
+    let included = s.preview_turn(parse(&follow)).unwrap();
+    assert!(included.omitted.is_empty());
+    assert!(included.text.contains("earlier.csv"));
+}
+
+#[test]
 fn omission_report_tracks_exact_admission_order_and_never_enters_provider_text() {
     let dir = tempfile::tempdir().unwrap();
     let s = Storage::new(dir.path().into());
@@ -301,7 +331,8 @@ fn omission_report_tracks_exact_admission_order_and_never_enters_provider_text()
     let stopped_turn = stopped.project.journal.turns.last().unwrap().id.clone();
     s.stop_run(id.clone(), stopped.run.id.clone()).unwrap();
     let skipped = save(&pair("Hidden", Some("Private")));
-    let recent = save(&pair("Next", Some("Small reply")));
+    let reply = pair("Next", Some("Small reply"));
+    let recent = save(&reply);
     let mut v = pair("New question", None);
     v["input"]["threadId"] = Value::Null;
     v["input"]["fork"] = json!({"turnId":recent,"quote":"Small reply"});
@@ -320,7 +351,11 @@ fn omission_report_tracks_exact_admission_order_and_never_enters_provider_text()
             stopped_turn,
             missing,
             oversized,
-            id
+            id,
+            reply["input"]["excerpts"][0]["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
         ]
     );
     assert_eq!(entries[0].kind, OmittedKind::Excerpt);
@@ -341,6 +376,8 @@ fn omission_report_tracks_exact_admission_order_and_never_enters_provider_text()
     );
     assert_eq!(entries[4].remaining, Some(p.limit - p.text.len()));
     assert_eq!(entries[5].reason, OmissionReason::AfterLimit);
+    assert_eq!(entries[6].reason, OmissionReason::NotReattached);
+    assert_eq!(entries[6].title.as_deref(), Some("Table"));
     assert_eq!(p.record.history, [recent]);
     assert_eq!(p.text,format!("{RULES}\n\nResearcher guidance\nExplore this quoted passage from the parent discussion. [Small reply]\n\nEarlier question\nNext\nExternally supplied answer\nSmall reply\n\nCurrent question\nNew question"));
     v["onlyQuestion"] = json!(true);
@@ -383,7 +420,16 @@ fn history_uses_complete_recent_pairs_and_restoration_rejects_cross_branch_input
     next["input"]["projectId"] = json!(id);
     next["input"]["threadId"] = json!(id);
     let p = store.preview_turn(parse(&next)).unwrap();
-    assert_eq!(p.omitted, vec![id.clone()]);
+    assert_eq!(
+        p.omitted,
+        vec![
+            id.clone(),
+            recent["input"]["excerpts"][0]["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        ]
+    );
     assert_eq!(
         p.record.history,
         vec![recent["input"]["id"].as_str().unwrap()]

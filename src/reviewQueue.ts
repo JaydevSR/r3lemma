@@ -35,7 +35,7 @@ export function reviewQueue(project: Project, list: Concern[], reminders: Remind
     const { targets, history, remaining, resolved } = progress(project, c)
     const findings = targets.filter((t) => t.item.kind === 'Result').length
     const passages = targets.length - findings
-    const stale = targets.some((t) => t.last && t.last.subject !== t.subject)
+    const stale = targets.some((t) => t.stale)
     const state = remaining
       ? remaining + (remaining === 1 ? ' awaiting decision' : ' awaiting decisions')
       : resolved

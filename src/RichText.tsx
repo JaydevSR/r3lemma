@@ -136,14 +136,19 @@ export const RichText = memo(function RichText({
     const raw = text.slice(from, to)
     const childBlocks = () => nodes(node).map(element)
     if (/^(ATX|Setext)Heading/.test(name)) {
-      const start = node.firstChild?.name === 'HeaderMark' ? node.firstChild.to : from
-      const end = node.lastChild?.name === 'HeaderMark' ? node.lastChild.from : to
+      // Plain headings have just one child: the opening hashes for ATX,
+      // or the underline for Setext. Don't use that mark for both bounds.
+      const opening = name.startsWith('ATX') ? node.firstChild : null
+      const start = opening?.name === 'HeaderMark' ? opening.to : from
+      const closing = node.lastChild
+      const end = closing?.name === 'HeaderMark' && closing.from >= start ? closing.from : to
       const title = text.slice(start, end)
-      return createElement(
+      const heading = createElement(
         compact ? 'strong' : 'h' + name.at(-1),
         { key: from },
         inline(node, end - title.trimStart().length, start + title.trimEnd().length),
       )
+      return compact && node.nextSibling ? <span key={from}>{heading} </span> : heading
     }
     if (compact && node.type.is('Block')) {
       if (name === 'CodeBlock' || name === 'FencedCode') return literal(from, to)

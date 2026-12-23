@@ -83,6 +83,7 @@ pub(super) struct Record {
 enum OmittedKind {
     Excerpt,
     Exchange,
+    EarlierSource,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -94,6 +95,7 @@ enum OmissionReason {
     UnfinishedReply,
     DoesNotFit,
     AfterLimit,
+    NotReattached,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -102,6 +104,8 @@ struct Omission {
     id: String,
     kind: OmittedKind,
     reason: OmissionReason,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
     bytes: Option<usize>,
     remaining: Option<usize>,
     attempt: Option<String>,
@@ -353,6 +357,26 @@ fn answer<'a>(turn: &'a Turn, history: &'a [Run]) -> Option<&'a str> {
     run.attempts.first()?.response.as_str()
 }
 
+// Only question and answer text travel with history. Report prior attachments
+// locally, including project sources, without appending them to the prompt.
+fn earlier_sources<'a>(turn: &'a Turn, history: &'a [Run]) -> Vec<(&'a str, &'a str)> {
+    if turn.external_answer.is_some() {
+        return turn
+            .excerpts
+            .iter()
+            .map(|e| (e.id.as_str(), e.title.as_str()))
+            .collect();
+    }
+    turn.runs
+        .last()
+        .and_then(|id| history.iter().find(|r| &r.id == id))
+        .and_then(|r| r.chat.as_ref())
+        .into_iter()
+        .flat_map(|chat| &chat.materials)
+        .map(|m| (m.id.as_str(), m.title.as_str()))
+        .collect()
+}
+
 pub(in crate::storage) fn check_parent(
     journal: &Journal,
     history: &[Run],
@@ -559,6 +583,7 @@ impl ChatRequest {
                     id: e.id.clone(),
                     kind: OmittedKind::Excerpt,
                     reason: excluded_reason(),
+                    title: None,
                     bytes: Some(source_text(&e.id, &e.title, &e.locator, None, &e.text).len()),
                     remaining: None,
                     attempt: None,
@@ -588,6 +613,10 @@ impl ChatRequest {
             return Err(format!("The selected material needs {used} bytes. This destination allows {limit} bytes for the request. Shorten the question, remove material or choose another model."));
         }
         let mut recent = vec![];
+        let mut earlier = vec![];
+        // Current selections and explicit exclusions already have a row.
+        let mut accounted: HashSet<_> = self.input.excerpts.iter().map(|e| e.id.as_str()).collect();
+        accounted.extend(record.materials.iter().map(|m| m.id.as_str()));
         let mut full = false;
         {
             for t in path.into_iter().rev() {
@@ -596,6 +625,7 @@ impl ChatRequest {
                     id: t.id.clone(),
                     kind: OmittedKind::Exchange,
                     reason,
+                    title: None,
                     bytes,
                     remaining: Some(remaining),
                     attempt: t.runs.last().cloned(),
@@ -646,9 +676,23 @@ impl ChatRequest {
                 used += bytes;
                 recent.push(pair.concat());
                 record.history.push(t.id.clone());
+                for (id, title) in earlier_sources(t, history) {
+                    if accounted.insert(id) {
+                        earlier.push(Omission {
+                            id: id.into(),
+                            kind: OmittedKind::EarlierSource,
+                            reason: OmissionReason::NotReattached,
+                            title: Some(title.into()),
+                            bytes: None,
+                            remaining: None,
+                            attempt: None,
+                        });
+                    }
+                }
             }
         }
         record.history.reverse();
+        omissions.extend(earlier);
         let omitted = omissions.iter().map(|o| o.id.clone()).collect();
         record.omissions = Some(omissions);
         for pair in recent.iter().rev() {
@@ -908,8 +952,30 @@ pub(in crate::storage) fn validate_origins(
             let mut earlier = path.iter();
             let mut selected = HashSet::new();
             if let Some(omissions) = &record.omissions {
+                let mut sources = None;
                 for o in omissions {
+                    if (o.kind == OmittedKind::EarlierSource)
+                        != (o.reason == OmissionReason::NotReattached)
+                        || (o.kind == OmittedKind::EarlierSource) != o.title.is_some()
+                    {
+                        return Err(invalid.into());
+                    }
                     let valid = match o.kind {
+                        OmittedKind::EarlierSource => {
+                            let included = sources.get_or_insert_with(|| {
+                                path.iter()
+                                    .filter(|t| record.history.contains(&t.id))
+                                    .flat_map(|t| earlier_sources(t, history))
+                                    .collect::<HashSet<_>>()
+                            });
+                            included
+                                .contains(&(o.id.as_str(), o.title.as_deref().unwrap_or_default()))
+                                && !record.materials.iter().any(|m| m.id == o.id)
+                                && !turn.excerpts.iter().any(|e| e.id == o.id)
+                                && o.attempt.is_none()
+                                && o.remaining.is_none()
+                                && o.bytes.is_none()
+                        }
                         OmittedKind::Excerpt => {
                             turn.excerpts.iter().any(|e| e.id == o.id)
                                 && !record

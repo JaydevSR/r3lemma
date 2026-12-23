@@ -5,7 +5,47 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { drag } from '../desktop-experience.mjs'
 import { chooseModel, editContext, closeReview } from '../desktop-conversation.mjs'
-import { button, field, invoke, addPaper, history, box, focused, narrow, projectButton, seed } from './controls.mjs'
+import { button, field, invoke, addPaper, history, box, focused, narrow, projectButton, seed, action } from './controls.mjs'
+
+export async function recoverQuestion(launch, quit) {
+  const app = await launch(true)
+  const { page } = app
+  const project = await seed(app)
+  const before = await invoke(page, 'open_project', { id: project.id })
+  const owner = { projectId: project.id, threadId: before.journal.threads[0].id, session: 'other' }
+  await action(page, 'recover unsent')
+  const checkbox = page.getByLabel('Recover unsent questions after a crash')
+  assert.equal(await checkbox.isChecked(), false)
+  await checkbox.check()
+  await page.keyboard.press('Escape')
+  const question = 'Unsent question Δ'
+  await box(page).fill(question)
+  async function waitForCopies(count) {
+    const deadline = Date.now() + 5000
+    while (Date.now() < deadline) {
+      const copies = await invoke(page, 'recover_questions', owner)
+      if (copies.length === count) return copies
+      await page.waitForTimeout(100)
+    }
+    assert.fail('Unexpected number of recovery copies, wanted ' + count)
+  }
+  assert.equal((await waitForCopies(1))[0].question, question)
+  // Reload the renderer without running the native close/discard handler.
+  await page.reload()
+  await projectButton(page, project).click()
+  await page.locator('.turn').first().waitFor()
+  assert.equal(await page.evaluate(() => localStorage.getItem('r3lemma.recoverQuestions')), 'true')
+  assert.equal((await invoke(page, 'recover_questions', owner)).length, 1)
+  await page.getByText('Recover unsent question (1)').click()
+  assert.equal(await box(page).inputValue(), '')
+  await button(page, 'Restore question').click()
+  assert.equal(await box(page).inputValue(), question)
+  assert.deepEqual(await invoke(page, 'open_project', { id: project.id }), before)
+  await box(page).fill('')
+  await waitForCopies(0)
+  await quit()
+  console.log('Passed opt-in, scoped question recovery without dispatch or project changes.')
+}
 
 export async function kept(launch, quit) {
   const app = await launch(true)

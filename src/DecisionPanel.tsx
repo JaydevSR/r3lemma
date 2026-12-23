@@ -2,7 +2,7 @@ import { RichText } from './RichText'
 import { useRef, useState } from 'react'
 import { ArrowRight, Check, History, RotateCcw } from 'lucide-react'
 import { assessment, revision } from './review'
-import { progress, record, decisionContext, type Action, type Citation, type ReviewTarget } from './decisions'
+import { progress, record, currentDecision, decisionContext, type Action, type Citation, type ReviewTarget } from './decisions'
 import { readable, type Concern } from './impact'
 import type { Item, Project, Update } from './model'
 import { displayTime } from './displayTime'
@@ -169,7 +169,7 @@ export function Decisions({
   toggleHistory,
 }: DecisionProps) {
   const { targets, history, remaining, resolved } = progress(p, c)
-  const { item, last, subject, key } = target
+  const { item, last, corrected, key } = target
   const [base, bind] = useState('')
   const [reason, set] = useState('')
   const [choice, choose] = useState<Action>('Keep wording')
@@ -181,7 +181,7 @@ export function Decisions({
   const { busy, checking, error, submit, clearError } = useReviewSave(
     pending,
     context,
-    (id) => history.some((h) => h.record.id === id && h.record.subject === revision(h.item)),
+    (id) => history.some((h) => h.record.id === id && currentDecision(h.item, h.record)),
     () => {
       clear()
       report(
@@ -200,9 +200,7 @@ export function Decisions({
   )
   const stale = !!base && base !== context
   const correction = choice === 'Confirm correction'
-  const corrected =
-    last?.action === 'Needs revision' && last.subject !== subject && wordingChanged(last.subject, subject)
-  const duplicate = last?.action === choice && last.subject === subject && last.reason === reason.trim()
+  const duplicate = last?.action === choice && !target.stale && last.reason === reason.trim()
   const cannotSave = busy || superseded || stale || !reason.trim() || (correction && !corrected) || duplicate
   function clear() {
     set('')
@@ -212,10 +210,12 @@ export function Decisions({
     report('')
     clearError()
   }
-  function save(next: Action, move = false) {
+  const canSignTogether = targets.length === 1 && item.kind === 'Section' &&
+    !!target.original && (choice === 'Keep wording' || correction) && target.location === 'Exact quote'
+  function save(next: Action, move = false, finish = false) {
     const sign = next === 'Sign off' || next === 'Reopen'
-    if (busy || superseded || (sign ? remaining || reason : cannotSave)) return
-    action.current = next
+    if (busy || superseded || (finish && !canSignTogether) || (sign ? remaining || reason : cannotSave)) return
+    action.current = finish ? 'Sign off' : next
     advance.current = move
     void submit(
       (id) =>
@@ -233,8 +233,8 @@ export function Decisions({
               undefined,
               id,
             )
-          else
-            record(
+          else {
+            const decision = record(
               owner,
               next,
               c.key,
@@ -244,11 +244,13 @@ export function Decisions({
               next === 'Needs revision'
                 ? reason.trim()
                 : correction
-                  ? assessment(owner).claim || owner.summary
+                  ? target.quote || assessment(owner).claim || owner.summary
                   : '',
               undefined,
               id,
             )
+            if (finish) record(owner, 'Sign off', c.key, '', '', JSON.stringify([decision.id]))
+          }
         }),
       () => currentComparison(p, c),
     )
@@ -270,7 +272,7 @@ export function Decisions({
         <div className="review-note">
           <strong>
             {last.action}
-            {last.subject !== subject ? ' · Previous revision' : ''}
+            {target.stale ? ' · Previous revision' : ''}
           </strong>
           <div>
             <RichText>{last.reason}</RichText>
@@ -344,6 +346,11 @@ export function Decisions({
               >
                 Record decision
               </button>
+              {canSignTogether && (
+                <button className="ws-btn" disabled={cannotSave} onClick={() => save(choice, false, true)}>
+                  Record and sign off
+                </button>
+              )}
               {inbox?.next && (
                 <button className="ws-btn" disabled={cannotSave} onClick={() => save(choice, true)}>
                   Save and next <ArrowRight aria-hidden />
@@ -387,7 +394,7 @@ export function Decisions({
                 <History size={14} aria-hidden /> {item.title} · {r.action}
               </strong>
               <small title={r.created}>
-                {displayTime(r.created)} · {r.subject === revision(item) ? 'Current revision' : 'Earlier revision'}
+                {displayTime(r.created)} · {currentDecision(item, r) ? 'Current revision' : 'Earlier revision'}
               </small>
               {r.reason && (
                 <div>
@@ -416,14 +423,4 @@ export function Decisions({
       )}
     </section>
   )
-}
-
-function wordingChanged(previous: string, current: string) {
-  try {
-    const a = JSON.parse(previous),
-      b = JSON.parse(current)
-    return [0, 1, 2, 3, 4, 8, 9, 10].some((index) => a[index] !== b[index])
-  } catch {
-    return false
-  }
 }

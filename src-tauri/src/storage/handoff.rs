@@ -39,6 +39,40 @@ impl Handoff {
     }
 }
 impl Storage {
+    pub fn export_section(
+        &self,
+        id: String,
+        revision: i64,
+        section: &str,
+        destination: &str,
+    ) -> Result<(), String> {
+        let path = Path::new(destination);
+        if !path.is_absolute()
+            || !path
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("md"))
+        {
+            return Err("Choose a new Markdown (.md) file.".into());
+        }
+        self.transaction(id, |_, project| {
+            let item = project
+                .document
+                .items
+                .iter()
+                .find(|i| i.id == section && i.kind == "Section")
+                .filter(|i| project.revision == revision && !i.summary.trim().is_empty())
+                .ok_or("Reopen the section and check its saved wording before exporting.")?;
+            let mut out = NamedTempFile::new_in(path.parent().ok_or("Choose a folder.")?)
+                .map_err(|e| e.to_string())?;
+            write!(out, "# {}\n\n{}\n", item.title, item.summary).map_err(|e| e.to_string())?;
+            out.as_file().sync_all().map_err(|e| e.to_string())?;
+            out.persist_noclobber(path)
+                .map_err(|_| "Choose a new name in a writable folder.")?;
+            Ok(((), false))
+        })?;
+        Ok(())
+    }
+
     pub fn handoff(
         &self,
         record: Handoff,
@@ -79,6 +113,32 @@ impl Storage {
         })?;
         Ok(html)
     }
+}
+
+#[test]
+fn export_checks_the_saved_section_and_never_overwrites() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Storage::new(tmp.path().join("registry"));
+    let mut doc = super::record_tests::review_fixture();
+    let id = doc.root().id.clone();
+    let root = doc.items.iter_mut().find(|i| i.id == id).unwrap();
+    root.summary = "Measured **α** and $Q$.".into();
+    root.guidance = "Private".into();
+    let title = root.title.clone();
+    let p = store
+        .install(tmp.path().to_str().unwrap().into(), doc)
+        .unwrap();
+    let path = tmp.path().join("section.md");
+    let save = |revision| {
+        store.export_section(p.document.id.clone(), revision, &id, path.to_str().unwrap())
+    };
+    assert!(save(p.revision + 1).is_err());
+    save(p.revision).unwrap();
+    assert!(save(p.revision).is_err());
+    assert_eq!(
+        fs::read_to_string(path).unwrap(),
+        format!("# {title}\n\nMeasured **α** and $Q$.\n")
+    );
 }
 
 #[test]

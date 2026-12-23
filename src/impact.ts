@@ -1,5 +1,6 @@
-import type { InputPin, Item, Project } from './model'
-import { assessment, revision, type Dependency } from './review'
+import type { FileVersion, InputPin, Item, Project } from './model'
+import { assessment, evidenceRevision, revision, type Dependency } from './review'
+import { draftQuote, targetKey } from './passageReview'
 import type { FileState } from './platform/desktop'
 
 export type Edge = { source: string; target: string; dependency?: Dependency; pin?: InputPin }
@@ -11,6 +12,7 @@ export type Concern = {
   reason: string
   before: string
   after: string
+  comparison?: 'text' | 'file' | 'wording' | 'link'
   paths: Path[]
 }
 export type Files = Map<string, FileState>
@@ -28,8 +30,21 @@ export function comparisonIdentity(key: string) {
 }
 export function graph(project: Project) {
   const edges: Edge[] = []
+  const items = new Map(project.items.map((i) => [i.id, i]))
   for (const item of project.items) {
-    for (const d of assessment(item).inputs) edges.push({ source: d.source, target: item.id, dependency: d })
+    for (const d of assessment(item).inputs) {
+      if (d.quote && draftQuote(item, d) === '') continue
+      const edge: Edge = { source: d.source, target: item.id, dependency: d }
+      if (item.kind === 'Section') {
+        // A passage can precede its first file recording. Keep that first
+        // baseline stable when someone later records new versions of it.
+        const first = items.get(d.source)?.versions?.[0]
+        const versionId = d.fileVersion ?? first?.id
+        if (versionId)
+          edge.pin = { itemId: d.source, versionId, pinned: d.fileVersion ? d.revision : first!.recorded }
+      }
+      edges.push(edge)
+    }
     for (const pin of item.inputVersions ?? []) {
       const confirmed = edges.filter((e) => e.source === pin.itemId && e.target === item.id && !e.pin)
       if (confirmed.length) for (const edge of confirmed) edge.pin = pin
@@ -37,6 +52,35 @@ export function graph(project: Project) {
     }
   }
   return edges
+}
+export function fileEvidence(project: Project) {
+  const items = new Map(project.items.map((i) => [i.id, i]))
+  const snapshots = new Set<string>()
+  const versions = new Map<string, FileVersion>()
+  for (const { source, pin } of graph(project)) {
+    const item = items.get(source)
+    if (pin) {
+      const v = item?.versions?.find((v) => v.id === pin.versionId)
+      if (v) versions.set(JSON.stringify([source, v.id]), v)
+    } else if (item?.excerptOrigin && !item.versions?.length && /^Lines \d+–\d+$/.test(item.locator ?? '')) {
+      snapshots.add(source)
+    }
+  }
+  return { versions: [...versions.values()], snapshots: snapshots.size }
+}
+
+// A reviewed file may now be moving back to the originally pinned bytes.
+// The path still comes from the pin, even when the previous digest does not.
+export function comparisonFiles(project: Project, concern: Concern) {
+  if (concern.comparison !== 'file') return []
+  const source = project.items.find((i) => i.id === concern.source)
+  const paths = new Set<string>()
+  for (const path of concern.paths) {
+    const pin = path.steps?.[0]?.pin
+    const version = pin && source?.versions?.find((v) => v.id === pin.versionId)
+    if (version) paths.add(version.path)
+  }
+  return [...paths]
 }
 export function reach(edges: Edge[], start: string, seeds?: Edge[]): Path[] {
   const result: Path[] = []
@@ -67,8 +111,8 @@ export function pathsByTarget(c: Concern, project: Project) {
   const result = new Map<string, Path[]>()
   for (const path of c.paths) {
     const target = path.ids.at(-1)!
-    const passage = project.items.find((i) => i.id === target)?.kind === 'Section'
-    const key = JSON.stringify([target, passage ? [path.quote, path.locator || path.edge] : ''])
+    const item = project.items.find((i) => i.id === target)
+    const key = item ? targetKey(item, path.quote, path.locator, path.edge) : JSON.stringify([target, ''])
     result.set(key, [...(result.get(key) ?? []), path])
   }
   return result
@@ -87,13 +131,49 @@ export function locateQuote(item: Item, quote: string) {
   return text.indexOf(quote, index + 1) >= 0 ? 'Ambiguous quote · multiple matches' : 'Exact quote'
 }
 
+// Read the last accepted comparison from the append-only log. Keep the
+// original comparison while its result is current (including reopen/sign-off).
+// Later changes start at the reviewed revision, even if the input returns to
+// its initial value. A cycle number prevents reuse of an old A → B sign-off.
+function reviewedComparison(item: Item, d: Dependency, kind: string) {
+  const key = targetKey(item, d.quote, d.locator, d.id)
+  const records = item.reviewLog ?? []
+  for (let i = records.length - 1; i >= 0; i--) {
+    const r = records[i]
+    if (r.passage !== key || !['Keep wording', 'Confirm correction'].includes(r.action)) continue
+    try {
+      const parts = JSON.parse(r.issue)
+      if (
+        Array.isArray(parts) &&
+        parts[0] === kind && parts[1] === d.source &&
+        typeof parts[2] === 'string' && typeof parts[3] === 'string'
+      ) {
+        return { before: parts[2], after: parts[3], cycle: Number.isSafeInteger(parts[4]) ? parts[4] : 0 }
+      }
+    } catch {
+      // An objection ID is not a comparison.
+    }
+  }
+}
+
 export function concerns(p: Project, files: Files) {
   const edges = graph(p)
   const items = new Map(p.items.map((i) => [i.id, i]))
   const groups = new Map<string, { c: Concern; seeds: Edge[] }>()
   function add(e: Edge, kind: string, reason: string, before: string, after: string) {
-    const key = JSON.stringify([kind, e.source, before, after])
-    const group = groups.get(key) ?? {
+    let cycle = 0
+    const owner = items.get(e.target)
+    if ((kind === 'text' || kind === 'file' || kind === 'wording') && owner && e.dependency) {
+      const previous = reviewedComparison(owner, e.dependency, kind)
+      if (previous) {
+        const same = previous.after === after
+        before = same ? previous.before : previous.after
+        cycle = previous.cycle + (same ? 0 : 1)
+      }
+    }
+    if (before === after) return
+    const key = JSON.stringify([kind, e.source, before, after, ...(cycle ? [cycle] : [])])
+    const group: { c: Concern; seeds: Edge[] } = groups.get(key) ?? {
       c: {
         key,
         source: e.source,
@@ -101,6 +181,7 @@ export function concerns(p: Project, files: Files) {
         reason,
         before,
         after,
+        comparison: kind === 'text' || kind === 'file' || kind === 'wording' ? kind : 'link',
         paths: [],
       },
       seeds: [] as Edge[],
@@ -112,9 +193,8 @@ export function concerns(p: Project, files: Files) {
     const d = edge.dependency
     if (!d) continue
     const source = items.get(d.source)
-    const current = source ? revision(source) : ''
-    if (current !== d.recorded)
-      add(edge, 'text', source ? 'Evidence changed' : 'Source removed', d.recorded, current)
+    const current = source ? evidenceRevision(source, d) : ''
+    add(edge, 'text', source ? 'Evidence changed' : 'Source removed', d.recorded, current)
     if (d.link) {
       const link = p.links.find((l) => l.id === d.link!.id)
       const describe = (l: Dependency['link']) =>
@@ -129,20 +209,30 @@ export function concerns(p: Project, files: Files) {
         )
     }
   }
-  for (const owner of p.items) {
-    for (const pin of owner.inputVersions ?? []) {
-      const v = items.get(pin.itemId)?.versions?.find((v) => v.id === pin.versionId)
-      const state = v && files.get(v.path)
-      if (v && (!state || state.state === 'unchecked' || state.sha256 === v.sha256)) continue
-      const edge = { source: pin.itemId, target: owner.id, pin }
-      add(
-        edge,
-        'file',
-        !v ? 'Recorded version unavailable' : state?.state === 'missing' ? 'File unavailable' : 'File changed',
-        v?.sha256 ?? pin.versionId,
-        state?.sha256 ?? 'unavailable',
-      )
-    }
+  for (const edge of edges) {
+    const { pin } = edge
+    if (!pin) continue
+    const v = items.get(pin.itemId)?.versions?.find((v) => v.id === pin.versionId)
+    const state = v && files.get(v.path)
+    if (v && (!state || state.state === 'unchecked')) continue
+    add(
+      edge,
+      'file',
+      !v ? 'Recorded version unavailable' : state?.state === 'missing' ? 'File unavailable' : 'File changed',
+      v?.sha256 ?? pin.versionId,
+      state?.sha256 ?? 'unavailable',
+    )
+  }
+  // An input can return to its original value after the researcher rewrites
+  // a sentence, but before confirming that correction. Keep the new wording
+  // reviewable even if there is no longer an input difference to show.
+  const covered = new Set([...groups.values()].flatMap(({ seeds }) => seeds.map((e) => e.dependency)))
+  for (const edge of edges) {
+    const d = edge.dependency
+    const item = items.get(edge.target)
+    if (!d?.quote || !item?.passages?.length || covered.has(d)) continue
+    if (!item.passages.some((p) => p.dependencies.includes(d.id))) continue
+    add(edge, 'wording', 'Draft wording changed', d.quote, draftQuote(item, d))
   }
   const list: Concern[] = []
   // The graph describes confirmed material only. Ordinary project links never seed a concern.

@@ -278,9 +278,10 @@ export function CompareConcern({
     .flatMap((i) => assessment(i).inputs)
     .filter((d) => d.source === c.source && d.recorded === c.before)
     .sort((a, b) => Number(b.locator === target?.locator) - Number(a.locator === target?.locator))[0]
-  const unverified = /File |version unavailable/i.test(c.reason)
-  const before = c.before ? readable(c.before) : null
-  const after = c.after && c.after !== 'unavailable' ? readable(c.after) : null
+  const unverified = c.comparison === 'file'
+  const wording = c.comparison === 'wording'
+  const before = wording ? c.before : c.before ? readable(c.before) : null
+  const after = wording ? c.after : c.after && c.after !== 'unavailable' ? readable(c.after) : null
   const metadata = before === after && c.before !== c.after
   const recorded = useMemo(() => summarySource(c.before), [c.before])
   const current = useMemo(() => summarySource(c.after), [c.after])
@@ -355,12 +356,12 @@ export function CompareConcern({
         after={metadata ? c.after : after}
         name={c.name + ' · ' + c.reason}
         oldLabel={
-          unverified
+          wording ? 'Previous wording' : unverified
             ? 'Recorded identifier'
             : ['Recorded', edge?.revision, edge?.locator].filter(Boolean).join(' · ')
         }
         newLabel={
-          unverified
+          wording ? 'Current wording' : unverified
             ? 'Current identifier'
             : ['Current', source?.updated, source?.locator].filter(Boolean).join(' · ')
         }

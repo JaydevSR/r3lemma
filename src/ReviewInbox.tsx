@@ -1,4 +1,5 @@
 import { usePaneFocus } from './usePaneFocus'
+import { RichText } from './RichText'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
@@ -36,7 +37,9 @@ type Props = ReviewPosition & {
   checklists: () => void
   revision: number
   problem: string
+  fileCoverage: string
   project: Project
+  projectLabel?: string
   update: Update
   pending: boolean
   list: Concern[]
@@ -91,7 +94,9 @@ export function ReviewInbox({
   start,
   checklists,
   problem,
+  fileCoverage,
   project,
+  projectLabel = project.title,
   update,
   pending,
   list,
@@ -256,12 +261,18 @@ export function ReviewInbox({
   }
   const date = prefs.date(focus)
   const reminder = current?.reminder
-  const openCount = count ? count + (count === 1 ? ' open concern' : ' open concerns') : 'No open concerns'
+  const openCount = count
+    ? count + (count === 1 ? ' open concern' : ' open concerns')
+    : fileCoverage
+      ? 'File checks incomplete'
+      : 'No open concerns'
   const hidden = count - visible.length - later.length
   const empty = !count
-    ? signed.length
-      ? 'All concerns signed off'
-      : 'No concerns to review'
+    ? fileCoverage
+      ? 'No other concerns to review'
+      : signed.length
+        ? 'All concerns signed off'
+        : 'No concerns to review'
     : hidden
       ? 'No matching concerns'
       : 'All open concerns are deferred'
@@ -285,7 +296,7 @@ export function ReviewInbox({
         <header className="inbox-bar">
           <div className="inbox-count">
             <strong>{openCount}</strong>
-            <small title={project.title}>{project.title}</small>
+            <small title={projectLabel}><RichText compact>{projectLabel}</RichText></small>
           </div>
           <div className="inbox-tools">
             <button
@@ -344,9 +355,10 @@ export function ReviewInbox({
             <ChevronRight />
           </button>
         </div>
-        {(prefs.issue || problem || hint) && (
+        {(prefs.issue || problem || hint || fileCoverage) && (
           <div className="inbox-notice">
             {(prefs.issue || problem) && <p role="alert">{prefs.issue || problem}</p>}
+            {fileCoverage && <p role="status">{fileCoverage}</p>}
             {hint && <p role="status">{hint}</p>}
           </div>
         )}
@@ -460,7 +472,9 @@ export function ReviewInbox({
                     ? visible.length + ' left in this view.'
                     : count
                       ? 'Last match signed off. ' + count + ' other concerns remain open.'
-                      : 'All concerns signed off.'}
+                      : fileCoverage
+                        ? 'Known concerns signed off. File checks are incomplete.'
+                        : 'All concerns signed off.'}
                 </p>
               )}
               {current.concern && (

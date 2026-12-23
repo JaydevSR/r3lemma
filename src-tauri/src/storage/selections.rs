@@ -9,7 +9,7 @@ const SIZE: u64 = 500_000;
 const LIMIT: usize = 500;
 #[derive(Clone)]
 pub(super) struct TextGrant {
-    path: PathBuf,
+    pub(super) path: PathBuf,
     name: String,
     root: PathBuf,
 }
@@ -33,8 +33,8 @@ pub struct SelectedText {
 #[serde(deny_unknown_fields)]
 pub(super) struct Binding {
     pub id: String,
-    token: String,
-    digest: String,
+    pub(super) token: String,
+    pub(super) digest: String,
     // UTF-8 byte offsets in the canonical text shown by read_text_file.
     start: usize,
     end: usize,
@@ -359,6 +359,97 @@ impl Storage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_checks_require_consent_and_do_not_export_the_picker_grant_or_path() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let s = Storage::new(dir.path().join("app"));
+        let folder = dir.path().join("private-dir");
+        fs::create_dir(&folder).unwrap();
+        let file = folder.join("runs.csv");
+        let original = "L,Q\r\n80,1.05625";
+        fs::write(&file, original).unwrap();
+        let token = s
+            .list_text_files(vec![file.to_str().unwrap().into()])
+            .unwrap()
+            .remove(0)
+            .token
+            .unwrap();
+        let text = s.read_text_file(token.clone()).unwrap();
+        let id = Uuid::new_v4().to_string();
+        let excerpt = Uuid::new_v4().to_string();
+        let input = json!({
+            "id": id, "question": "Results?", "excerpts": [{
+                "id": excerpt, "title": text.name, "text": text.text, "locator": "Lines 1–2"
+            }]
+        });
+        let mut p = s
+            .save_conversation(serde_json::from_value(input).unwrap())
+            .unwrap();
+        let mut item = outline::item("data", &text.name, "Data", &p.document.updated);
+        item.summary.clone_from(&text.text);
+        item.extra.insert("locator".into(), json!("Lines 1–2"));
+        item.extra.insert(
+            "excerptOrigin".into(),
+            json!({"turnId":id, "excerptId":excerpt}),
+        );
+        p.document.items.push(item);
+        let edit = || {
+            serde_json::from_value(json!({
+            "id": id, "revision": p.revision, "journalRevision": p.journal.revision,
+            "document": p.document, "watch": [{
+                "id": excerpt, "token": token, "digest": text.digest, "start": 0, "end": text.text.len()
+            }]
+        })).unwrap()
+        };
+        fs::write(&file, "L,Q\n80,1.06").unwrap();
+        assert!(s.edit_conversation(edit()).is_err());
+        assert_eq!(s.open(id.clone()).unwrap().document.items.len(), 1);
+        fs::write(&file, original).unwrap();
+        let kept = s.edit_conversation(edit()).unwrap();
+        let content = serde_json::to_string(&kept.document).unwrap();
+        assert!(!content.contains("private-dir") && !content.contains(&token));
+        let version = &kept.document.items.last().unwrap().extra["versions"][0];
+        assert_eq!(version["sha256"], text.digest);
+        let alias = version["path"].as_str().unwrap().to_owned();
+        assert!(alias.starts_with("attached/"));
+        drop(s);
+        let s = Storage::new(dir.path().join("app"));
+        let check = |project: &str| {
+            serde_json::to_value(
+                s.check_inputs(project.to_owned(), vec![alias.clone()])
+                    .unwrap(),
+            )
+            .unwrap()[0]
+                .clone()
+        };
+        assert_eq!(check(&id)["sha256"], text.digest);
+        assert!(s
+            .set_attachment_check(id.clone(), "other".into(), alias.clone(), None)
+            .is_err());
+        let change = |path| s.set_attachment_check(id.clone(), "data".into(), alias.clone(), path);
+        assert!(change(Some(folder.to_str().unwrap().into())).is_err());
+        assert_eq!(check(&id)["sha256"], text.digest);
+        change(None).unwrap();
+        assert_eq!(check(&id)["state"], "unchecked");
+        fs::write(&file, "L,Q\n80,1.06").unwrap();
+        change(Some(file.to_str().unwrap().into())).unwrap();
+        assert_eq!(check(&id)["state"], "present");
+        assert_ne!(check(&id)["sha256"], text.digest);
+        let reopened = s.open(id.clone()).unwrap();
+        assert_eq!(reopened.revision, kept.revision);
+        assert_eq!(serde_json::to_string(&reopened.document).unwrap(), content);
+        fs::remove_file(&file).unwrap();
+        assert_eq!(check(&id)["state"], "missing");
+        let copy = dir.path().join("copy");
+        fs::create_dir(&copy).unwrap();
+        let other = s
+            .create(copy.to_str().unwrap().into(), "Project".into(), "Q".into())
+            .unwrap();
+        assert_eq!(check(&other.location.id)["state"], "unchecked");
+    }
+
     #[test]
     fn only_selected_utf8_can_be_sent_and_changes_require_another_review() {
         let dir = tempfile::tempdir().unwrap();

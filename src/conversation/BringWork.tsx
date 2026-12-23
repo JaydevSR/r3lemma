@@ -142,7 +142,7 @@ export function BringWork({
   )
 }
 
-export type Picked = { excerpt: Excerpt; binding: FileBinding; share: boolean }
+export type Picked = { excerpt: Excerpt; binding: FileBinding; share: boolean; watch?: boolean }
 export function FileSelection({
   rows,
   close,
@@ -185,6 +185,7 @@ export function FileSelection({
   const [error, warn] = useState('')
   const [busy, lock] = useState(false)
   const [share, setShare] = useState(!onlyQuestion)
+  const [watch, setWatch] = useState(false)
   const [snippet, snippetSize] = useState('')
   const [query, filter] = useState('')
   const shown = rows.filter((r) => r.name.toLowerCase().includes(query.trim().toLowerCase()))
@@ -236,6 +237,7 @@ export function FileSelection({
       selectRecords(undefined)
       inspect({ ...data, token })
       setShare(!onlyQuestion)
+      setWatch(false)
       snippetSize('')
     } catch (error) {
       warn(String(error))
@@ -295,6 +297,7 @@ export function FileSelection({
           },
           binding: { id, token: data.token, digest: data.digest, ...byteOffsets(data.text, range) },
           share,
+          watch,
         }
       }),
     ])
@@ -352,6 +355,12 @@ export function FileSelection({
                   </label>
                 )}
               </div>
+              {!forProject && (
+                <label className="ws-choice">
+                  <input type="checkbox" checked={watch} onChange={(e) => setWatch(e.target.checked)} />
+                  Check for file changes if kept as evidence in this window. The path stays on this device.
+                </label>
+              )}
               {tableFile && table !== undefined && (
                 <TablePicker file={file} hidden={!table} source={source} onSelection={selectRecords} />
               )}
@@ -399,7 +408,7 @@ export function FileSelection({
                 <details className="file-fingerprint">
                   <summary>File identity</summary>
                   <small>SHA-256 · {file.digest}</small>
-                  <p>Line endings are shown as LF. File access expires when the window closes.</p>
+                  <p>Line endings are shown as LF. Access expires at close unless you keep a file check.</p>
                 </details>
               </div>
             </>
@@ -408,7 +417,7 @@ export function FileSelection({
               <p>
                 {forProject
                   ? 'Inspect individual files. Only selected text, source names and line ranges go into setup.'
-                  : 'Only text you select can enter a request. Unselected files and absolute paths stay out. File access expires when the window closes.'}
+                  : 'Only selected text can enter a request. The file picker forgets paths when the window closes unless you opt into file checks for kept evidence.'}
               </p>
               {rows.some(
                 (r) =>

@@ -25,6 +25,12 @@ fn assessment(value: &Value, owner: &str) -> Result<(), String> {
         }
         let id = input["id"].as_str().unwrap();
         let source = input["source"].as_str().unwrap();
+        if input
+            .get("fileVersion")
+            .is_some_and(|v| v.as_str().is_none_or(|s| s.trim().is_empty()))
+        {
+            return Err("Invalid evidence file version.".into());
+        }
         if source == owner || source.trim().is_empty() || id.is_empty() || !ids.insert(id) {
             return Err("Invalid dependency.".into());
         }
@@ -39,6 +45,16 @@ fn assessment(value: &Value, owner: &str) -> Result<(), String> {
 }
 
 pub(super) fn validate(item: &Item) -> Result<(), String> {
+    if let Some(edits) = item.extra.get("passageEdits") {
+        let mut ids = HashSet::new();
+        for edit in edits.as_array().ok_or("Invalid passage edits.")? {
+            field(edit, "text")?;
+            let id = edit["id"].as_str().ok_or("Invalid passage ID.")?;
+            if id.is_empty() || !ids.insert(id) {
+                return Err("Invalid passage ID.".into());
+            }
+        }
+    }
     if let Some(ids) = item.extra.get("dismissedAnswers") {
         if !ids
             .as_array()
@@ -81,6 +97,9 @@ pub(super) fn validate(item: &Item) -> Result<(), String> {
                 )
             {
                 return Err("Invalid review decision.".into());
+            }
+            if event.get("wording").is_some() {
+                field(event, "wording")?;
             }
             if let Some(citation) = event.get("citation") {
                 for name in ["run", "task", "review", "excerpt", "answer"] {
@@ -157,4 +176,27 @@ fn saved_evidence_roundtrip_and_validation() {
     assert_eq!(serde_json::json!(current), data);
     data["items"][1]["assessment"]["inputs"][0]["source"] = "foreign".into();
     assert!(changes(&doc, &serde_json::from_value(data).unwrap()).is_err());
+}
+
+#[test]
+fn current_passage_wording_roundtrips_with_immutable_decisions() {
+    let doc = super::record_tests::review_fixture();
+    let mut data = serde_json::json!(doc);
+    data["items"][1]["passageEdits"] = serde_json::json!([
+        {"id":"p1","text":"Revised claim."},
+        {"id":"p2","text":""}
+    ]);
+    data["items"][1]["reviewLog"] = serde_json::json!([{
+        "id":"a","issue":"c","action":"Confirm correction","subject":"section",
+        "wording":"Revised claim.","created":"today","reason":"Compared inputs",
+        "passage":"p1","evidence":"","correction":"Revised claim."
+    }]);
+    let current: Document = serde_json::from_value(data.clone()).unwrap();
+    current.validate().unwrap();
+    assert_eq!(serde_json::json!(current), data);
+    data["items"][1]["reviewLog"][0]["wording"] = "Changed silently.".into();
+    assert!(changes(&current, &serde_json::from_value(data.clone()).unwrap()).is_err());
+    data["items"][1]["passageEdits"][0]["text"] = false.into();
+    let invalid: Document = serde_json::from_value(data).unwrap();
+    assert!(invalid.validate().is_err());
 }

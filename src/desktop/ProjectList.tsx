@@ -5,7 +5,9 @@ import type { Location } from '../platform/desktop'
 import { Modal } from '../Dialogs'
 import { deviceSetting, record } from './device'
 import { projectKeys } from './focus'
-import { useDisplay } from './layout'
+import { reopen, useDisplay } from './layout'
+import { lists as checklists } from './reviewSteps'
+import { forgetInbox } from './inboxState'
 
 type LocalProject = { label: string; pinned: boolean; archived: boolean; opened: number }
 const empty: LocalProject = { label: '', pinned: false, archived: false, opened: 0 }
@@ -25,6 +27,19 @@ const organization = deviceSetting<Record<string, LocalProject>>('projects', {},
     }),
   ),
 )
+export function forgetProject(id: string) {
+  const labels = { ...organization.current() }
+  const positions = { ...reopen.current() }
+  delete labels[id]
+  delete positions[id]
+  return [
+    organization.save(labels),
+    reopen.save(positions),
+    checklists.save(checklists.current().filter((list) => list.project !== id)),
+    forgetInbox(id),
+  ].find(Boolean)
+}
+
 const scopes = ['All active', 'Pinned', 'Recent', 'Archived'] as const
 type Scope = (typeof scopes)[number]
 type Change = { id: string; fields: Partial<LocalProject>; restore?: Scope }
@@ -33,12 +48,14 @@ export function ProjectList({
   active,
   working,
   open,
+  remove,
   locked,
 }: {
   projects: Location[]
   active?: string
   working?: { id: string; run: string }
   open: (project: Location) => void
+  remove: (project: Location) => void
   locked: boolean
 }) {
   const metadata = organization.useValue()
@@ -163,7 +180,7 @@ export function ProjectList({
               <button
                 className="ws-icon"
                 aria-label={'Organize ' + name}
-                title="Label, pin or archive"
+                title="Label, pin, archive or delete"
                 onClick={() => {
                   rename(info.label)
                   edit(p)
@@ -228,6 +245,20 @@ export function ProjectList({
                 onClick={() => apply({ id: editing.id, fields: { label: label.trim() } })}
               >
                 Save label
+              </button>
+            </div>
+            <div className="ws-actions">
+              <button
+                className="ws-btn danger"
+                disabled={locked}
+                onClick={() => {
+                  if (undo?.id === editing.id) remember(undefined)
+                  retry(undefined)
+                  edit(undefined)
+                  remove(editing)
+                }}
+              >
+                Delete project…
               </button>
             </div>
           </div>

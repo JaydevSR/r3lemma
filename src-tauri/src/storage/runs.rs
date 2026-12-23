@@ -1241,6 +1241,80 @@ pub(super) fn read_history(
     Ok(history)
 }
 
+// The original answer is still in history after its promoted finding is
+// deleted. Remove the navigation target and permit a fresh promotion.
+pub(super) fn unlink_finding(db: &Connection, run_id: &str, item: &str) -> Result<(), String> {
+    // Imported documents can retain an origin without its private run.
+    if !db.table_exists(None, "work_runs").map_err(error)?
+        || !db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM work_runs WHERE id=?1)",
+                [run_id],
+                |r| r.get::<_, bool>(0),
+            )
+            .map_err(error)?
+    {
+        return Ok(());
+    }
+    let (mut run, pending) = read(db, run_id)?;
+    if let Some(attempt) = run
+        .attempts
+        .iter_mut()
+        .find(|a| a.finding_id.as_deref() == Some(item))
+    {
+        attempt.finding_id = None;
+        save(db, &run, &pending)?;
+    }
+    Ok(())
+}
+
+pub(super) fn delete_discussion_runs(
+    db: &Connection,
+    project: &mut Project,
+    mut ids: HashSet<String>,
+) -> Result<(), String> {
+    // A standalone review cannot survive the answer it reviews.
+    let history = read_history(db, &project.document.id, None)?;
+    for run in history.iter().rev() {
+        if run
+            .delegated_from
+            .as_ref()
+            .is_some_and(|origin| ids.contains(&origin.run_id))
+        {
+            ids.insert(run.id.clone());
+        }
+    }
+    for item in &project.document.items {
+        if item
+            .extra
+            .get("origin")
+            .and_then(|o| o["runId"].as_str())
+            .is_some_and(|id| ids.contains(id))
+        {
+            return Err(format!(
+                "The finding “{}” needs an answer in this discussion. Remove that finding first.",
+                item.title
+            ));
+        }
+    }
+    for id in &ids {
+        db.execute("DELETE FROM work_runs WHERE id=?1", [id])
+            .map_err(error)?;
+    }
+    if project
+        .document
+        .last_run_id
+        .as_ref()
+        .is_some_and(|id| ids.contains(id))
+    {
+        project.document.last_run_id = None;
+    }
+    validate_origins(
+        &project.journal,
+        &read_history(db, &project.document.id, None)?,
+    )
+}
+
 // Archive outcomes and their source snapshots. A restored copy has its own
 // identity and can never deliver a reply that was pending in the original.
 pub(super) fn write_history(db: &Connection, id: &str, history: Vec<Run>) -> Result<(), String> {

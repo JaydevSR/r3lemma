@@ -5,7 +5,8 @@ import { ArrowUpRight, Check, Plus, X } from 'lucide-react'
 import { displayTime } from './displayTime'
 import { useReviewSave } from './useReviewSave'
 import { locateQuote } from './impact'
-import { assessment, dependency, recommended, revision, saveAssessment } from './review'
+import { assessment, dependency, evidenceRevision, recommended, revision, saveAssessment } from './review'
+import { draftQuote } from './passageReview'
 import type { Item, Project, Update } from './model'
 import './review.css'
 
@@ -58,7 +59,7 @@ export function AssessmentEditor({ project: p, item, open, update, pending }: Re
         d.locator === locator.trim() &&
         d.quote === quote.trim() &&
         d.link?.id === selected.l?.id &&
-        d.recorded === revision(selected.i),
+        d.recorded === evidenceRevision(selected.i, d),
     )
   const changed = !!draft && JSON.stringify(current) !== JSON.stringify(draft)
   const typed = !!(draft && (changed || choice || locator || quote))
@@ -113,12 +114,13 @@ export function AssessmentEditor({ project: p, item, open, update, pending }: Re
           {!!value.inputs.length && <strong>Confirmed dependencies</strong>}
           {value.inputs.map((input) => {
             const source = p.items.find((i) => i.id === input.source)
+            const wording = draftQuote(item, input)
             return (
               <div key={input.id} className="review-note">
                 <div className="review-actions">
                   {source && !draft ? (
                     <button className="review-link-button" onClick={() => open(input.source)}>
-                      {input.title} <ArrowUpRight aria-hidden />
+                      {source.title} <ArrowUpRight aria-hidden />
                     </button>
                   ) : (
                     <strong>{input.title}</strong>
@@ -142,14 +144,16 @@ export function AssessmentEditor({ project: p, item, open, update, pending }: Re
                 {!source ? (
                   <small className="review-caution">Source unavailable</small>
                 ) : (
-                  revision(source) !== input.recorded && <small className="review-caution">Evidence changed</small>
+                  evidenceRevision(source, input) !== input.recorded && (
+                    <small className="review-caution">Evidence changed since first recorded</small>
+                  )
                 )}
                 {input.quote && (
                   <>
                     <blockquote>
-                      <RichText>{input.quote}</RichText>
+                      <RichText>{wording || input.quote}</RichText>
                     </blockquote>
-                    <small>{locateQuote(item, input.quote)}</small>
+                    <small>{wording ? locateQuote(item, wording) : 'Removed from draft'}</small>
                   </>
                 )}
               </div>

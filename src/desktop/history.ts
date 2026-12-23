@@ -98,6 +98,12 @@ export class VisitLog {
     const back = this.peek(-1)
     if (back?.project === project) this.restore(back)
   }
+  prune(keep: (visit: Visit) => boolean) {
+    this.position = this.entries.slice(0, this.position + 1).filter(keep).length - 1
+    this.entries = this.entries.filter(keep)
+    this.recent = this.recent.filter(keep)
+    this.changed()
+  }
   forget(v: Visit) {
     const at = this.entries.indexOf(v)
     if (at !== -1 && at !== this.position) {

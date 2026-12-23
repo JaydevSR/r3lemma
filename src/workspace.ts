@@ -1,5 +1,6 @@
 import { entry, now, type Item, type Project } from './model'
 import type { Run } from './platform/contract'
+import { trackPassageEdits } from './passageReview'
 
 export function root(p: Project) {
   return p.items.find((i) => i.kind === 'Section' && !i.parentId)!
@@ -149,7 +150,9 @@ export function amend(original: Project, fn: (draft: Project) => void): Project 
   p.updated = now()
   const old = new Map(original.items.map((i) => [i.id, i]))
   for (const item of p.items) {
-    if (JSON.stringify(old.get(item.id)) !== JSON.stringify(item)) item.updated = p.updated
+    const previous = old.get(item.id)
+    if (previous) trackPassageEdits(previous, item)
+    if (JSON.stringify(previous) !== JSON.stringify(item)) item.updated = p.updated
   }
   p.title = root(p).title
   return p

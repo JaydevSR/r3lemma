@@ -104,6 +104,19 @@ export async function markdown(launch, quit) {
   const { page } = app
   const formula = String.raw`\(\operatorname{Var}(X) < \widetilde{V}_2\)`
   const answer = [
+    '# Plain title',
+    '## Plain subtitle',
+    '### Third level ###',
+    '#### Another section',
+    '##### Detail',
+    '###### Fine detail',
+    '',
+    'Underlined title',
+    '================',
+    '',
+    'Underlined subtitle',
+    '-------------------',
+    '',
     '## A **result**',
     '',
     'First *occurrence*. Then **occurrence** with ' + formula + ' here.',
@@ -140,6 +153,10 @@ g(x)&=\frac{1}{2}
   const saved = await history(page, project.id)
   const reply = page.locator('.turn .answer')
   async function check(view) {
+    assert.deepEqual(await view.locator('h1,h2,h3,h4,h5,h6').allTextContents(), [
+      'Plain title', 'Plain subtitle', 'Third level', 'Another section', 'Detail', 'Fine detail',
+      'Underlined title', 'Underlined subtitle', 'A result',
+    ])
     assert.equal(await view.locator('h2 strong').textContent(), 'result')
     assert.equal(await view.locator('li math').count(), 2)
     assert.equal(await view.locator('math').count(), 7)

@@ -196,7 +196,7 @@ function Documents({
                     <div key={row.kind + row.id}>
                       {row.kind === 'excerpt'
                         ? (option.turn?.excerpts.find((e) => e.id === row.id)?.title ?? 'Excerpt')
-                        : 'Exchange'}{' '}
+                        : row.title ?? 'Exchange'}{' '}
                       · {row.id.slice(0, 8)}
                       <OmissionNote row={row} recorded />
                     </div>

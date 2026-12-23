@@ -4,7 +4,8 @@ import { Modal } from '../Dialogs'
 import { SearchField, useResults, Match } from '../Find'
 import type { Project, Simulation } from '../platform/desktop'
 import type { Turn, Navigation } from './types'
-import { kept } from './passages'
+import { affectsPassage, kept } from './passages'
+import { draftQuote } from '../passageReview'
 import { progress } from '../decisions'
 
 export function Outline({
@@ -33,7 +34,7 @@ export function Outline({
     const passages = kept(project.document, turn.id)
     const unresolved = navigation.concerns.filter(
       (c) =>
-        c.paths.some((path) => passages.some((p) => path.ids.includes(p.item.id))) &&
+        passages.some((p) => affectsPassage(c, p)) &&
         !progress(project.document, c).resolved,
     )
     const status = [
@@ -45,7 +46,7 @@ export function Outline({
       .filter(Boolean)
       .join(' · ')
     const at = turn.question.toLowerCase().indexOf(phrase)
-    const quote = passages.find((p) => p.passage.quote.toLowerCase().includes(phrase))?.passage.quote
+    const quote = passages.map((p) => draftQuote(p.item, p.passage)).find((q) => q.toLowerCase().includes(phrase))
     if (at < 0 && !status.toLowerCase().includes(phrase) && !quote) return []
     const text = at < 0 && quote ? quote : turn.question
     const start = Math.max(0, text.toLowerCase().indexOf(phrase) - 56)

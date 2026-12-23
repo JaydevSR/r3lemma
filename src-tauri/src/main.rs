@@ -119,6 +119,38 @@ async fn save_conversation(app: AppHandle, input: storage::Submission) -> Result
 }
 
 #[tauri::command]
+async fn delete_record(
+    app: AppHandle,
+    deletion: storage::Deletion,
+) -> Result<Option<Project>, String> {
+    run(app, move |store| store.delete_record(deletion)).await
+}
+
+#[tauri::command]
+async fn save_recovery(
+    app: AppHandle,
+    session: String,
+    drafts: Vec<storage::Unsent>,
+) -> Result<(), String> {
+    run(app, move |s| s.save_recovery(&session, drafts)).await
+}
+#[tauri::command]
+async fn recover_questions(
+    app: AppHandle,
+    session: String,
+    project_id: String,
+    thread_id: String,
+) -> Result<Vec<storage::Unsent>, String> {
+    run(app, move |s| {
+        s.recover_questions(&session, &project_id, &thread_id)
+    })
+    .await
+}
+#[tauri::command]
+async fn forget_recovery(app: AppHandle, id: Option<String>) -> Result<(), String> {
+    run(app, move |s| s.forget_recovery(id)).await
+}
+#[tauri::command]
 async fn list_device_drafts(
     app: AppHandle,
     project_id: String,
@@ -479,6 +511,19 @@ async fn import_project(
 }
 
 #[tauri::command]
+async fn export_section(
+    app: AppHandle,
+    id: String,
+    revision: i64,
+    section: String,
+    destination: String,
+) -> Result<(), String> {
+    run(app, move |s| {
+        s.export_section(id, revision, &section, &destination)
+    })
+    .await
+}
+#[tauri::command]
 async fn finding_handoff(
     app: AppHandle,
     record: storage::Handoff,
@@ -523,6 +568,20 @@ async fn restore_project(
 #[tauri::command]
 async fn record_input(app: AppHandle, id: String, path: String) -> Result<FileVersion, String> {
     run(app, move |store| store.record_input(id, path)).await
+}
+
+#[tauri::command]
+async fn set_attachment_check(
+    app: AppHandle,
+    id: String,
+    item_id: String,
+    alias: String,
+    path: Option<String>,
+) -> Result<(), String> {
+    run(app, move |s| {
+        s.set_attachment_check(id, item_id, alias, path)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -576,12 +635,16 @@ fn main() {
             inspect_display_preset,
             export_display_preset,
             list_device_drafts,
+            save_recovery,
+            recover_questions,
+            forget_recovery,
             keep_device_draft,
             read_device_draft,
             delete_device_drafts,
             read_text_file,
             discussion_position,
             edit_conversation,
+            delete_record,
             preview_turn,
             send_turn,
             prepare_comparison,
@@ -620,11 +683,13 @@ fn main() {
             preview_import,
             import_project,
             finding_handoff,
+            export_section,
             export_project,
             reveal_location,
             backup_project,
             restore_project,
             record_input,
+            set_attachment_check,
             check_inputs,
         ])
         .run(tauri::generate_context!())

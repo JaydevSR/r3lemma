@@ -3,6 +3,10 @@ import type { Omission } from './types'
 const reasons: Record<Omission['reason'], [string, string]> = {
   questionOnly: ['Question alone is on.', 'Turn it off to review context.'],
   excluded: ['Excluded by choice.', 'Check this entry to include it.'],
+  notReattached: [
+    'Only the earlier question and answer are included.',
+    'Use Include in follow-up under that question or select the project source.',
+  ],
   missingReply: ['No saved reply.', 'A complete question and answer are required.'],
   unfinishedReply: ['Reply unfinished.', 'Inspect this attempt before considering a retry.'],
   doesNotFit: ['This exchange does not fit.', 'Remove other context or choose a destination with more room.'],

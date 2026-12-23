@@ -8,6 +8,7 @@ import type { DiscussionHit } from '../ProjectSearch'
 import { progress } from '../decisions'
 import { readable } from '../impact'
 import { kept } from './passages'
+import { draftQuote } from '../passageReview'
 import type { Navigation } from './types'
 
 export function discussionHits(p: Project, history: Simulation[], search: string): DiscussionHit[] {
@@ -123,7 +124,7 @@ export function Resume({
                 <span>
                   <strong>Kept in {passage.item.title}</strong>
                   <small>
-                    <RichText compact>{passage.passage.quote.slice(0, 160)}</RichText>
+                    <RichText compact>{draftQuote(passage.item, passage.passage).slice(0, 160)}</RichText>
                   </small>
                 </span>
                 <ChevronRight aria-hidden />

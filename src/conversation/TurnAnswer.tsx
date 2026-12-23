@@ -102,8 +102,8 @@ export function TurnAnswer({
                     {run.chat.omissions.map((row) => (
                       <div key={row.kind + row.id}>
                         <strong>
-                          {row.kind === 'excerpt' ? 'Excerpt' : 'Exchange'} ·{' '}
-                          {turn.excerpts.find((e) => e.id === row.id)?.title ?? row.id.slice(0, 8)}
+                          {row.kind === 'excerpt' ? 'Excerpt' : row.kind === 'earlierSource' ? 'Earlier source' : 'Exchange'} ·{' '}
+                          {row.title ?? turn.excerpts.find((e) => e.id === row.id)?.title ?? row.id.slice(0, 8)}
                         </strong>
                         <OmissionNote row={row} recorded />
                       </div>

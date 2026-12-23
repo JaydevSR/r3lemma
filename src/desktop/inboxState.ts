@@ -73,6 +73,10 @@ const preferences = deviceSetting<Settings[]>('inbox', [], (raw) => {
   })
 })
 
+export function forgetInbox(id: string) {
+  return preferences.save(preferences.current().filter((row) => row.id !== id))
+}
+
 // A concern key can contain full evidence. Keep only a fingerprint of that
 // exact concern and its reviewed targets. A newer revision is a fresh check.
 export function useInboxState(id: string, initial: Filter | undefined, entries: [string, unknown, unknown?][]) {

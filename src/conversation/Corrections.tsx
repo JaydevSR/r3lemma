@@ -2,13 +2,12 @@ import { RichText } from '../RichText'
 import { useDeferredValue, useState } from 'react'
 import { displayTime } from '../displayTime'
 import { Modal } from '../Dialogs'
-import { locateQuote, readable } from '../impact'
+import { readable } from '../impact'
 import { progress } from '../decisions'
-import { assessment } from '../review'
 import type { Item } from '../model'
 import type { Suggestion } from './types'
 import { labels, type Action } from './ResearchActions'
-import { changeText, keptForAnswer, replaceOnce } from './passages'
+import { changeText, keptForAnswer, passageStatus, replaceOnce } from './passages'
 import { useLocalEdit, type Context } from './useLocalEdit'
 import { CompareConcern, EvidenceComparison } from '../EvidenceComparison'
 
@@ -18,7 +17,14 @@ export function SavedPassages({ c, correct }: { c: Context; correct: (source: It
   return (
     <>
       {passages.map(({ passage, item }) => {
-        const support = assessment(item).inputs.filter((i) => passage.dependencies.includes(i.id))
+        const { wording, location, support, status } = passageStatus(doc, c.navigation.concerns, { item, passage })
+        const incomplete = support.some((s) => {
+          const source = doc.items.find((i) => i.id === s.source)
+          const file = s.fileVersion ? source?.versions?.find((v) => v.id === s.fileVersion) : source?.versions?.[0]
+          if (!file) return !!source?.excerptOrigin && /^Lines \d+–\d+$/.test(source.locator ?? '')
+          const check = c.navigation.fileChecks.get(file.path)
+          return !check || check.state === 'unchecked'
+        })
         const origin = {
           turnId: c.turn.id,
           quote: passage.quote,
@@ -31,19 +37,27 @@ export function SavedPassages({ c, correct }: { c: Context; correct: (source: It
               Kept in {item.title}
             </button>
             <div>
-              <RichText>{passage.quote}</RichText>
+              <RichText>{wording}</RichText>
             </div>
             <small>
-              {locateQuote(item, passage.quote)} ·{' '}
-              {support.length ? 'Confirmed evidence' : 'Text only · support unknown'}
+              {location} · {incomplete && status !== 'Evidence needs review' ? 'File checks incomplete' : status}
             </small>
+            {wording !== passage.quote && (
+              <details>
+                <summary>Original passage</summary>
+                <RichText>{passage.quote}</RichText>
+              </details>
+            )}
             {support.map((s) => {
               const source = doc.items.find((i) => i.id === s.source)
               return (
                 <div key={s.id} className="answer-actions">
                   <button disabled={!source} className="ws-btn" onClick={() => c.navigation.open(s.source, origin)}>
-                    {s.title} {s.locator}
+                    {source?.title ?? s.title} {s.locator}
                   </button>
+                  {source?.excerptOrigin && !source.versions?.length && /^Lines \d+–\d+$/.test(source.locator ?? '') && (
+                    <small>Snapshot only · file not checked</small>
+                  )}
                   {source && (
                     <button className="ws-btn" onClick={() => correct(source)}>
                       Correct a value
@@ -81,12 +95,12 @@ export function Changes({ c }: { c: Pick<Context, 'navigation' | 'prepare' | 'pr
                   <RichText>{t.quote}</RichText>
                 </div>
                 <small>
-                  {locateQuote(t.item, t.quote)} {t.locator} {t.last?.action}
+                  {t.location} {t.locator} {t.last?.action}
                 </small>
               </div>
             ))}
             <details>
-              <summary>Recorded and current input</summary>
+              <summary>{issue.comparison === 'wording' ? 'Compare wording' : 'Recorded and current input'}</summary>
               <CompareConcern
                 project={doc}
                 concern={issue}

@@ -4,9 +4,12 @@ import { regression, actions, find, travel, outline, keys } from './workspace/na
 import { offlineReview } from './workspace/presentation.mjs'
 import { planBatch } from './workspace/plan.mjs'
 import { reviewPaths, pinnedDecision, reviewQueue } from './workspace/decisions.mjs'
+import { sentenceReview } from './workspace/sentences.mjs'
+import { fileEvidence } from './workspace/file-evidence.mjs'
+import { deletion } from './workspace/deletion.mjs'
 import { readingPreview, personal, shelf, layout, presets, portable } from './workspace/preferences.mjs'
 import { insertions, sources, materials, ask, recall, parked, paste, prompts } from './workspace/composer.mjs'
-import { kept, budget, omissions, savedReply } from './workspace/requests.mjs'
+import { kept, budget, omissions, savedReply, recoverQuestion } from './workspace/requests.mjs'
 import {
   evidence,
   recheckEvidence,
@@ -70,6 +73,9 @@ export async function testWorkspace(launch, quit) {
     evidence,
     recheckEvidence,
     reviewPaths,
+    sentenceReview,
+    fileEvidence,
+    deletion,
     reviewQueue,
     pinnedDecision,
     planBatch,
@@ -99,6 +105,7 @@ export async function testWorkspace(launch, quit) {
     offlineReview,
     portable,
     kept,
+    recoverQuestion,
     omissions,
     savedReply,
     assisted,

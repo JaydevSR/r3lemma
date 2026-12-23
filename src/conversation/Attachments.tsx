@@ -135,8 +135,8 @@ export function StoredExcerpt({
             <p>Confirm this as an unverified manual excerpt or remove it and select the original file again.</p>
           ) : (
             <p>
-              This copy is read-only. File access expires when the window closes. Reselect the file to change the
-              passage.
+              This copy is read-only. Reselect the file to change the passage. File access expires at close
+              unless you keep a file check with the evidence.
             </p>
           )}
         </div>

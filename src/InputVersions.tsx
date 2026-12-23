@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { desktop } from './platform/desktop'
+import { graph } from './impact'
 import { useFileChecks } from './useFileChecks'
 import { PathField } from './PathField'
-import { now, uid } from './model'
+import { fileLabel, now, uid } from './model'
 import type { FileVersion, Item, Project } from './model'
 import './input-versions.css'
 
@@ -17,7 +18,7 @@ const labels: Record<State, string> = {
   unverified: 'Unverified',
 }
 const short = (digest: string) => digest.slice(0, 12)
-const describe = (v: FileVersion) => `${v.path} · SHA-256 ${v.sha256}`
+const describe = (v: FileVersion) => `${fileLabel(v.path)} · SHA-256 ${v.sha256}`
 const when = (value: string) =>
   value
     ? new Date(value).toLocaleString(undefined, {
@@ -98,6 +99,22 @@ export function InputVersions({ project, item, edit }: { project: Project; item:
     }
   }
 
+  async function attachmentCheck(v: FileVersion, reconnect: boolean) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const local = reconnect ? await desktop.chooseInput() : null
+      if (!mounted.current || (reconnect && !local)) return
+      await desktop.setAttachmentCheck(project.id, item.id, v.path, local)
+      window.dispatchEvent(new Event('check-inputs'))
+    } catch (reason) {
+      if (mounted.current) setError(message(reason))
+    } finally {
+      if (mounted.current) setBusy(false)
+    }
+  }
+
   function chooseVersion(input: Item, v: FileVersion, previous?: FileVersion) {
     edit(
       (node) => {
@@ -118,7 +135,7 @@ export function InputVersions({ project, item, edit }: { project: Project; item:
     return (
       <>
         <small>
-          {v.path} · {v.size} bytes · modified {when(v.modified)} · recorded {when(v.recorded)}
+          {fileLabel(v.path)} · {v.size} bytes · modified {when(v.modified)} · recorded {when(v.recorded)}
         </small>
         <small>
           SHA-256 <code title={v.sha256}>{short(v.sha256)}</code> ·{' '}
@@ -146,7 +163,35 @@ export function InputVersions({ project, item, edit }: { project: Project; item:
           )}
           <p>Only identifiers and file details were recorded. Historical file contents are unavailable.</p>
         </details>
-        {s === 'unverified' && <small>Not checked on this computer. Record the file again here to check it.</small>}
+        {v.path.startsWith('attached/') ? (
+          finding ? (
+            <small>Manage checks for this attachment on the Data item.</small>
+          ) : !checking && (
+            <div className="dialog-stack">
+              {(s === 'unverified' || s === 'unavailable') && (
+                <>
+                  <small>
+                    Choose the original file to check it against the saved checksum. Only this device remembers
+                    the path. The excerpt stays unchanged.
+                  </small>
+                  <button type="button" className="ins-text" disabled={busy} onClick={() => attachmentCheck(v, true)}>
+                    Reconnect file
+                  </button>
+                </>
+              )}
+              {s !== 'unverified' && (
+                <>
+                  <small>Stopping checks forgets this attachment’s local path and keeps the excerpt and checksum.</small>
+                  <button type="button" className="ins-text" disabled={busy} onClick={() => attachmentCheck(v, false)}>
+                    Stop checking this file
+                  </button>
+                </>
+              )}
+            </div>
+          )
+        ) : s === 'unverified' && (
+          <small>Not checked on this computer. Record the file again here to check it.</small>
+        )}
       </>
     )
   }
@@ -227,7 +272,7 @@ export function InputVersions({ project, item, edit }: { project: Project; item:
                       key={v.id}
                       onClick={() => chooseVersion(input, v, version)}
                     >
-                      Use {short(v.sha256)} · {when(v.recorded)} · {v.path}
+                      Use {short(v.sha256)} · {when(v.recorded)} · {fileLabel(v.path)}
                     </button>
                   ))}
                 </details>
@@ -240,6 +285,13 @@ export function InputVersions({ project, item, edit }: { project: Project; item:
     )
   }
 
+  const uses = new Map<string, Set<string>>()
+  for (const { source, target, pin } of graph(project)) {
+    if (source !== item.id || !pin) continue
+    const targets = uses.get(pin.versionId) ?? new Set<string>()
+    targets.add(target)
+    uses.set(pin.versionId, targets)
+  }
   return (
     <section className="ins-block iv" aria-label="File versions">
       <div className="ins-between">
@@ -248,14 +300,12 @@ export function InputVersions({ project, item, edit }: { project: Project; item:
       </div>
       {!versions.length && (
         <p className="ins-muted">
-          Text description only · unverified. Record a file to trace the exact version a finding used.
+          Text description only · unverified. Record a version to check the file behind a passage or finding.
         </p>
       )}
       {[...versions].reverse().map((v) => {
         const s = state(v)
-        const users = project.items.filter((n) =>
-          n.inputVersions?.some((p) => p.itemId === item.id && p.versionId === v.id),
-        )
+        const users = project.items.filter((n) => uses.get(v.id)?.has(n.id))
         return (
           <article key={v.id} className="iv-version" data-state={s} aria-label={'Version ' + short(v.sha256)}>
             <div className="ins-between">

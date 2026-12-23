@@ -2,7 +2,7 @@ import type { ReadingLine } from './readingPosition'
 import { uid } from '../model'
 import type { Anchor } from './quote'
 import type { Visit, VisitLog } from '../desktop/history'
-import type { Project as DesktopProject } from '../platform/desktop'
+import type { DeleteTarget, Project as DesktopProject } from '../platform/desktop'
 import type { Activity } from '../Simulation'
 import type { Concern } from '../impact'
 import type { WorkScope } from '../platform/desktop'
@@ -59,6 +59,7 @@ export type Navigation = {
   runs: (runId?: string, taskId?: string) => void
   inbox: (key: string) => void
   concerns: Concern[]
+  fileChecks: import('../impact').Files
 }
 export type Material = Excerpt & { revision: string | null; body?: string }
 export type Suggestion = {
@@ -81,8 +82,9 @@ export type ConversationRecord = {
 }
 export type Omission = {
   id: string
-  kind: 'excerpt' | 'exchange'
-  reason: 'questionOnly' | 'excluded' | 'missingReply' | 'unfinishedReply' | 'doesNotFit' | 'afterLimit'
+  kind: 'excerpt' | 'exchange' | 'earlierSource'
+  title?: string
+  reason: 'questionOnly' | 'excluded' | 'missingReply' | 'unfinishedReply' | 'doesNotFit' | 'afterLimit' | 'notReattached'
   bytes: number | null
   remaining: number | null
   attempt: string | null
@@ -135,6 +137,7 @@ export type ComparisonDraft = {
 }
 export type Draft = Scope & {
   id: string
+  watch?: string[]
   question: string
   excerpts: Excerpt[]
   fork?: Fork
@@ -166,6 +169,9 @@ export function hasDraft(draft: Draft) {
 
 // Drafts stay in this window. A project ID and thread ID both matter after restore.
 export class ConversationMemory {
+  // File picker grants expire with this window. A retained file check is
+  // created only as part of saving the matching Data item.
+  evidenceFiles = new Map<string, { binding: FileBinding; watch: boolean }>()
   drafts = new Map<string, Draft>()
   parked = new Map<string, Parked>()
   discussionLabels = new Map<string, string>()
@@ -190,6 +196,7 @@ export type ResumeTarget =
   | { project: string; run: string }
   | { project: string; visit: Visit }
 export type Session = {
+  remove: (target: DeleteTarget) => void
   resume?: ResumeTarget
   arrived: () => void
   draftsChanged: () => void

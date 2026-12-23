@@ -9,6 +9,7 @@ import {
   Cable,
   Copy,
   TextCursorInput,
+  Trash2,
   BookOpen,
   NotebookPen,
   FolderPlus,
@@ -55,6 +56,7 @@ import { Prompts, type PromptSelection } from './Prompts'
 import { promptList, templates, slashEnabled } from './templates'
 import { ParkedDrafts } from './ParkedDrafts'
 import { useDeviceDrafts } from './deviceDrafts'
+import { Recovery, updateRecovery, useRecoverySetting } from './Recovery'
 import {
   PasteChoice,
   bytes,
@@ -239,7 +241,7 @@ export function Conversation({ project, session, history = [], navigation, block
       window.clearTimeout(timer)
       stopReading()
       list.removeEventListener('scroll', moved)
-      if (dirty) persist()
+      if (dirty && memory.scroll.has(key)) persist()
     }
   }, [key, readable])
   const ready = !blocked && !saving
@@ -512,6 +514,10 @@ export function Conversation({ project, session, history = [], navigation, block
     return () => window.removeEventListener('keydown', stop)
   }, [activity, working, turns, blocked])
   const unsaved = hasDraft(draft)
+  const recovering = useRecoverySetting()
+  useEffect(() => {
+    if (recovering) updateRecovery(memory, warn)
+  }, [recovering, memory, key, draft.question, draft.id])
   const scopeLabel = fork
     ? (discussion ? 'Side discussion ' + (threads.indexOf(discussion) + 1) : 'Unsent branch') +
       ' · ' +
@@ -696,7 +702,12 @@ export function Conversation({ project, session, history = [], navigation, block
   function saved(next: Project, turnId: string, action: 'clear' | 'keep' | 'compare' = 'clear') {
     // A comparison keeps the original grants until the second review ends.
     if (action === 'clear' && !retrying) releasePassages(draft.pdfs)
-    const target = next.journal.turns.find((t) => t.id === turnId)!.threadId
+    const savedTurn = next.journal.turns.find((t) => t.id === turnId)!
+    const target = savedTurn.threadId
+    for (const binding of draft.files ?? []) {
+      if (savedTurn.excerpts.some((e) => e.id === binding.id))
+        memory.evidenceFiles.set(next.id + '/' + binding.id, { binding, watch: !!draft.watch?.includes(binding.id) })
+    }
     for (const entry of alternatives) {
       if (entry.key !== next.id + '/' + target)
         memory.parked.set(entry.id, {
@@ -1012,6 +1023,17 @@ export function Conversation({ project, session, history = [], navigation, block
           <button className="ws-icon" aria-label="Show folder" title="Show folder" onClick={() => show('folder')}>
             <FolderOpen />
           </button>
+          {discussion && (
+            <button
+              className="ws-icon"
+              aria-label="Delete discussion"
+              title="Delete discussion"
+              disabled={!ready || !!retrying}
+              onClick={() => session.remove({ kind: 'discussion', id: discussion.id })}
+            >
+              <Trash2 />
+            </button>
+          )}
           {navigation && threads.length > 0 && (
             <Resume project={project} history={history} navigation={navigation} />
           )}
@@ -1284,6 +1306,15 @@ export function Conversation({ project, session, history = [], navigation, block
             </div>
           )}
           {error && !dialog && <p role="alert">{error}</p>}
+          {recovering && !retrying && !draft.fork && (
+            <Recovery key={key} projectId={pid} threadId={thread} occupied={unsaved || !ready}
+              restore={(question) => {
+                patch({ question })
+                announce('Question text restored. Check attachments and destination before sending.')
+                composer.current?.focus()
+              }}
+            />
+          )}
           {inspecting && !dialog && <small role="status">Inspecting local files…</small>}
           {notice && (
             <p className="conversation-note" role="status">
@@ -1799,6 +1830,7 @@ export function Conversation({ project, session, history = [], navigation, block
           attach={(picked) => {
             if (!ready || retrying || memory.drafts.get(key) !== draft) return
             patch({
+              watch: [...(draft.watch ?? []), ...picked.filter((p) => p.watch).map((p) => p.binding.id)],
               excerpts: [...draft.excerpts, ...picked.map((p) => p.excerpt)],
               files: [...(draft.files ?? []), ...picked.map((p) => p.binding)],
               excluded: [...(draft.excluded ?? []), ...picked.filter((p) => !p.share).map((p) => p.excerpt.id)],

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { uid, type Project } from './model'
 import { desktop } from './platform/desktop'
-import { concerns, type Concern } from './impact'
+import { comparisonFiles, concerns, type Concern } from './impact'
 import { decisionContext } from './decisions'
 
 // Desktop exposes the optimistic document while the write and any retry are in
@@ -69,15 +69,8 @@ export function useReviewSave(
 export async function currentComparison(project: Project, concern: Concern) {
   const snapshot = await desktop.open(project.id)
   const document = snapshot.document
-  const paths = new Set<string>()
-  const source = document.items.find((i) => i.id === concern.source)
-  for (const path of concern.paths) {
-    const pin = path.steps?.[0]?.pin
-    if (!pin) continue
-    const version = source?.versions?.find((v) => v.id === pin.versionId)
-    if (version && version.sha256 === concern.before) paths.add(version.path)
-  }
-  const states = paths.size ? await desktop.checkInputs(project.id, [...paths]) : []
+  const paths = comparisonFiles(document, concern)
+  const states = paths.length ? await desktop.checkInputs(project.id, paths) : []
   const current = concerns(document, new Map(states.map((s) => [s.path, s]))).find((c) => c.key === concern.key)
   return !!current && decisionContext(document, current) === decisionContext(project, concern)
 }

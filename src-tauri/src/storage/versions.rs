@@ -1,5 +1,6 @@
 use super::records::now;
 use super::*;
+use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use std::fs::File;
 use std::process::{Command, Stdio};
@@ -155,7 +156,127 @@ fn git_revision(file: &Path, sha256: &str) -> Option<String> {
     (ok && committed.ok()? == sha256).then_some(head)
 }
 
+fn ensure_attachments(db: &Connection, schema: &str) -> Result<(), String> {
+    db.execute_batch(&format!(
+        "CREATE TABLE IF NOT EXISTS {schema}.attached_inputs (
+            project_id TEXT NOT NULL, item_id TEXT NOT NULL, alias TEXT NOT NULL, path TEXT NOT NULL,
+            PRIMARY KEY (project_id, alias)
+        ) STRICT;"
+    ))
+    .map_err(registry_error)
+}
+
 impl Storage {
+    // A restore retains only the original checksum and opaque file alias.
+    // Reconnecting must never change that baseline or grant another project access.
+    pub fn set_attachment_check(
+        &self,
+        id: String,
+        item_id: String,
+        alias: String,
+        path: Option<String>,
+    ) -> Result<(), String> {
+        self.transaction(id, |db, project| {
+            if !alias.starts_with("attached/")
+                || !project.document.items.iter().any(|i| {
+                    i.id == item_id
+                        && i.kind == "Data"
+                        && i.extra.get("versions")
+                            .and_then(|v| v.as_array())
+                            .is_some_and(|versions| versions.iter().any(|v| v["path"] == alias))
+                })
+            {
+                return Err("Open the saved Data item and choose its attachment again.".into());
+            }
+            ensure_attachments(db, "registry")?;
+            db.execute(
+                "DELETE FROM registry.attached_inputs WHERE project_id=?1 AND item_id=?2 AND alias=?3",
+                params![project.document.id, item_id, alias],
+            ).map_err(registry_error)?;
+            if let Some(local) = path {
+                let file = Path::new(&local);
+                if !selections::regular(file)?.is_file() {
+                    return Err("Choose a regular file.".into());
+                }
+                backup::regular_file(file)?;
+                db.execute(
+                    "INSERT INTO registry.attached_inputs(project_id,item_id,alias,path) VALUES (?1,?2,?3,?4)",
+                    params![project.document.id, item_id, alias, local],
+                ).map_err(registry_error)?;
+            }
+            Ok(((), false))
+        }).map(|_| ())
+    }
+
+    // Retain a selected file only when the researcher opts in while keeping
+    // the excerpt. Persist the grant in the same commit as the Data item.
+    // The local path and picker token never enter the document or journal.
+    pub(super) fn track_excerpt(
+        &self,
+        db: &Connection,
+        project: &Project,
+        doc: &mut Document,
+        binding: &selections::Binding,
+    ) -> Result<(), String> {
+        let invalid = "Review the selected file and source before keeping it.";
+        let item = doc
+            .items
+            .iter_mut()
+            .find(|i| {
+                i.kind == "Data"
+                    && i.extra
+                        .get("excerptOrigin")
+                        .is_some_and(|o| o["excerptId"] == binding.id)
+                    && !project.document.items.iter().any(|old| old.id == i.id)
+            })
+            .ok_or(invalid)?;
+        let excerpt = project
+            .journal
+            .turns
+            .iter()
+            .find(|t| item.extra["excerptOrigin"]["turnId"] == t.id)
+            .and_then(|t| t.excerpts.iter().find(|e| e.id == binding.id))
+            .ok_or(invalid)?;
+        if item.summary != excerpt.text
+            || item.title != excerpt.title
+            || item.extra.get("locator").and_then(|v| v.as_str()) != Some(excerpt.locator.as_str())
+            || item.extra.contains_key("versions")
+        {
+            return Err(invalid.into());
+        }
+        self.check_selection(binding, excerpt)
+            .map_err(|e| format!("{e} To keep just the snapshot, turn off file checks."))?;
+        let file = self
+            .selections
+            .lock()
+            .map_err(|_| invalid)?
+            .get(&binding.token)
+            .ok_or(invalid)?
+            .path
+            .clone();
+        let meta = selections::regular(&file)?;
+        let version = Uuid::new_v4().to_string();
+        let alias = format!("attached/{version}/{}", excerpt.title);
+        ensure_attachments(db, "registry")?;
+        db.execute(
+            "INSERT INTO registry.attached_inputs(project_id,item_id,alias,path) VALUES (?1,?2,?3,?4)",
+            params![project.document.id, item.id, alias, file.to_str().ok_or(invalid)?],
+        ).map_err(registry_error)?;
+        let modified = meta
+            .modified()
+            .ok()
+            .and_then(|t| OffsetDateTime::from(t).format(&Rfc3339).ok())
+            .unwrap_or_default();
+        item.extra.insert(
+            "versions".into(),
+            serde_json::json!([{
+                "id": version, "path": alias, "sha256": binding.digest,
+                "size": meta.len(), "recorded": now(), "modified": modified
+            }]),
+        );
+        Ok(())
+    }
+
     // External paths are opened automatically only after the researcher chose them
     // here. The list stays on this computer and is never imported or exported.
     fn approvals(&self) -> Result<Connection, String> {
@@ -221,6 +342,10 @@ impl Storage {
     pub fn check_inputs(&self, id: String, paths: Vec<String>) -> Result<Vec<FileState>, String> {
         let db = self.approvals()?;
         let folder = PathBuf::from(lookup(&db, &id)?.folder);
+        ensure_attachments(&db, "main")?;
+        let mut attached = db
+            .prepare("SELECT path FROM attached_inputs WHERE project_id=?1 AND alias=?2")
+            .map_err(registry_error)?;
         let mut approved = db
             .prepare("SELECT 1 FROM approved_inputs WHERE project_id = ?1 AND path = ?2")
             .map_err(registry_error)?;
@@ -228,6 +353,22 @@ impl Storage {
         for path in paths {
             let file = match managed(&folder, &path) {
                 Some(file) => contained(&folder, &file),
+                None if path.starts_with("attached/") => {
+                    let Some(local) = attached
+                        .query_row(params![id, path], |r| r.get::<_, String>(0))
+                        .optional()
+                        .map_err(registry_error)?
+                    else {
+                        states.push(FileState {
+                            path,
+                            sha256: None,
+                            state: "unchecked",
+                        });
+                        continue;
+                    };
+                    let local = PathBuf::from(local);
+                    selections::regular(&local).ok().map(|_| local)
+                }
                 None if approved.exists(params![id, path]).map_err(registry_error)? => {
                     Some(PathBuf::from(&path))
                 }
@@ -241,7 +382,13 @@ impl Storage {
                 }
             };
             let sha256 = file
-                .and_then(|file| hash(&file, path.starts_with("managed/")).ok())
+                .and_then(|file| {
+                    hash(
+                        &file,
+                        path.starts_with("managed/") || path.starts_with("attached/"),
+                    )
+                    .ok()
+                })
                 .map(|(sha256, _)| sha256);
             let state = if sha256.is_some() {
                 "present"

@@ -21,6 +21,7 @@ import {
   Plus,
   Send,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react'
 import { depths, entry, newItem, now, statuses, uid } from './model'
@@ -41,6 +42,7 @@ type Props = {
   item: Item
   update: Update
   onClose: () => void
+  onDelete?: () => void
   askDiscard?: (proceed: () => void) => void
   onOpen: (id: string) => void
   onRework?: () => void
@@ -52,6 +54,7 @@ type Props = {
   failure?: ReactNode
   message?: ReactNode
   requireRootQuestion?: boolean
+  projectLabel?: string
   onLink: () => void
   onAddChild: () => void
 }
@@ -220,6 +223,7 @@ export function Inspector({
   item,
   update,
   onClose,
+  onDelete,
   askDiscard,
   onOpen,
   onRework,
@@ -231,6 +235,7 @@ export function Inspector({
   failure,
   message,
   requireRootQuestion = false,
+  projectLabel = project.title,
   onLink,
   onAddChild,
 }: Props) {
@@ -253,6 +258,7 @@ export function Inspector({
   const targets = new Map(item.comments.map((c) => [c.id, currentTarget(project, item, c)]))
   const { content, visit, capture, pointer, focusLine } = useInspectorPosition(tab, !!panel)
   const requiredQuestion = requireRootQuestion && item.kind === 'Section' && !item.parentId
+  const displayTitle = requiredQuestion ? projectLabel : item.title
   const parent = project.items.find((n) => n.id === item.parentId)
   const ancestors: Item[] = []
   for (let a = parent; a && !ancestors.includes(a); a = project.items.find((n) => n.id === a?.parentId))
@@ -1255,7 +1261,7 @@ export function Inspector({
         ref={modal}
         role="dialog"
         aria-modal="true"
-        aria-label={item.title}
+        aria-label={displayTitle}
         tabIndex={-1}
         onKeyDown={(e) => {
           if (document.querySelector('dialog[open]') || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
@@ -1279,8 +1285,8 @@ export function Inspector({
             <div className="ins-path">
               <FileText size={15} />
               <span>
-                {ancestors.map((n) => n.title).join(' › ') ||
-                  (item.kind === 'Section' ? 'Project root' : project.title)}
+                {ancestors.map((n) => n.parentId ? n.title : projectLabel).join(' › ') ||
+                  (item.kind === 'Section' ? 'Project root' : projectLabel)}
               </span>
               <ChevronRight size={13} />
               {label}
@@ -1306,10 +1312,10 @@ export function Inspector({
           </div>
           <div className="ins-head">
             <div className="ins-title">
-              <h2 title={item.title}>
-                <RichText compact>{item.title}</RichText>
+              <h2 title={displayTitle}>
+                <RichText compact>{displayTitle}</RichText>
               </h2>
-              {annotate('Title', item.title, { field: 'title' })}
+              {displayTitle === item.title && annotate('Title', item.title, { field: 'title' })}
             </div>
             <div className="ins-meta">
               <label className="ins-status">
@@ -1350,6 +1356,17 @@ export function Inspector({
                   }}
                 >
                   <GitBranch size={14} /> Add subsection
+                </button>
+              )}
+              {onDelete && (
+                <button
+                  className="ins-icon"
+                  aria-label="Delete item"
+                  title="Delete item"
+                  disabled={dirty || pending}
+                  onClick={onDelete}
+                >
+                  <Trash2 size={15} />
                 </button>
               )}
             </div>

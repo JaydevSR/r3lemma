@@ -10,6 +10,7 @@ export type Dependency = {
   recorded: string
   locator: string
   quote: string
+  fileVersion?: string
   link?: Link
 }
 export type Assessment = { claim: string; assumptions: string; limits: string; inputs: Dependency[] }
@@ -37,6 +38,11 @@ export function material(i: Item) {
 export function revision(i: Item) {
   return JSON.stringify(material(i))
 }
+// A label change alone does not alter a measurement. Keep the original label
+// in this comparison so an existing decision stays valid after a rename.
+export function evidenceRevision(i: Item, d: Dependency) {
+  return revision(i.kind === 'Data' ? { ...i, title: d.title } : i)
+}
 export function recommended(link: Link, target: string) {
   if (['Supports', 'Reported in'].includes(link.label)) return link.to === target
   return (
@@ -53,6 +59,7 @@ export function dependency(source: Item, locator: string, quote: string, link?: 
     recorded: revision(source),
     locator,
     quote,
+    fileVersion: source.versions?.at(-1)?.id,
     link: link && { ...link },
   }
 }

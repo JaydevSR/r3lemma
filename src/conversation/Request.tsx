@@ -257,7 +257,7 @@ export function Request({
                       {preview.omitted.map((id, i) => {
                         const row = preview.record.omissions?.[i]
                         const excerpt = row?.kind !== 'exchange' && draft.excerpts.find((e) => e.id === id)
-                        const turn = row?.kind !== 'excerpt' && available.find((t) => t.id === id)
+                        const turn = row?.kind === 'exchange' && available.find((t) => t.id === id)
                         return (
                           <div
                             key={(row?.kind ?? '') + id}
@@ -265,7 +265,11 @@ export function Request({
                             data-reason={row?.reason}
                             data-id={id}
                           >
-                            <button
+                            {row?.kind === 'earlierSource' ? (
+                              <strong tabIndex={-1} id={i === 0 ? 'first-omission' : undefined}>
+                                Earlier source · {row.title}
+                              </strong>
+                            ) : <button
                               type="button"
                               id={i === 0 ? 'first-omission' : undefined}
                               className="request-link"
@@ -277,7 +281,7 @@ export function Request({
                                   ? 'Earlier exchange · ' + turn.question.slice(0, 100)
                                   : 'Review context'}
                               {draft.onlyQuestion ? ' · Question alone' : ''}
-                            </button>
+                            </button>}
                             <OmissionNote row={row} />
                             {inspect && row?.attempt && row.reason === 'unfinishedReply' && (
                               <button type="button" className="request-link" onClick={() => inspect(row.attempt!)}>
@@ -359,8 +363,8 @@ export function Request({
                           {!!available.length && (
                             <>
                               <p>
-                                Only complete exchanges that fit are sent, newest first. Prior messages may still
-                                quote a removed source.
+                                History includes question and answer text only. Attach earlier sources again to
+                                include them. Newer exchanges take priority. Messages may quote a removed source.
                               </p>
                               {available.map((t) => include(t.id, t.question.slice(0, 120), 'exchange'))}
                             </>

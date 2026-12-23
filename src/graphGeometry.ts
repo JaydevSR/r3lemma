@@ -1,4 +1,27 @@
-import type { Item, Link } from './model'
+import type { Item, Link, Project } from './model'
+import { graph } from './impact'
+
+// Draw confirmed evidence even when nobody created a general project link.
+// Derived edges are view-only. They never add sources to a model request.
+export function knowledgeLinks(project: Project): Link[] {
+  const links = [...project.links]
+  const present = new Set(project.items.map((item) => item.id))
+  const recorded = new Map(links.map((link) => [link.id, link]))
+  for (const { source, target, dependency, pin } of graph(project)) {
+    if (!present.has(source)) continue
+    const origin = dependency?.link
+    const link = origin && recorded.get(origin.id)
+    if (origin && link && link.from === origin.from && link.to === origin.to) continue
+    links.push({
+      from: source,
+      to: target,
+      id: JSON.stringify(['evidence', target, dependency?.id, pin?.versionId]),
+      label: dependency ? 'Evidence' : 'Pinned input',
+      locator: dependency?.locator,
+    })
+  }
+  return links
+}
 
 export type Point = { x: number; y: number }
 

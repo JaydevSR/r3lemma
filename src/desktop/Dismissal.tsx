@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Modal } from '../Dialogs'
+import { clearWindowRecovery } from '../conversation/Recovery'
 
 type Confirmation = {
   title: string
@@ -28,12 +29,40 @@ export function useDismissal(installing: { current: boolean }) {
   }
   useEffect(() => {
     const win = getCurrentWindow()
+    function finish() {
+      const cleanup = clearWindowRecovery()
+      if (!cleanup) return false
+      pending.current = true
+      document.body.inert = true
+      cleanup.then(
+        () => {
+          document.body.inert = false
+          pending.current = false
+          if (!writing()) void win.destroy()
+          else request('busy')
+        },
+        () => {
+          document.body.inert = false
+          pending.current = false
+          request({
+            title: 'Recovery copy still on this device',
+            detail: 'The recovery copy could not be removed. You can try closing again or leave the copy for later.',
+            action: 'Close and keep copy',
+            accept: () => { if (!writing()) void win.destroy() },
+          })
+        },
+      )
+      return true
+    }
     const off = win.onCloseRequested((event) => {
       if (installing.current || document.body.classList.contains('presenting')) {
         event.preventDefault()
         return
       }
-      if (!pending.current && !writing() && !unsaved()) return
+      if (!pending.current && !writing() && !unsaved()) {
+        if (finish()) event.preventDefault()
+        return
+      }
       event.preventDefault()
       if (writing()) request('busy')
       else
@@ -44,7 +73,7 @@ export function useDismissal(installing: { current: boolean }) {
           action: 'Discard and close',
           accept: () => {
             if (writing()) request('busy')
-            else void win.destroy()
+            else if (!finish()) void win.destroy()
           },
         })
     })

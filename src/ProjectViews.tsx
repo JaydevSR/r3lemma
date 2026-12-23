@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CircleDashed, Layers, ListChecks, Pencil, Search } from 'lucide-react'
 import { readLine } from './conversation/readingPosition'
 import { Conversation } from './conversation/Conversation'
@@ -9,6 +9,7 @@ import type { Jump, Session } from './conversation/types'
 import { RichText } from './RichText'
 import { sourceText } from './sourceRange'
 import { readPassage } from './conversation/quote'
+import { draftQuote } from './passageReview'
 import type { Project as Snapshot } from './platform/desktop'
 import { Tree } from './Tree'
 import { ViewTabs } from './ViewTabs'
@@ -28,6 +29,7 @@ import { AssessmentEditor } from './Assessment'
 import { ResultEvidence } from './ResultEvidence'
 import { marked, root } from './workspace'
 import { HandoffPanel } from './HandoffPanel'
+import { Manuscript } from './Manuscript'
 import { SecondOpinion } from './SecondOpinion'
 import { CompareAnswers } from './conversation/CompareAnswers'
 import { ReviewChecklists } from './desktop/ReviewChecklists'
@@ -86,6 +88,12 @@ export function ProjectViews({
 }: Props) {
   const impact = useImpact(project)
   const top = root(project)
+  // The local conversation title can contain private text. Keep the saved
+  // document and exports neutral until the researcher renames the project.
+  const projectLabel = project.title === snapshot.document.title ? snapshot.title : project.title
+  const tree = useMemo(() => projectLabel === top.title ? project : {
+    items: project.items.map((item) => item === top ? { ...top, title: projectLabel } : item),
+  }, [project, top, projectLabel])
   const count = marked(project).length
   const latest = activity.latest?.projectId === project.id ? activity.latest : undefined
   const alert =
@@ -423,6 +431,7 @@ export function ProjectViews({
               review,
               runs,
               concerns: impact.list,
+              fileChecks: impact.files,
               inbox: (key) => {
                 remember(key)
                 showInbox(true)
@@ -448,7 +457,7 @@ export function ProjectViews({
             </div>
             <Topics project={snapshot} session={session} blocked={blocked || pending} open={openMatch} go={go} />
             <Tree
-              project={project}
+              project={tree}
               selected={section}
               onSelect={selectSection}
               onOpen={open}
@@ -475,6 +484,7 @@ export function ProjectViews({
       </div>
       {inbox && !dialog && !item && (
         <ReviewInbox
+          projectLabel={projectLabel}
           {...reviewPosition}
           memory={inboxMemory.current}
           start={checklistReturn}
@@ -495,6 +505,7 @@ export function ProjectViews({
           }}
           runs={runs}
           refresh={impact.refresh}
+          fileCoverage={impact.coverage}
           pending={pending || impact.checking}
           update={update}
           list={impact.list}
@@ -506,6 +517,7 @@ export function ProjectViews({
       )}
       {item && (
         <Inspector
+          projectLabel={projectLabel}
           key={item.id}
           project={project}
           item={item}
@@ -516,13 +528,16 @@ export function ProjectViews({
           onRuns={runs}
           sourceEvidence={(follow) => (
             <>
+              {item.kind === 'Section' && item.summary.trim() && (
+                <Manuscript key={revision} item={item} projectId={project.id} revision={revision} pending={pending} />
+              )}
               {item.passages?.length || item.kind === 'Result' ? (
                 <Timeline item={item} project={snapshot} go={go} />
               ) : null}
-              {item.passages?.map((p) => (
+              {item.passages?.filter((p) => draftQuote(item, p)).map((p) => (
                 <div key={p.id} className="kept">
                   <div>
-                    <RichText>{p.quote}</RichText>
+                    <RichText>{draftQuote(item, p)}</RichText>
                   </div>
                   {snapshot.journal.turns.some((t) => t.id === p.turnId) ? (
                     <button
@@ -594,6 +609,7 @@ export function ProjectViews({
           onRework={() => review({ kind: 'rework', itemId: item.id })}
           onOpen={open}
           onClose={dismiss}
+          onDelete={item.id === top.id ? undefined : () => session.remove({ kind: 'item', id: item.id })}
           onAddChild={() => add(item.id)}
           onLink={() => setDialog({ mode: 'link', id: item.id })}
         />

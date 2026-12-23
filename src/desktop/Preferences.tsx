@@ -61,7 +61,7 @@ export function useProjectsPane(report: (message: string) => void) {
   const change = (width: number) => report(updateDisplay({ pane: width }))
   const metric = useRef<HTMLSpanElement>(null)
   const [contentWidth, measure] = useState(640)
-  const drag = useRef<{ id: number } | null>(null)
+  const drag = useRef<{ id: number; width?: number } | null>(null)
   const [resizing, setResizing] = useState(false)
   const narrow = windowWidth <= contentWidth + 220
   const maxWidth = Math.max(minWidth, Math.min(480, windowWidth - contentWidth))
@@ -155,7 +155,10 @@ export function useProjectsPane(report: (message: string) => void) {
         setResizing(true)
       }}
       onPointerMove={(e) => {
-        if (drag.current?.id === e.pointerId) adjust(clamp(e.clientX, maxWidth))
+        if (drag.current?.id === e.pointerId) {
+          drag.current.width = clamp(e.clientX, maxWidth)
+          adjust(drag.current.width)
+        }
       }}
       onPointerCancel={() => {
         drag.current = null
@@ -163,7 +166,7 @@ export function useProjectsPane(report: (message: string) => void) {
         setResizing(false)
       }}
       onLostPointerCapture={() => {
-        if (drag.current && live !== undefined) change(live)
+        if (drag.current?.width !== undefined) change(drag.current.width)
         adjust(undefined)
         drag.current = null
         setResizing(false)

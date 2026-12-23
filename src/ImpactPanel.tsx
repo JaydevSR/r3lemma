@@ -4,22 +4,25 @@ import { ArrowRight, ArrowUpRight, GitBranch } from 'lucide-react'
 import { useFileChecks } from './useFileChecks'
 import { Decisions, type InboxActions } from './DecisionPanel'
 import { progress } from './decisions'
-import { comparisonIdentity, concerns, graph, locateQuote, type Concern, type Edge } from './impact'
+import { comparisonIdentity, concerns, fileEvidence, graph, type Concern, type Edge } from './impact'
 import { CompareConcern } from './EvidenceComparison'
 import { assessment } from './review'
 import { displayTime } from './displayTime'
-import type { Project } from './model'
+import { fileLabel, type Project } from './model'
 import type { ReviewProps } from './Assessment'
 
 export function useImpact(project: Project) {
-  const versions = project.items
-    .flatMap((i) => i.inputVersions ?? [])
-    .flatMap(
-      (pin) => project.items.find((i) => i.id === pin.itemId)?.versions?.find((v) => v.id === pin.versionId) ?? [],
-    )
+  const { versions, snapshots } = useMemo(() => fileEvidence(project), [project])
   const { files, refresh, checking, error } = useFileChecks(project.id, versions)
   const list = useMemo(() => concerns(project, files), [project, files])
-  return { list, files, refresh, checking, error }
+  const unchecked = versions.some((v) => files.get(v.path)?.state === 'unchecked')
+  const coverage = [
+    checking && 'Checking files…',
+    error && 'File checks failed.',
+    unchecked && 'Some files are unverified on this device.',
+    snapshots && 'Some sources are snapshots only. Record a version on the Data item to check the file.',
+  ].filter(Boolean).join(' ')
+  return { list, files, refresh, checking, error, coverage }
 }
 // Stored only in the open project's navigation trail. Raw concern keys can
 // include private evidence and never belong in a device preference.
@@ -48,7 +51,7 @@ function Step({ edge, project }: { edge: Edge; project: Project }) {
         <small title={file?.sha256}>
           Pinned input ·{' '}
           {file
-            ? [file.path, file.revision || displayTime(file.recorded)].join(' · ')
+            ? [fileLabel(file.path), file.revision || displayTime(file.recorded)].join(' · ')
             : 'Recorded version unavailable'}
         </small>
       )}
@@ -118,7 +121,7 @@ export function Routes({
   if (!target) return <p role="status">No affected material is available.</p>
   const path = target.paths[route] ?? target.paths[0]
   const { item } = target
-  const passage = path.quote || assessment(item).claim || item.summary || item.objective
+  const passage = target.quote || assessment(item).claim || item.summary || item.objective
   const objection = history.find((h) => h.record.action === 'Objection')?.record
   return (
     <div className="review-stack review-route ws-disclosure">
@@ -220,7 +223,9 @@ export function Routes({
       <div className="affected-passage">
         <strong>
           {[
-            path.quote ? 'Quoted passage' : item.kind === 'Result' ? 'Current claim' : 'Current wording',
+            target.location === 'Original quote no longer found'
+              ? 'Current section'
+              : path.quote ? 'Current passage' : item.kind === 'Result' ? 'Current claim' : 'Current wording',
             path.locator,
           ]
             .filter(Boolean)
@@ -233,9 +238,15 @@ export function Routes({
           </blockquote>
         </div>
         {path.quote && (
-          <small className={locateQuote(item, path.quote) === 'Exact quote' ? '' : 'review-caution'}>
-            {locateQuote(item, path.quote)}
+          <small className={target.location === 'Exact quote' ? '' : 'review-caution'}>
+            {target.location}
           </small>
+        )}
+        {path.quote && path.quote !== target.quote && (
+          <details>
+            <summary>Original passage</summary>
+            <blockquote><RichText>{path.quote}</RichText></blockquote>
+          </details>
         )}
       </div>
       <details className="review-comparison" open={comparing}>

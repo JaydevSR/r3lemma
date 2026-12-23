@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MapTools } from './MapTools'
 import { useMapCamera } from './mapCamera'
 import { milliseconds } from './motion'
-import { graphLayout, connections } from './graphGeometry'
+import { graphLayout, connections, knowledgeLinks } from './graphGeometry'
 import { ArrowUpRight, ArrowDownLeft, ChevronDown, Focus, Link2, Network, Plus, X } from 'lucide-react'
 import { kinds, type Item, type Kind, type Link } from './model'
 import { icons, plural, searchable, SearchBox, type ResearchViewProps } from './ResearchView'
@@ -37,14 +37,15 @@ export function Knowledge({ project, selected, onSelect, onOpen, onAdd, onLink }
   const [neighborhood, setNeighborhood] = useState('')
   const [size, setSize] = useState({ width: 0, height: 0 })
   const previous = useRef('')
+  const links = useMemo(() => knowledgeLinks(project), [project])
   const all = useMemo(() => {
-    const ids = new Set(project.links.flatMap((link) => [link.from, link.to]))
+    const ids = new Set(links.flatMap((link) => [link.from, link.to]))
     return project.items.filter((item) => item.kind !== 'Section' || ids.has(item.id))
-  }, [project])
+  }, [project, links])
   const { visible, edges, adj, positions, totalMatches } = useMemo(() => {
     const term = query.trim().toLowerCase()
     const inScope = new Set([neighborhood])
-    for (const edge of project.links) {
+    for (const edge of links) {
       if (edge.to === neighborhood) inScope.add(edge.from)
       if (edge.from === neighborhood) inScope.add(edge.to)
     }
@@ -53,10 +54,10 @@ export function Knowledge({ project, selected, onSelect, onOpen, onAdd, onLink }
     )
     const visible = matches.filter((item) => !hidden.includes(item.kind))
     const ids = new Set(visible.map((item) => item.id))
-    const edges = project.links.filter((e) => ids.has(e.from) && ids.has(e.to))
+    const edges = links.filter((e) => ids.has(e.from) && ids.has(e.to))
     const aspect = Math.max(0.75, Math.min(2.5, size.width / (size.height || 1)))
     return { visible, edges, totalMatches: matches.length, ...graphLayout(visible, edges, aspect) }
-  }, [all, project, query, hidden, neighborhood, size])
+  }, [all, links, query, hidden, neighborhood, size])
   const active = positions.has(selected) ? selected : positions.keys().next().value
   const chosen = visible.find((item) => item.id === active)
 
@@ -73,8 +74,8 @@ export function Knowledge({ project, selected, onSelect, onOpen, onAdd, onLink }
   const focus = neighborhood && byId.has(neighborhood) ? neighborhood : active
   const focal = focus ? byId.get(focus) : undefined
   const direct = useMemo(
-    () => project.links.filter((l) => l.to === focus || l.from === focus),
-    [project.links, focus],
+    () => links.filter((l) => l.to === focus || l.from === focus),
+    [links, focus],
   )
   const relatives = useMemo(() => {
     const related = new Map<string, Link[]>()
@@ -471,7 +472,7 @@ export function Knowledge({ project, selected, onSelect, onOpen, onAdd, onLink }
                 {chosen.kind} ·{' '}
                 {chosen.id === focus
                   ? status
-                  : plural(project.links.filter((l) => l.to === chosen.id || l.from === chosen.id).length, 'link')}
+                  : plural(links.filter((l) => l.to === chosen.id || l.from === chosen.id).length, 'link')}
               </small>
               <strong>
                 <RichText compact>{captions.get(chosen.id)?.title ?? ''}</RichText>

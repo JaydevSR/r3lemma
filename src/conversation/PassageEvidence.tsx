@@ -2,10 +2,9 @@ import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'reac
 import { ArrowLeft, ArrowUpRight } from 'lucide-react'
 import { Modal } from '../Dialogs'
 import { move } from '../motion'
-import { assessment } from '../review'
 import { readable } from '../impact'
 import { destination } from '../ProviderChoice'
-import { changedSource, keptForAnswer, matchingSource } from './passages'
+import { changedSource, keptForAnswer, matchingSource, passageStatus } from './passages'
 import { readLine, restoreLine } from './readingPosition'
 import { selectRange } from './quote'
 import { RichText } from '../RichText'
@@ -151,11 +150,10 @@ export function PassageEvidence({
   keep: () => void
 }) {
   const doc = c.project.document
-  const support = keptForAnswer(doc, c.turn.id, c.run?.id).flatMap(({ item, passage }) =>
-    assessment(item)
-      .inputs.filter((i) => passage.dependencies.includes(i.id))
-      .map((input) => ({ section: item.title, input })),
-  )
+  const support = keptForAnswer(doc, c.turn.id, c.run?.id).flatMap((kept) => {
+    const { wording, status, support } = passageStatus(doc, c.navigation.concerns, kept)
+    return support.map((input) => ({ section: kept.item.title, input, wording, status }))
+  })
   const supplied = materials(c)
   const { panel, origin } = useEvidencePanel(c, answer)
   function back() {
@@ -258,19 +256,19 @@ export function PassageEvidence({
             )
           })}
           <div className="passage-subhead">
-            <h3>Confirmed support · {support.length}</h3>
+            <h3>Saved support · {support.length}</h3>
             {!support.length && <p>No support confirmed for a passage from this answer.</p>}
           </div>
-          {support.map(({ input: s, section }) => {
+          {support.map(({ input: s, section, wording, status }) => {
             const item = doc.items.find((i) => i.id === s.source)
             return (
               <section className="passage-source" key={s.id}>
-                <strong>{section}</strong>
+                <strong>{section} · {status}</strong>
                 <blockquote tabIndex={0}>
-                  <RichText>{s.quote}</RichText>
+                  <RichText>{wording}</RichText>
                 </blockquote>
                 <span>
-                  {s.title} · {s.locator} · {s.revision}
+                  {item?.title ?? s.title} · {s.locator} · {s.revision}
                 </span>
                 <details>
                   <summary>Evidence when confirmed</summary>
@@ -281,7 +279,7 @@ export function PassageEvidence({
                 {!item ? (
                   <p>Source unavailable.</p>
                 ) : (
-                  item.updated !== s.revision && (
+                  status === 'Evidence needs review' && (
                     <button className="ws-btn" onClick={() => open(item.id)}>
                       Recheck changed evidence
                     </button>

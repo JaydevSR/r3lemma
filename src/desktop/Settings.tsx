@@ -1,4 +1,5 @@
 import { usePaneFocus } from '../usePaneFocus'
+import { RecoverySetting } from '../conversation/Recovery'
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   Search,
@@ -170,6 +171,7 @@ function SendingOptions() {
       <button className="ws-btn" onClick={() => save(sendMode.fallback)}>
         Reset send shortcut
       </button>
+      <RecoverySetting />
       {error && <p role="alert">{error}</p>}
     </div>
   )

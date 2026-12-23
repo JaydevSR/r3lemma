@@ -91,8 +91,17 @@ if ($TestUpdate) {
     if (!$closed -or !$restarted.WaitForExit(30000)) { throw 'The updated window did not close.' }
     Write-Output 'Verified silent update and automatic restart.'
 }
-$uninstall = Start-Process -FilePath "$dir/uninstall.exe" -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
+# Test the destructive option in a disposable account using a sentinel in
+# the same directory as local projects. Never use a real project for this.
+$sentinelFolder = Join-Path $env:LOCALAPPDATA 'org.r3lemma.workspace/projects/installer-check'
+New-Item -ItemType Directory -Path $sentinelFolder -ErrorAction Stop | Out-Null
+$sentinel = Join-Path $sentinelFolder 'project.sqlite3'
+Set-Content -LiteralPath $sentinel -Value 'preserve this project' -NoNewline
+$uninstall = Start-Process -FilePath "$dir/uninstall.exe" -ArgumentList '/S /DELETEAPPDATA' -Wait -PassThru -WindowStyle Hidden
 if ($uninstall.ExitCode) { throw 'Uninstall failed' }
+if (!(Test-Path -LiteralPath $sentinel) -or (Get-Content -LiteralPath $sentinel -Raw) -ne 'preserve this project') {
+    throw 'Uninstall removed local research data.'
+}
 if ((Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $link)) {
     throw 'Uninstall left the app or its Start menu shortcut behind.'
 }

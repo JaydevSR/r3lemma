@@ -80,8 +80,8 @@ function Inputs({
           <summary>Omitted material · {omissions.length}</summary>
           {omissions.map((row) => (
             <div key={row.kind + row.id}>
-              {row.kind === 'exchange' ? 'Exchange' : 'Excerpt'} ·{' '}
-              {(row.kind === 'exchange' ? exchanges : excerpts).get(row.id)?.slice(0, 120) ?? row.id.slice(0, 8)}{' '}
+              {row.kind === 'exchange' ? 'Exchange' : row.kind === 'earlierSource' ? 'Earlier source' : 'Excerpt'} ·{' '}
+              {row.title ?? (row.kind === 'exchange' ? exchanges : excerpts).get(row.id)?.slice(0, 120) ?? row.id.slice(0, 8)}{' '}
               <OmissionNote row={row} recorded />
             </div>
           ))}

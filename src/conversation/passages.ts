@@ -1,5 +1,8 @@
 import { entry, newItem, now, uid, type Item, type Project } from '../model'
 import { amend, root } from '../workspace'
+import { draftQuote } from '../passageReview'
+import { locateQuote, type Concern } from '../impact'
+import { progress } from '../decisions'
 import { assessment, dependency, saveAssessment } from '../review'
 import type { Material, Turn } from './types'
 
@@ -7,13 +10,42 @@ export type Passage = NonNullable<Item['passages']>[number]
 export type Kept = { item: Item; passage: Passage }
 export function kept(project: Project, turnId?: string): Kept[] {
   return project.items.flatMap((item) =>
-    (item.passages ?? []).filter((p) => !turnId || p.turnId === turnId).map((passage) => ({ item, passage })),
+    (item.passages ?? [])
+      .filter((p) => (!turnId || p.turnId === turnId) && draftQuote(item, p))
+      .map((passage) => ({ item, passage })),
   )
 }
-export function matchingSource(doc: Project, m: Material, turnId: string) {
-  return doc.items.find((i) =>
-    m.revision ? i.id === m.id : i.excerptOrigin?.turnId === turnId && i.excerptOrigin.excerptId === m.id,
+
+export function affectsPassage(c: Concern, { item, passage }: Kept) {
+  return c.paths.some((path) =>
+    path.ids.at(-1) === item.id && (!path.edge || passage.dependencies.includes(path.edge)),
   )
+}
+
+export function passageStatus(project: Project, list: Concern[], kept: Kept) {
+  const { item, passage } = kept
+  const wording = draftQuote(item, passage)
+  const location = locateQuote(item, wording)
+  const support = assessment(item).inputs.filter((i) => passage.dependencies.includes(i.id))
+  const changes = list.filter((c) => affectsPassage(c, kept))
+  const unreviewed = changes.some((c) => !progress(project, c).resolved)
+  const status = !support.length
+    ? 'Text only · support unknown'
+    : unreviewed || location !== 'Exact quote'
+      ? 'Evidence needs review'
+      : changes.length
+        ? 'Review signed off'
+        : wording !== passage.quote
+          ? 'Wording changed · support unknown'
+          : 'Confirmed evidence'
+  return { wording, location, support, status }
+}
+export function matchingSource(doc: Project, m: Material, turnId: string) {
+  if (m.revision) return doc.items.find((i) => i.id === m.id)
+  // Include in follow-up keeps the excerpt UUID. Older projects can already
+  // have copies, so respect an existing association with this turn first.
+  const saved = doc.items.filter((i) => i.excerptOrigin?.excerptId === m.id)
+  return saved.find((i) => i.excerptOrigin!.turnId === turnId) ?? saved[0]
 }
 
 export function changedSource(current: Item, material: Material) {
@@ -55,6 +87,7 @@ export function keepPassage(
         if (current.id === destination) throw Error('Choose a different source from the destination.')
         if (changedSource(current, material))
           throw Error('A source has changed. Inspect it and select the current record explicitly.')
+        if (sourceIds.includes(current.id)) throw Error('Select this source only once.')
         sourceIds.push(current.id)
       } else {
         if (material.revision) throw Error('A source is missing. Review the current project.')

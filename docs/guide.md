@@ -4,9 +4,9 @@
 
 ## Install or upgrade
 
-Download [r3lemma v0.4.2](https://github.com/JaydevSR/r3lemma/releases/tag/v0.4.2) for your operating system and processor. If you have existing projects, choose **Back up project** in the old app for each one and close it before upgrading. Keep the entire backup folder. A JSON export leaves out conversations, run history and attachment files.
+Download [r3lemma v0.5.0](https://github.com/JaydevSR/r3lemma/releases/tag/v0.5.0) for your operating system and processor. If you have existing projects, choose **Back up project** in the old app for each one and close it before upgrading. Keep the entire backup folder. A JSON export leaves out conversations, run history and attachment files.
 
-Download [SHA256SUMS.txt](https://github.com/JaydevSR/r3lemma/releases/download/v0.4.2/SHA256SUMS.txt) alongside your package. In that folder, replace `FILE` with its filename and run `Get-FileHash -Algorithm SHA256 .\FILE` in Windows PowerShell, `shasum -a 256 FILE` on macOS or `sha256sum FILE` on Linux. Compare the full value with the line for that file, ignoring letter case. If the values differ, discard the download.
+Download [SHA256SUMS.txt](https://github.com/JaydevSR/r3lemma/releases/download/v0.5.0/SHA256SUMS.txt) alongside your package. In that folder, replace `FILE` with its filename and run `Get-FileHash -Algorithm SHA256 .\FILE` in Windows PowerShell, `shasum -a 256 FILE` on macOS or `sha256sum FILE` on Linux. Compare the full value with the line for that file, ignoring letter case. If the values differ, discard the download.
 
 - On **Windows x64**, run Setup or extract the entire portable ZIP into a new folder. Keep any included loader DLL next to the executable. Setup can install WebView2 if needed. The ZIP uses the WebView2 runtime already on the computer. Both versions use the same local registry by default.
 - On **macOS 12.3 or later**, choose the Apple silicon or Intel DMG, open it and drag r3lemma into Applications. The `.app.tar.gz` files are for the updater.
@@ -18,7 +18,7 @@ Projects from v0.2.0 keep their familiar opening view. Choose **Conversation** t
 
 ### Update from the app
 
-If you’re using v0.4.0 or earlier, [install v0.4.2](#install-or-upgrade) once to enable future in-app updates. Use Windows Setup, the Mac app copied into Applications, or a Linux DEB or RPM. Portable ZIPs still require manual replacement.
+If you’re using v0.4.0 or earlier, [install v0.5.0](#install-or-upgrade) once to enable future in-app updates. Use Windows Setup, the Mac app copied into Applications, or a Linux DEB or RPM. Portable ZIPs still require manual replacement.
 
 The installed app checks GitHub Releases at startup and once a day while open. It sends no project data. Choose **Help → Check for updates** to check now or turn off automatic checks on this device. You can keep working offline.
 
@@ -65,6 +65,8 @@ If a selected file, source revision, discussion or destination changes, or the s
 
 ### Prepare a question and keep alternatives
 
+For crash recovery, enable **Settings → Sending questions → Recover unsent questions after a crash**. This optional setting saves question text in the unencrypted device registry after a short pause. Attachments, parked drafts and unsent branches are excluded. After an interruption, reopen the same discussion or **New conversation** and expand **Recover unsent question**. Restore or discard the text. Review sources and destination before sending. Turning the setting off lets you clear all recovery copies.
+
 - **Add context → Add source** searches project records by name, type, citation or locator. You can enable suggestions while typing `@`. An explicit selection adds context. It creates no citation or scientific dependency. A large paste offers a choice between inline text and a named excerpt.
 - Select a passage in an answer and choose **More → Ask about this**. Check the Quote excerpt and edit the question before sending. **Recall question** restores only a question’s text. Enable Up and Down recall there to browse earlier questions from an empty composer.
 - In a saved conversation, open **Question actions → Prompts** to insert a reusable prompt or create one on this computer. Use a field such as `{{units}}` or `{{quote}}`. Fill it in or remove it, then check the insertion preview. You can turn on suggestions for a slash at the start of a question. Inserting a prompt leaves it editable.
@@ -76,7 +78,7 @@ If a selected file, source revision, discussion or destination changes, or the s
 
 The desktop app contacts GitHub for [update checks](#update-from-the-app) even if you never connect a model. These requests contain no project text, file paths or questions. You can turn off automatic checks under **Help → Check for updates**.
 
-Open **Review request** at the question to see the exact text, destination, selected sources, effective guidance, earlier exchanges and omissions. Expand **Choose context** to make changes. Without a prepared request, open **Choose context** directly. Select project sources explicitly. Uncheck an excerpt to keep it local, or choose **Question alone**. A previous question or answer can quote a removed source. Inspect those messages or remove them too. Use **Back to question** to return without sending. Changing the model refreshes the preview. Only recent complete exchanges that fit are carried forward. The current question and selected excerpts must fit in full.
+Open **Review request** at the question to see the exact text, destination, selected sources, effective guidance, earlier exchanges and omissions. Expand **Choose context** to make changes. Without a prepared request, open **Choose context** directly. Select project sources explicitly. Uncheck an excerpt to keep it local, or choose **Question alone**. A previous question or answer can quote a removed source. Inspect those messages or remove them too. Use **Back to question** to return without sending. Changing the model refreshes the preview. History carries forward the question and answer text from recent exchanges that fit. **Omitted material** names earlier attachments that the new request leaves out. To include one, expand it under the earlier question and choose **Include in follow-up**, or select the project source again. The current question and selected excerpts must fit in full.
 
 Use the omission count to find an excluded excerpt, inspect an unfinished attempt or see where history stopped fitting. The meter includes labels and separators in UTF-8 bytes. The allowance differs from reported token usage. When an exchange is too large, earlier exchanges wait behind it. Remove some context, exclude that exchange or choose a destination with more room to see a new preview.
 
@@ -87,9 +89,14 @@ After you send, **Recorded request** preserves what the provider received. **Sto
 1. Select a sentence in the reply or use the whole answer. For keyboard access, choose **More → Select answer text** and enter the exact passage. **Why?** reveals the approved request, recorded excerpts and citations. A model citation alone cannot establish support. **Ask for an explanation** prepares another question for review.
 2. Choose **Use in draft**, edit the wording and select a Section or create one. **Save text only** retains its origin. **Save with this source** confirms the evidence for that wording. A selected private excerpt becomes a Data item. Deliberately kept text, confirmed evidence and their history can appear in project JSON.
 3. Choose **Correct a value** beside the kept passage. Compare the source and revision, edit the intended row and confirm. The original remains in history. If a model proposes a correction, inspect its exact target and replacement before accepting or dismissing it.
-4. Open **Review this change**. The conversation and Review inbox refer to the same concern. **Does the main conclusion still hold?** prepares both versions for a follow-up. Check the preview and send only if you want another analysis. Revising a sentence leaves scientific decisions and outstanding objections with you.
+4. Open **Review this change**. The conversation and Review inbox refer to the same concern. **Does the main conclusion still hold?** prepares both versions of the evidence and the current draft wording for a follow-up. Check the preview and send only if you want another analysis.
+5. Choose the **Review target** for each affected sentence. After editing a passage or accepting a suggested rewrite, compare the current wording with **Original passage** and choose **Confirm correction**. Each sentence needs its own decision. Sign off when you have checked all of them. A later change, even restoring the original value, is compared with the evidence you last reviewed.
+
+For a single affected sentence with an exact match, **Record and sign off** saves both steps together. Renaming a Data item or adding an unrelated sentence keeps an existing passage decision current. When you delete a passage from the draft, its original answer and decision history remain available. Edit one passage at a time so r3lemma can identify the replacement from its surroundings. If a quote is missing or repeated, check the section and its dependencies before deciding.
 
 For a worked case, attach [the six rows](../experiments/finite-size/measurements.csv). Ask whether size alone explains the decrease. The value 1.05625 occurs twice. Correct only the row with L = 80 and h = 0.1000 to 1.06000. The two controlled decreases are now 0.04000 and 0.04750. Their equality no longer holds. The fixed-size comparison still rules out size alone for these observations.
+
+Open the section and expand **Manuscript files**. **Save Markdown** writes the saved section title and Current understanding to a new file. Review any links and markup in the text before sharing it. **Check draft** looks for each kept passage in a UTF-8 Markdown or LaTeX file up to 500 KB. This one-time, read-only check reports exact matches, including comments. Formatting differences can prevent a match. Neither action updates an external manuscript automatically.
 
 ### Continue, branch and return
 
@@ -105,7 +112,11 @@ Use **Promote to finding** on a native answer to compare the inputs and create a
 
 ### Bring work from elsewhere
 
-Open **Add context** (+) → **Attach files or conversation**. Choose text files or a research folder, enter a local path, or drop files or a folder into the composer. A folder starts with nothing selected. Inspect a UTF-8 file and choose the full text, highlight a passage or use **Choose by line number**. For delimited data, check the separator, rows and any header against the original text. Use the arrow keys to move through records and Shift to extend a selection. The header has its own setting. A quoted record may span several lines. Preview the selected lines before attaching. Clear **Include in this request** to keep an excerpt local. Check the displayed relative name. Absolute paths and directory listings stay out of automatic requests. If a file changes after inspection, reselect it. The saved excerpt is a snapshot and cannot track future edits to the original file.
+Open **Add context** (+) → **Attach files or conversation**. Choose text files or a research folder, enter a local path, or drop files or a folder into the composer. A folder starts with nothing selected. Inspect a UTF-8 file and choose the full text, highlight a passage or use **Choose by line number**. For delimited data, check the separator, rows and any header against the original text. Use the arrow keys to move through records and Shift to extend a selection. The header has its own setting. A quoted record may span several lines. Preview the selected lines before attaching. Clear **Include in this request** to keep an excerpt local. Check the displayed relative name. Absolute paths and directory listings stay out of automatic requests. If a file changes after inspection, reselect it. The saved excerpt is a snapshot.
+
+To check the original file, select **Check for file changes** when attaching it or in **Use in draft**. Save the passage with that source before closing the window. The project keeps the file name and checksum. Only this device keeps the path for the check. **Review inbox → Check files** flags changed or missing files without copying new text into the saved excerpt. If access expired before you kept the passage, open the Data item and choose **Record version**. A manually recorded version includes its path in project exports.
+
+For a checked attachment, open its Data item and choose **Stop checking this file** under **File versions** to forget its local path. To resume checks after stopping them, moving the file or restoring a backup, choose **Reconnect file** and select the original file. The saved checksum and excerpt stay unchanged.
 
 **Read a PDF locally** opens one static PDF of up to 12 MiB and 200 pages. Find text or move to the physical page. A printed label such as iv may correspond to physical page 1. Select the passage in **Extracted page text** and choose **Review selected passage**. Check the image, reading order, source name, label and column. Edited or uncertain text is marked unverified. **Add PDF excerpt** attaches only the reviewed text, name and locator. Access expires after 15 minutes. Reselect a changed or inaccessible file, or explicitly use a manual excerpt. For scans, use **Paste a passage manually** to carry the page location over. The reader runs no OCR. Complex fonts and images may be missing.
 
@@ -159,7 +170,19 @@ Drop files or a folder over the outlined question box or the open attachment pan
 2. Select **Edit question**, edit the question and choose **Save changes**. Wait for **Saved locally**. If saving fails, the editor keeps the draft open. For a conflicting edit, **Review latest** shows the saved version alongside your draft. Saving again replaces that version.
 3. Close the app, relaunch it and select the project in the sidebar. If you moved its folder, use **Locate project** to select the new location. The app checks project identity even when two projects have the same title.
 
-The sidebar lists projects from a local registry. Project databases stay in the folders you choose. Keep the registry and those folders together when moving your work, or [back up and restore](#back-up-and-restore) each project.
+The sidebar lists projects from a local registry. Manual projects stay in the folders you choose. A new conversation saved locally creates a database in a subfolder of `projects` beside the registry. The local project name can come from the first discussion. Exports keep a neutral project title until you explicitly rename it. [Back up and restore](#back-up-and-restore) each project when moving your work.
+
+**Windows uninstall** keeps application data in v0.5.0, including the registry and local projects. With an earlier uninstaller, leave **Delete the application data** unchecked or you may lose those projects.
+
+### Remove saved work
+
+Back up a project first if you may want it again. Deletions are permanent. Separate backups, exported copies and copies already sent to a provider remain.
+
+- Use **Delete item** in the inspector. Move or remove subsections and resolve dependencies first. The confirmation lists affected links and contexts.
+- Use **Delete discussion** in the conversation toolbar. Check the warning about branches, saved findings, run history and private drafts. Wording already kept in project items remains.
+- In the sidebar, choose **Organize project → Delete project…**, check the folder and type `DELETE`. This removes the project database and its device records, leaving the folder and other files in place. Choose Archive to hide the project instead.
+
+### Local storage
 
 | System | Default registry file |
 | --- | --- |
@@ -192,14 +215,14 @@ In either mode, **Choose source folder** lets you inspect individual files and s
 - Press **↓ → ↓ Enter** from the root of the imported [finite-size example](#try-the-finite-size-example) to open **Sources of variation**. **Edit node** lets you change the parent and sibling position. Use **Add subsection** to create a child. Press **Esc** to close the task drawer, then **Esc** again to return to the selected node.
 - Use a speech bubble to annotate a line, or **Add comment** for the whole item. Information adds guidance. Instructions stay open until resolved. **Comments** keeps the original quote and flags uncertain matches. **History** shows prior wording.
 - The controls below the tree stay the same size as you zoom. Choose a section by name to open it, add a child or fold its branch.
-- In **Knowledge graph**, filter by type and follow relationships with the arrow keys and **Enter**. Choose **Direct links** to read the incoming and outgoing relationships for the selected item. In **References**, enter a DOI or URL to reuse a source. Each incoming **Cites** link with a distinct locator counts as a separate citation. Select a count to inspect its passages. **Show usage** also includes other relationships.
+- In **Knowledge graph**, filter by type and follow relationships with the arrow keys and **Enter**. Choose **Direct links** to read the incoming and outgoing relationships for the selected item. **Evidence** arrows connect confirmed sources to the sections or findings they support. Reusing the same excerpt through **Include in follow-up** keeps its existing Data item, so corrections reach each linked passage. In **References**, enter a DOI or URL to reuse a source. Each incoming **Cites** link with a distinct locator counts as a separate citation. Select a count to inspect its passages. **Show usage** also includes other relationships.
 - Press **Ctrl+K** to search the current project's saved text, including task details, reference metadata and locators. Use **↑ ↓** and **Enter** to inspect a match. **Esc** returns to the previous view. **Rebuild index** recreates the search index without editing project records.
 
 ### Trace the inputs to a finding
 
 1. Open a **Code** or **Data** item. Under **File versions**, choose a file or enter a full path. To keep it with the project, place it in the project's `managed` folder and use a path such as `managed/runs.csv`. Choose **Record version**. This records the location, time, size and SHA-256 digest. With Git on PATH, a Git revision appears when the bytes match the committed file.
-2. Link the input to a **Result** in the graph. In the result's **Recorded inputs**, choose **Use recorded version**. Each finding keeps its own choice. A matching digest confirms the file contents. It cannot establish whether the calculation ran.
-3. Use **Check files** after editing or moving a file. Restoring identical bytes clears the warning. To adopt a change, record the file again, then choose **Use newer version** on the finding. **Earlier versions** lets you return to a previous choice. **History** keeps the previous association. Save old file contents separately if you need to reproduce them.
+2. Link the input to a **Result** in the graph. In the result's **Recorded inputs**, choose **Use version** with the matching checksum. Each finding keeps its own choice. A matching digest confirms the file contents. It cannot establish whether the calculation ran.
+3. Use **Check files** after editing or moving a file. If you have not accepted a change, restoring the original bytes clears the warning. To adopt a change, record the file again, then choose **Use version** with the new checksum on the finding. **Earlier versions** lets you return to a previous choice. **History** keeps the previous association. Save old file contents separately if you need to reproduce them.
 
 ### Review work locally
 
@@ -238,7 +261,7 @@ Open the finding’s **Overview** to check for later changes against the same ru
 
 Open a finding in the graph and expand **Claim and evidence**. Start with its existing wording, then state your claim, assumptions and limits. In a section, use **Passage dependencies**. Choose what this item relies on, add an optional source location and paste an exact quote from the passage. Choose **Confirm dependency** for each source and **Save review details**. Suggestions follow link direction. Confirming a source leaves the citation and prompt selection alone. Choose any recorded file version separately.
 
-Open **Review inbox** in the project toolbar. Select a concern to follow direct and indirect paths or compare recorded and current text. A non-unique quote is shown for manual inspection. **Check files** compares pinned digests within the existing file permissions. Check again after changing a file outside the app. A new recorded version does not replace the version you chose.
+Open **Review inbox** in the project toolbar. Select a concern to follow direct and indirect paths or compare recorded and current text. A non-unique quote is shown for manual inspection. **Check files** compares the files behind findings and kept passages within the existing file permissions. For passages, r3lemma starts with the latest version recorded when you confirmed the source, or the first version you record afterward. Recording another version leaves that comparison intact. Check again after changing a file outside the app. The inbox reports unverified files and excerpts saved as snapshots only.
 
 On a finding, **Raise objection** records a human challenge. For a promoted result, **Second opinions** lets you inspect the original answer or request a separate review. Select text in a saved response, choose **Use selected excerpt**, edit the objection and explicitly save it. A reviewer’s opinion alone changes no finding.
 

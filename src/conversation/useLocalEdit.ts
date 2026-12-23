@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import type { Anchor } from './quote'
 import { desktop, type Project, type Simulation } from '../platform/desktop'
 import type { Project as Document } from '../model'
-import type { Decision, Draft, Navigation, Session, Turn, Fork, Organization } from './types'
+import type { Decision, Draft, FileBinding, Navigation, Session, Turn, Fork, Organization } from './types'
 
 export type Context = {
   project: Project
@@ -25,7 +25,7 @@ export function useLocalEdit({ project, session }: Pick<Context, 'project' | 'se
   const [error, warn] = useState('')
   const [busy, lock] = useState(false)
   const saving = useRef(false)
-  async function save(change?: () => Document, decision?: Decision, organization?: Organization) {
+  async function save(change?: () => Document, decision?: Decision, organization?: Organization, watch?: FileBinding[]) {
     if (saving.current) return
     saving.current = true
     lock(true)
@@ -36,6 +36,7 @@ export function useLocalEdit({ project, session }: Pick<Context, 'project' | 'se
         change?.(),
         decision,
         organization,
+        watch,
       )
       session.display(updated)
       close()

@@ -96,6 +96,39 @@ pub struct Note {
 }
 
 impl Journal {
+    pub(in crate::storage) fn forget_section(&mut self, id: &str, root: &str) -> bool {
+        let org = &mut self.organization;
+        let before = org.kept.len();
+        org.kept.retain(|_, section| section != id);
+        let mut changed = before != org.kept.len();
+        for topic in &mut org.topics {
+            if topic.section == id {
+                topic.section = root.into();
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    pub(in crate::storage) fn forget_thread(&mut self, thread: &str, removed: &HashSet<String>) {
+        self.threads.retain(|t| t.id != thread);
+        self.turns.retain(|t| t.thread_id != thread);
+        let org = &mut self.organization;
+        org.notes.retain(|note| !removed.contains(&note.turn_id));
+        let mut discarded = HashSet::from([thread.to_owned()]);
+        org.topics.retain_mut(|topic| {
+            topic.turns.retain(|id| !removed.contains(id));
+            if topic.turns.is_empty() {
+                discarded.insert(topic.id.clone());
+                return false;
+            }
+            true
+        });
+        org.names.retain(|id, _| !discarded.contains(id));
+        org.kept.retain(|id, _| !discarded.contains(id));
+        org.hidden.retain(|id| !discarded.contains(id));
+    }
+
     pub(super) fn check_organization(&self) -> Result<(), String> {
         let invalid = "Invalid private discussion, topic or guidance link.";
         let mut threads: HashSet<_> = self.threads.iter().map(|t| &t.id).collect();

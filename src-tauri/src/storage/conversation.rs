@@ -73,6 +73,8 @@ pub struct ConversationEdit {
     document: Option<Document>,
     decision: Option<Decision>,
     organization: Option<Organization>,
+    #[serde(default)]
+    watch: Vec<selections::Binding>,
     rejoin: Option<String>,
 }
 
@@ -225,7 +227,9 @@ impl Journal {
     }
 
     pub(super) fn write(&self, db: &Connection) -> Result<(), String> {
-        if self.turns.is_empty() {
+        // After deleting the last discussion, persist the empty journal and
+        // its new revision so a stale writer cannot resurrect old questions.
+        if self.turns.is_empty() && self.revision == 0 {
             return Ok(());
         }
         self.validate()?;
@@ -352,6 +356,9 @@ impl Storage {
     }
 
     pub fn edit_conversation(&self, edit: ConversationEdit) -> Result<Project, String> {
+        if !edit.watch.is_empty() && edit.document.is_none() {
+            return Err("Select the Data item to keep with the file.".into());
+        }
         self.transaction(edit.id, |db, p| {
             if edit.revision != p.revision || edit.journal_revision != p.journal.revision {
                 return Err(
@@ -381,12 +388,15 @@ impl Storage {
                 p.journal.write(db)?;
             }
             let changed = edit.document.is_some();
-            if let Some(doc) = edit.document {
+            if let Some(mut doc) = edit.document {
                 doc.validate()?;
                 if doc.id != p.document.id || doc.root().id != p.document.root().id {
                     return Err("Wrong project or root.".into());
                 }
                 review::changes(&p.document, &doc)?;
+                for binding in edit.watch {
+                    self.track_excerpt(db, p, &mut doc, &binding)?;
+                }
                 p.document = doc;
             }
             Ok(((), changed))

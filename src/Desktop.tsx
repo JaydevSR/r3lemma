@@ -53,13 +53,15 @@ import { useAppUpdates } from './desktop/AppUpdates'
 import { StatusBar } from './desktop/StatusBar'
 import { useDesktopFileDrop } from './desktop/fileDrop'
 import { useWorkspaceFocus } from './desktop/focus'
-import { ProjectList } from './desktop/ProjectList'
+import { forgetProject, ProjectList } from './desktop/ProjectList'
+import { DeleteDialog, forgetDeleted, type Removal } from './desktop/DeleteDialog'
+import { updateRecovery } from './conversation/Recovery'
 import { useRunAlerts } from './desktop/Alerts'
 import { PresentationHost } from './desktop/Presentation'
 import { eventText } from './desktop/runEvents'
 import { FileSelection } from './conversation/BringWork'
 import { ProjectSources, inspectFolder, projectNotes } from './ProjectSources'
-import type { ProjectSource } from './platform/desktop'
+import type { DeleteTarget, ProjectSource } from './platform/desktop'
 import type { Candidate } from './conversation/types'
 import './desktop.css'
 
@@ -95,6 +97,8 @@ export function Desktop() {
   const [comparison, compare] = useState<ComparisonDraft>()
   const [pausedComparison, pauseComparison] = useState<{ project: string; first: string }>()
   const [active, setActive] = useState<Project>()
+  const [removal, confirmRemoval] = useState<Removal>()
+  const [removed, resetViews] = useState(0)
   const [receipt, setReceipt] = useState<{ id: string; folder: string; arrival: Arrival; open: boolean }>()
   const currentReceipt =
     receipt && receipt.id === active?.id && receipt.folder === active.folder ? receipt : undefined
@@ -177,7 +181,7 @@ export function Desktop() {
   }, [active, edits, saving, saveError])
   const locked = busy || !!edits || !!error || settling || chatBusy
   const updates = useAppUpdates({
-    busy: busy || saving || settling || chatBusy || stopping,
+    busy: busy || saving || settling || chatBusy || stopping || !!removal,
     running: latest?.state === 'Working',
     comparing: !!comparison,
     dirty: !!edits || !!saveError || memory.dirty,
@@ -219,6 +223,9 @@ export function Desktop() {
   )
   const session = {
     memory,
+    remove: (target: DeleteTarget) => {
+      if (active && !locked) confirmRemoval({ location: active, snapshot: active, target })
+    },
     compare: (next: ComparisonDraft) => {
       pauseComparison(undefined)
       compare(next)
@@ -460,6 +467,28 @@ export function Desktop() {
         : [...list, { id, title, folder }],
     )
   }
+  function deleted(project: Project, target: DeleteTarget, result: Project | null) {
+    const { id } = project
+    forgetDeleted(memory, visits, project, target)
+    if (target.kind !== 'item') updateRecovery(memory, reportPreference)
+    if (
+      latest?.projectId === id &&
+      (target.kind !== 'item' || latest.attempts.some((attempt) => attempt.findingId === target.id))
+    ) setLatest(undefined)
+    if (resume?.project === id) go(undefined)
+    if (result) {
+      // Discard cached selections, jumps, answers and open inspectors.
+      resetViews((n) => n + 1)
+      display(result)
+    } else {
+      if (receipt?.id === id) setReceipt(undefined)
+      if (active?.id === id) newConversation()
+      setProjects((list) => list.filter((p) => p.id !== id))
+      const problem = forgetProject(id)
+      if (problem) reportPreference(problem)
+    }
+    confirmRemoval(undefined)
+  }
   function showTree(project: Project, origin?: Arrival) {
     setReceipt(origin && { id: project.id, folder: project.folder, arrival: origin, open: false })
     pane.closeOverlay()
@@ -605,6 +634,11 @@ export function Desktop() {
             active={active?.id}
             locked={locked}
             open={open}
+            remove={(location) => confirmRemoval({
+              location,
+              snapshot: active?.id === location.id ? active : undefined,
+              target: { kind: 'project' },
+            })}
             working={latest?.state === 'Working' ? { id: latest.projectId, run: latest.id.slice(0, 6) } : undefined}
           />
           {below.some((id) => !moved(id)) && (
@@ -641,6 +675,21 @@ export function Desktop() {
             {pane.separator}
           </div>
         )}
+        {removal && (
+          <DeleteDialog
+            request={removal}
+            memory={memory}
+            blocked={
+              latest?.state === 'Working' || comparison || settling || chatBusy
+                ? 'Finish active work and comparisons before deleting.'
+                : locked || document.querySelector('[data-unsaved=true]')
+                  ? 'Finish saving or discard your unsaved edits before deleting.'
+                  : ''
+            }
+            close={() => confirmRemoval(undefined)}
+            done={deleted}
+          />
+        )}
         {recent && (
           <Recents
             entries={visits.recent}
@@ -670,7 +719,7 @@ export function Desktop() {
         <main className="workspace" data-project={active?.id ?? ''} inert={pane.overlay}>
           {active ? (
             <ProjectViews
-              key={active.id}
+              key={active.id + '/' + removed}
               snapshot={active}
               session={session}
               activity={activity}

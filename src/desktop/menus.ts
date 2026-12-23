@@ -73,7 +73,7 @@ type Handler = {
 export const settingsIndex = {
   preferences: 'customize preferences device personal workspace settings',
   reading: 'larger text smaller text reading size column width font contrast display zoom',
-  sending: 'send shortcut enter key multiline question composer new line return',
+  sending: 'send shortcut enter key multiline question composer new line return recover unsent draft crash',
   settings: 'providers accounts configure models connections sign in',
   models: 'model defaults role investigation personal project inheritance destination override',
   shortcuts: 'remap shortcuts keybindings keyboard record conflicts reset',

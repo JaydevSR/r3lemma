@@ -22,6 +22,11 @@ import type {
 } from '../conversation/types'
 
 export type Location = { id: string; title: string; folder: string }
+export type DeleteTarget =
+  | { kind: 'project' }
+  | { kind: 'discussion'; id: string }
+  | { kind: 'item'; id: string }
+export type Unsent = DraftOwner & { id: string; question: string }
 export type AppUpdate = {
   current: string
   available: { version: string; notes: string | null } | null
@@ -200,6 +205,10 @@ async function command<T>(name: string, args?: Record<string, unknown>): Promise
 }
 
 export const desktop = {
+  deleteRecord: ({ id, folder, revision, journal }: Project, target: DeleteTarget) =>
+    command<Project | null>('delete_record', {
+      deletion: { id, folder, revision, journalRevision: journal.revision, target },
+    }),
   checkUpdate: () => command<AppUpdate>('check_app_update'),
   downloadUpdate: (version: string, report: (percent: number) => void) => {
     const progress = new Channel<number>()
@@ -208,13 +217,17 @@ export const desktop = {
   },
   installUpdate: (version: string) => command<void>('install_app_update', { version }),
   saveConversation: (input: Submission) => command<Project>('save_conversation', { input }),
+  saveRecovery: (session: string, drafts: Unsent[]) => command<void>('save_recovery', { session, drafts }),
+  recoverQuestions: (session: string, owner: DraftOwner) =>
+    command<Unsent[]>('recover_questions', { session, ...owner }),
+  forgetRecovery: (id?: string) => command<void>('forget_recovery', { id }),
   undoBranch: (p: Project, thread: string) =>
     command<Project>('edit_conversation', {
       edit: { id: p.id, revision: p.revision, journalRevision: p.journal.revision, rejoin: thread },
     }),
   position: (id: string, position?: [string, number]) =>
     command<[string, number] | null>('discussion_position', { id, position }),
-  editConversation: (p: Project, document?: Document, decision?: Decision, organization?: Organization) =>
+  editConversation: (p: Project, document?: Document, decision?: Decision, organization?: Organization, watch?: FileBinding[]) =>
     command<Project>('edit_conversation', {
       edit: {
         id: p.id,
@@ -223,6 +236,7 @@ export const desktop = {
         document,
         decision,
         organization,
+        watch,
       },
     }),
   previewTurn: (request: ChatRequest) => command<ChatPreview>('preview_turn', { request }),
@@ -302,6 +316,17 @@ export const desktop = {
   backup: (id: string, folder: string) => command<BackupReport>('backup_project', { id, folder }),
   restore: (source: string, folder: string) => command<Project>('restore_project', { source, folder }),
   chooseSource: () => open({ filters, title: 'Choose a JSON project or workspace' }),
+  chooseManuscript: () => open({
+    filters: [{ name: 'Markdown or LaTeX draft', extensions: ['md', 'markdown', 'tex'] }],
+    title: 'Check kept wording against a draft',
+  }),
+  chooseSection: () => save({
+    filters: [{ name: 'Markdown section', extensions: ['md'] }],
+    title: 'Save a new copy of this section',
+    defaultPath: 'section.md',
+  }),
+  exportSection: (id: string, revision: number, section: string, destination: string) =>
+    command<void>('export_section', { id, revision, section, destination }),
   chooseHandoff: () =>
     save({
       filters: [{ name: 'Offline finding review', extensions: ['html'] }],
@@ -324,6 +349,8 @@ export const desktop = {
   chooseFolder: () => open({ directory: true, title: 'Choose a project folder' }),
   recordInput: (id: string, path: string) => command<Omit<FileVersion, 'id'>>('record_input', { id, path }),
   checkInputs: (id: string, paths: string[]) => command<FileState[]>('check_inputs', { id, paths }),
+  setAttachmentCheck: (id: string, itemId: string, alias: string, path: string | null) =>
+    command<void>('set_attachment_check', { id, itemId, alias, path }),
   chooseInput: () => open({ title: 'Choose a code or data file' }),
   chooseTexts: () => open({ multiple: true, title: 'Choose text files' }),
   choosePdf: () => open({ title: 'Read one PDF locally', filters: [{ name: 'PDF', extensions: ['pdf'] }] }),

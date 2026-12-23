@@ -32,6 +32,9 @@ function Keep({ c, close, proposal }: { c: Context; close: () => void; proposal?
   const supplied = materials(c)
   const records = new Map(doc.items.map((i) => [i.id, i]))
   const source = (m: Material) => (m.revision ? records.get(m.id) : matchingSource(doc, m, c.turn.id))
+  const file = (m: Material) =>
+    !m.revision && !source(m) ? c.session.memory.evidenceFiles.get(c.project.id + '/' + m.id) : undefined
+  const [watch, setWatch] = useState(() => supplied.filter((m) => file(m)?.watch).map((m) => m.id))
   const same = new Set(
     supplied.flatMap((m) => {
       const item = source(m)
@@ -69,9 +72,12 @@ function Keep({ c, close, proposal }: { c: Context; close: () => void; proposal?
   const chosen = candidates.filter((m) => selected.includes(key(m)) && !issue(m))
   const disabled = busy || !text.trim() || (!destination && !name.trim())
   async function keep(sources: Material[]) {
+    const files = sources.flatMap((m) => (watch.includes(m.id) && file(m)?.binding) || [])
     const updated = await save(
       () => keepPassage(doc, c.turn, text, destination, name, sources, c.run?.id),
       proposal?.index !== undefined ? { runId: c.run!.id, index: proposal.index, accepted: true } : undefined,
+      undefined,
+      files,
     )
     if (updated && c.anchor && text === c.quote) {
       const previous = new Set(keptForAnswer(doc, c.turn.id, c.run?.id).map((k) => k.passage.id))
@@ -151,6 +157,19 @@ function Keep({ c, close, proposal }: { c: Context; close: () => void; proposal?
                         ? 'Saved Data · ' + current.updated
                         : 'Save this excerpt as a new Data item')}
                 </small>
+                {checked && file(m) && (
+                  <label className="ws-choice">
+                    <input
+                      type="checkbox"
+                      disabled={busy}
+                      checked={watch.includes(m.id)}
+                      onChange={(e) => setWatch(e.target.checked ? [...watch, m.id] : watch.filter((x) => x !== m.id))}
+                    />
+                    Check for file changes on this device. The path stays local. The project keeps the checksum.
+                  </label>
+                )}
+                {checked && !m.revision && /^Lines \d+–\d+$/.test(m.locator) && !current?.versions?.length &&
+                  !watch.includes(m.id) && <small>Snapshot only. Record a version on the Data item to check the file later.</small>}
                 {checked ? (
                   <div className="ws-quote" tabIndex={0}>
                     <RichText>{m.text}</RichText>
@@ -220,7 +239,7 @@ export function AnswerActions({
   const [copyError, copyFailed] = useState('')
   const [research, act] = useState<Action>()
   const [busy, lock] = useState(false)
-  const [target, correct] = useState<Item>()
+  const [correction, correct] = useState<{ target: Item; choose?: boolean }>()
   const c = { ...context, quote: selected || context.answer, anchor: selection?.anchor }
   const finding = c.run?.attempts[0].findingId
   const reviews = c.history.filter(
@@ -431,7 +450,8 @@ export function AnswerActions({
                 className="ws-btn"
                 onClick={() => {
                   show(undefined)
-                  correct(c.project.document.items.find((i) => i.kind === 'Data'))
+                  const data = c.project.document.items.filter((i) => i.kind === 'Data')
+                  if (data.length) correct({ target: data[0], choose: data.length > 1 })
                 }}
                 disabled={!c.project.document.items.some((i) => i.kind === 'Data')}
               >
@@ -473,7 +493,7 @@ export function AnswerActions({
           Independent review · {r.state}
         </button>
       ))}
-      <SavedPassages c={c} correct={correct} />
+      <SavedPassages c={c} correct={(target) => correct({ target })} />
       <Proposals c={c} expanded={action === 'more'} act={act} />
       {research?.kind === 'draft' ? (
         <Keep c={c} proposal={research} close={() => act(undefined)} />
@@ -532,11 +552,11 @@ export function AnswerActions({
           </div>
         </Modal>
       )}
-      {target && (
+      {correction && (
         <Correction
           c={c}
-          target={target}
-          choose={c.project.document.items.filter((i) => i.kind === 'Data').length > 1}
+          target={correction.target}
+          choose={correction.choose}
           close={() => correct(undefined)}
         />
       )}

@@ -1,6 +1,7 @@
 import { entry, now, uid, type Item, type Project } from './model'
 import { revision } from './review'
-import { pathsByTarget, type Concern } from './impact'
+import { locateQuote, pathsByTarget, type Concern } from './impact'
+import { decisionQuote, draftQuote } from './passageReview'
 
 export type Citation = { run: string; task: string; review: string; excerpt: string; answer: string }
 export type Action =
@@ -21,7 +22,22 @@ export type ReviewRecord = {
   correction: string
   subject: string
   passage: string
+  wording?: string
   citation?: Citation
+}
+export function currentDecision(item: Item, record: ReviewRecord) {
+  if (record.wording !== undefined) return record.wording === decisionQuote(item, record.passage)
+  return record.subject === revision(item)
+}
+
+function wordingChanged(previous: string, current: string) {
+  try {
+    const a = JSON.parse(previous),
+      b = JSON.parse(current)
+    return [0, 1, 2, 3, 4, 8, 9, 10].some((index) => a[index] !== b[index])
+  } catch {
+    return false
+  }
 }
 export function log(p: Project, c: Concern) {
   return p.items
@@ -35,11 +51,22 @@ export function progress(p: Project, c: Concern) {
     const item = p.items.find((i) => i.id === paths[0].ids.at(-1))!
     const last = history.filter((h) => h.item === item && h.record.passage === key).at(-1)?.record
     const subject = revision(item)
-    const done =
-      !!last &&
-      last.subject === subject &&
-      ['Keep wording', 'Keep historical', 'Confirm correction'].includes(last.action)
-    return { key, item, last, done, subject, paths, quote: paths[0].quote, locator: paths[0].locator }
+    const stale = !!last && !currentDecision(item, last)
+    const done = !!last && !stale && ['Keep wording', 'Keep historical', 'Confirm correction'].includes(last.action)
+    const original = paths[0].quote
+    const input = paths[0].steps?.at(-1)?.dependency
+    const current = input ? draftQuote(item, input) : original
+    const location = locateQuote(item, current)
+    const wording = decisionQuote(item, key)
+    const previous = last ?? item.reviewLog?.filter((r) => r.passage === key && r.wording).at(-1)
+    const corrected = item.kind === 'Section' && original
+      ? !!wording && wording !== (previous?.wording ?? original)
+      : last?.action === 'Needs revision' && wordingChanged(last.subject, subject)
+    return {
+      key, item, last, done, stale, corrected, subject, paths, original, location,
+      quote: location === 'Original quote no longer found' ? item.summary : current,
+      locator: paths[0].locator,
+    }
   })
   const remaining = targets.filter((t) => !t.done).length
   const sign = history.filter((h) => ['Sign off', 'Reopen'].includes(h.record.action)).at(-1)?.record
@@ -80,6 +107,7 @@ export function record(
     action,
     issue: issue || id,
     subject: revision(i),
+    wording: decisionQuote(i, passage),
     reason,
     passage,
     evidence,
